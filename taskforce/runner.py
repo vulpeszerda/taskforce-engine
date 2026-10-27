@@ -136,6 +136,8 @@ class Runner:
                             e.event("ticket.transition", ticket=tid, **{"from": "doing", "to": "todo"}, by="@engine",
                                     reason="run failed")
             e.event("run.ended", run=rid, module=mid, exit_code=code, summary=summary)
+            if e.store.module(mid):
+                e.refresh(mid)  # 실행 중 모듈이 홈에서 바꾼 내부(run·timers)를 바로 반영 — 다음 깨울 때까지 미루지 않는다
             # 티켓을 잡기도 전에 죽는 모듈은 티켓 규칙으로 안 잡힌다 — 연속 2회 실패면 멈추고 Leader에 알린다(D12)
             self.fail_streak[mid] = 0 if code == 0 else self.fail_streak.get(mid, 0) + 1
             if code != 0 and not held and self.fail_streak[mid] >= 2:
@@ -157,6 +159,8 @@ class Runner:
                 db.execute("UPDATE runs SET status='lost', ended_at=? WHERE id=?", (e.clock(), r["id"]))
                 db.execute("UPDATE tickets SET status='todo', run_id=NULL WHERE run_id=? AND status='doing'", (r["id"],))
                 e.event("run.lost", run=r["id"], module=r["module"])
+        for m in e.store.modules():  # 꺼져 있던 동안 홈에서 바뀐 내부도 켜질 때 반영
+            e.refresh(m["id"])
 
     def dispatch(self):
         """4. 디스패치 — oneshot은 꺼낼 티켓이 있을 때, daemon은 늘 떠 있게(모듈당 1, 층 전체 상한 안에서)."""
