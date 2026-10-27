@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS modules (
   id TEXT PRIMARY KEY, version TEXT, manifest TEXT NOT NULL, root TEXT NOT NULL,
   registered_at REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1
 );
-CREATE TABLE IF NOT EXISTS timers (module TEXT NOT NULL, name TEXT NOT NULL, every REAL NOT NULL, next_at REAL NOT NULL, PRIMARY KEY (module, name));
+CREATE TABLE IF NOT EXISTS timers (module TEXT NOT NULL, name TEXT NOT NULL, every REAL NOT NULL, next_at REAL NOT NULL, cron TEXT, PRIMARY KEY (module, name));
 CREATE TABLE IF NOT EXISTS attachments (hash TEXT PRIMARY KEY, size INTEGER, mime TEXT, created_by TEXT, created_at REAL);
 """
 
@@ -89,6 +89,8 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=30000")
         self.db.executescript(SCHEMA)
+        if "cron" not in {r["name"] for r in self.db.execute("PRAGMA table_info(timers)")}:
+            self.db.execute("ALTER TABLE timers ADD COLUMN cron TEXT")  # issue #2 이전에 만든 DB
 
     @contextlib.contextmanager
     def tx(self):

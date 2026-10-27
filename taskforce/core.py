@@ -11,6 +11,7 @@ import threading
 import time
 import tomllib
 
+from . import cron
 from . import manifest as mf
 from .schema import validate
 from .store import Store
@@ -96,11 +97,8 @@ class Engine:
                        "ON CONFLICT(id) DO UPDATE SET version=excluded.version, manifest=excluded.manifest, "
                        "root=excluded.root, active=1",
                        (m["id"], m["version"], json.dumps(m, ensure_ascii=False), m["root"], self.clock()))
-            db.execute("DELETE FROM timers WHERE module=?", (m["id"],))
             self.store.meta_set(f"paused:{m['id']}", False)
-            for t in m["timers"]:
-                db.execute("INSERT INTO timers(module,name,every,next_at) VALUES(?,?,?,?)",
-                           (m["id"], t["name"], t["every"], self.clock() + t["every"]))
+            self._set_timers(db, m["id"], m["timers"])
         self.event("module.registered", module=m["id"], version=m["version"])
         return m["id"]
 
@@ -217,13 +215,21 @@ class Engine:
         if new != snap:
             with self.lock, self.store.tx() as db:
                 db.execute("UPDATE modules SET manifest=? WHERE id=?", (json.dumps(new, ensure_ascii=False), mid))
-                if live_timers != snap_timers or [t["every"] for t in live["timers"]] != [t["every"] for t in snap["timers"]]:
-                    db.execute("DELETE FROM timers WHERE module=?", (mid,))
-                    for t in live["timers"]:
-                        db.execute("INSERT INTO timers(module,name,every,next_at) VALUES(?,?,?,?)",
-                                   (mid, t["name"], t["every"], self.clock() + t["every"]))
+                if live["timers"] != snap["timers"]:
+                    self._set_timers(db, mid, live["timers"])
             self.event("module.refreshed", module=mid, fields=sorted(k for k in new if new[k] != snap.get(k)))
         return new
+
+    def _set_timers(self, db, mid, timers):
+        db.execute("DELETE FROM timers WHERE module=?", (mid,))
+        for t in timers:
+            db.execute("INSERT INTO timers(module,name,every,next_at,cron) VALUES(?,?,?,?,?)",
+                       (mid, t["name"], t.get("every") or 0, self._timer_next(t, self.clock()), t.get("cron")))
+
+    @staticmethod
+    def _timer_next(t, now):
+        """다음 발화 시각 — every는 지금부터 간격 뒤, cron은 지금 이후 처음 맞는 분(지역 시각)."""
+        return cron.next_after(t["cron"], now) if t.get("cron") else now + t["every"]
 
     def directory(self):
         return [{"address": "/" + m["id"], "version": m["version"], "summary": m["manifest"]["summary"],
@@ -618,7 +624,7 @@ class Engine:
             for tm in self.store.db.execute("SELECT * FROM timers WHERE next_at<=?", (now,)).fetchall():
                 with self.store.tx() as db:
                     db.execute("UPDATE timers SET next_at=? WHERE module=? AND name=?",
-                               (now + tm["every"], tm["module"], tm["name"]))
+                               (self._timer_next(dict(tm), now), tm["module"], tm["name"]))
                 self.engine_send("@timer", "/" + tm["module"], tm["name"], {"scheduled_at": _now_iso(now)})
                 self.event("timer.fired", module=tm["module"], name=tm["name"])
             with self.store.tx() as db:

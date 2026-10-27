@@ -4,6 +4,8 @@ import os
 import re
 import tomllib
 
+from . import cron
+
 INTERFACE = "taskforce/1"
 _ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
 _DUR = re.compile(r"^(\d+(?:\.\d+)?)(s|m|h|d)$")
@@ -62,9 +64,18 @@ def load(path):
         accepts["improve"] = None
     timers = []
     for t in raw.get("timers", []):
+        if not t.get("name"):
+            raise ManifestError("timers마다 name이 있어야 해요")
+        if ("every" in t) == ("cron" in t):
+            raise ManifestError(f"timer {t['name']!r}에는 every와 cron 중 하나만 써 주세요")
         if "cron" in t:
-            raise ManifestError("cron 일정은 아직 지원하지 않아요 — every를 써 주세요(엔진 issue로 추적)")
-        timers.append({"name": t["name"], "every": parse_duration(t["every"])})
+            try:
+                cron.parse(t["cron"])
+            except cron.CronError as e:
+                raise ManifestError(f"timer {t['name']!r}: {e}") from e
+            timers.append({"name": t["name"], "cron": str(t["cron"]).strip()})
+        else:
+            timers.append({"name": t["name"], "every": parse_duration(t["every"])})
         accepts.setdefault(t["name"], None)  # @timer 티켓의 종류 = 구독 이름
     return {
         "interface": INTERFACE, "id": mid, "version": str(raw.get("version", "0")),
