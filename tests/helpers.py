@@ -25,8 +25,9 @@ def module(root, mid, accepts=(), command=None, timers=(), schemas=None, mode="o
                 f.write(schemas[k])
             lines.append(f'schema = "schemas/{k}.json"')
         lines.append("")
-    for name, every in timers:
-        lines += ["[[timers]]", f'name = "{name}"', f'every = "{every}"', ""]
+    for name, every in timers:  # every 자리에 "cron:<식>"을 주면 cron 일정
+        spec = f'cron = "{every[5:]}"' if every.startswith("cron:") else f'every = "{every}"'
+        lines += ["[[timers]]", f'name = "{name}"', spec, ""]
     p = os.path.join(md, "module.toml")
     with open(p, "w") as f:
         f.write("\n".join(lines))

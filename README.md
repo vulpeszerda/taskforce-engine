@@ -55,7 +55,13 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 새 모듈 설치(`install` API)는 사람 승인 필요. 그래서 모듈이 자기 실행 방식·내부 구조(중첩 포함)를 다시 등록 없이 스스로 바꿀 수 있다
 (tests/test_self_restructure.py).
 
+## 정기 일정
+
+`[[timers]]`마다 `every = "1d"`(간격) 또는 `cron = "0 9 * * MON"`(5필드: 분 시 일 월 요일) 중 하나를 쓴다.
+cron은 **엔진이 도는 머신의 지역 시각** 기준이고, 범위·목록·간격(`*/15`, `9-18/3`)·월·요일 이름(`JAN`, `MON-FRI`)을 받는다.
+일과 요일을 둘 다 제한하면 표준 cron처럼 둘 중 하나만 맞아도 된다. 엔진이 꺼져 있던 동안 지난 일정은 켜질 때 한 번만 보낸다(tests/test_cron.py).
+
 ## 1단계에서 아직 안 한 것
 
-- cron 일정(`every`만), 첨부 보존 정리·백업 — issue #2 · #5
+- 첨부 보존 정리·백업 — issue #5
 - 연결부의 첨부 전달(결과 텍스트만 넘김)
