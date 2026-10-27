@@ -115,6 +115,7 @@ def tf_main(argv=None):
         q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
     p = sub.add_parser("amend"); p.add_argument("id"); p.add_argument("--body"); p.add_argument("--priority")
     p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--kind"); p.add_argument("--body"); p.add_argument("--to")
+    p = sub.add_parser("observe"); p.add_argument("--since"); p.add_argument("--limit", type=int, default=200); p.add_argument("--type")
     p = sub.add_parser("update-contract"); p.add_argument("module"); p.add_argument("--approval", required=True)
     p = sub.add_parser("install"); p.add_argument("pack"); p.add_argument("--approval", required=True)
     p = sub.add_parser("attach"); p.add_argument("file")
@@ -148,6 +149,8 @@ def tf_main(argv=None):
             r = c.call("amend", id=a.id, body=json.loads(a.body) if a.body else None, priority=a.priority)
         elif a.cmd == "supersede":
             r = c.call("supersede", id=a.id, kind=a.kind, body=json.loads(a.body) if a.body else None, to=a.to)
+        elif a.cmd == "observe":
+            r = c.call("observe", since=a.since, limit=a.limit, type=a.type)
         elif a.cmd == "update-contract":
             r = c.call("update_contract", module=a.module, approval=a.approval)
         elif a.cmd == "install":

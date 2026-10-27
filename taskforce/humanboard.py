@@ -122,5 +122,11 @@ def apply(engine, text):
             continue
         result = f"{choice} — {note}" if note else choice
         engine.done("@outer", tid, result)
+        if t["kind"] == "report" and note and engine._mod(engine.cfg["leader"]):
+            # 보고에 단 코멘트는 피드백 — 원 보고를 refs로 가리키는 directive로 Leader에게(T-0062)
+            fb = engine.send("@outer", engine.cfg["leader"], "directive",
+                             {"text": f"[{tid} 보고에 대한 피드백] {note}", "refs": [tid]}, refs=[tid])
+            out.append((tid, choice, f"처리 + 피드백 {fb}"))
+            continue
         out.append((tid, choice, "처리"))
     return out

@@ -25,6 +25,7 @@ TF_GUIDE = """
 - 남의 도움이 필요하면 새 티켓을 만들어 지금 티켓의 블로커로 건다: tf send <주소> <종류> '<JSON body>' --blocks <티켓ID>
   그런 다음 이 실행을 끝낸다. 결과가 오면 같은 티켓이 다시 너에게 오고, log의 blocker_resolved에 결과가 있다.
 - 다른 모듈 목록과 받는 종류: tf dir
+- (Leader·AU) 같은 층의 관찰 기록: tf observe [--since ISO시각] [--type 접두어] · 티켓 열람: tf show <id>
 - 판단이 위임 범위를 넘으면 Leader에게 decision 티켓을 보낸다.
 반드시 이 티켓을 done 하거나 drop 하거나 블로커를 걸고 끝내라.
 

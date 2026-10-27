@@ -69,6 +69,8 @@ class Service:
                     self._work.wait(timeout=min(left, 1.0))
         if op == "directory":
             return self.e.directory()
+        if op == "observe":
+            return self.e.observe(actor, args.get("since"), args.get("limit", 200), args.get("type"))
         if op == "update_contract":
             return self.e.update_contract(actor, args["module"], args.get("approval"))
         if op == "install":
