@@ -55,6 +55,13 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 새 모듈 설치(`install` API)는 사람 승인 필요. 그래서 모듈이 자기 실행 방식·내부 구조(중첩 포함)를 다시 등록 없이 스스로 바꿀 수 있다
 (tests/test_self_restructure.py).
 
+## 층 규칙 (rules.md)
+
+사람이 `.taskforce/rules.md`에 적은 규칙은 그 층의 **모든 모듈**이 따른다. 모듈은 `tf rules`로 읽기만 할 수 있고,
+claude 모듈은 SDK가 실행마다 규칙을 역할(`MODULE.md`)보다 앞에, 더 높은 우선순위로 넣는다.
+안쪽 층이 있으면 연결부가 바깥 규칙을 `rules.inherited.md`로 내려 주므로 중첩이 깊어도 같은 규칙을 따른다(안쪽은 더할 수만 있다).
+엔진은 전달만 하고, 지켰는지는 AU가 본다(tests/test_rules.py).
+
 ## 정기 일정
 
 `[[timers]]`마다 `every = "1d"`(간격) 또는 `cron = "0 9 * * MON"`(5필드: 분 시 일 월 요일) 중 하나를 쓴다.

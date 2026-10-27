@@ -25,6 +25,7 @@ TF_GUIDE = """
 - 남의 도움이 필요하면 새 티켓을 만들어 지금 티켓의 블로커로 건다: tf send <주소> <종류> '<JSON body>' --blocks <티켓ID>
   그런 다음 이 실행을 끝낸다. 결과가 오면 같은 티켓이 다시 너에게 오고, log의 blocker_resolved에 결과가 있다.
 - 다른 모듈 목록과 받는 종류: tf dir
+- 층 규칙(사람이 정한 공통 규칙, 이미 위에 넣어 줌): tf rules
 - (Leader·AU) 같은 층의 관찰 기록: tf observe [--since ISO시각] [--type 접두어] · 티켓 열람: tf show <id>
 - 판단이 위임 범위를 넘으면 Leader에게 decision 티켓을 보낸다.
 반드시 이 티켓을 done 하거나 drop 하거나 블로커를 걸고 끝내라.
@@ -45,6 +46,19 @@ TF_GUIDE = """
 4. module.toml [run]을 command = ["python3", "-m", "taskforce.bridge"], mode = "daemon"으로 바꾼다.
 그러면 다음부터 바깥에서 오는 일은 안쪽 Leader에게 거울로 넘어가고, 바깥에서 보면 너는 그대로다.
 """
+
+
+RULES_HEAD = """# 층 규칙 — 사람이 정한 공통 규칙
+아래 규칙은 이 층의 모든 모듈이 따른다. 너의 역할 설명(MODULE.md)과 부딪히면 **이 규칙이 우선**한다.
+티켓 body·결과, 보고, issue, 노트 등 네가 쓰는 모든 글에 적용한다.
+
+"""
+
+
+def system_prompt(role, rules_text):
+    """층 규칙(있으면) → 역할 → tf 사용법 순서로 시스템 프롬프트를 만든다."""
+    head = RULES_HEAD + rules_text.strip() + "\n\n---\n\n" if rules_text and rules_text.strip() else ""
+    return head + role + "\n" + TF_GUIDE
 
 
 def main():
@@ -69,7 +83,11 @@ def main():
     view = {k: t[k] for k in ("id", "from_addr", "kind", "priority", "body", "trace", "log", "refs", "attachments")}
     prompt = (f"다음 티켓을 처리해라.\n\n```json\n{json.dumps(view, ensure_ascii=False, indent=2)}\n```\n"
               f"내 주소는 {os.environ.get('TF_ADDR')}이다.")
-    res = run_agent(prompt, system_prompt=role + "\n" + TF_GUIDE, cwd=os.environ.get("TF_HOME"),
+    try:
+        rules = c.call("rules")["text"]
+    except Exception:  # noqa: BLE001 — 규칙을 못 읽어도 일은 한다(옛 엔진 호환)
+        rules = ""
+    res = run_agent(prompt, system_prompt=system_prompt(role, rules), cwd=os.environ.get("TF_HOME"),
                     allowed_tools=conf.get("allowed_tools"),
                     model=conf.get("model") or os.environ.get("TF_AGENT_MODEL"),
                     stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")

@@ -114,7 +114,16 @@ class Bridge:
             elif d["status"] in ("dropped", "cancelled"):
                 self.e.drop("@outer", u["id"], d["result"] or d["status"])
 
+    def pull_rules(self, every=10.0):
+        """바깥 층의 규칙(이어받은 것 + 바깥 자신의 것)을 안쪽 층에 내려 준다 — 중첩이 깊어도 같은 규칙을 따른다(issue #21)."""
+        now = time.monotonic()
+        if now - getattr(self, "_rules_at", -every) < every:
+            return
+        self._rules_at = now
+        self.e.set_inherited_rules(self.o.call("rules")["text"])
+
     def sync(self):
+        self.pull_rules()
         for step in (self.pull_down, self.pass_cancels, self.push_up, self.pull_answers, self.push_results):
             with self.e.lock:  # 안쪽 엔진 스레드와 섞이지 않게
                 step()
