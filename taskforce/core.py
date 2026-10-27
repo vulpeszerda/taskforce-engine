@@ -62,7 +62,6 @@ class Engine:
         self.events_path = os.path.join(self.dir, "events.jsonl")
         self.attach_dir = os.path.join(self.dir, "attachments")
         os.makedirs(self.attach_dir, exist_ok=True)
-        os.makedirs(os.path.join(self.dir, "homes"), exist_ok=True)
         self.on_change = None  # 실행기가 깨울 모듈을 알도록(선택)
 
     @staticmethod
@@ -76,7 +75,7 @@ class Engine:
         gi = os.path.join(d, ".gitignore")
         if not os.path.exists(gi):
             with open(gi, "w") as f:
-                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nhomes/\napi.sock\n")
+                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\napi.sock\n")
         return Engine(project)
 
     # ------------------------------------------------------------------ 관찰 기록
@@ -99,7 +98,6 @@ class Engine:
             for t in m["timers"]:
                 db.execute("INSERT INTO timers(module,name,every,next_at) VALUES(?,?,?,?)",
                            (m["id"], t["name"], t["every"], self.clock() + t["every"]))
-        os.makedirs(self.home(m["id"]), exist_ok=True)
         self.event("module.registered", module=m["id"], version=m["version"])
         return m["id"]
 
@@ -110,7 +108,46 @@ class Engine:
         self.event("module.deactivated", module=mid)
 
     def home(self, mid):
-        return os.path.join(self.dir, "homes", mid)
+        """모듈 홈 = 등록한 모듈 디렉터리 자체(INTERFACE 2·6절 — command도 홈 기준). 코드·매니페스트·작업 파일이 한곳에."""
+        m = self.store.db.execute("SELECT root FROM modules WHERE id=?", (mid,)).fetchone()
+        return m["root"] if m else None
+
+    def refresh(self, mid):
+        """깨울 때마다 홈의 module.toml을 다시 읽는다.
+        내부(run·timers)는 바로 반영 — 모듈이 자기 실행 방식·내부 구조(중첩 포함)를 스스로 바꿀 수 있다.
+        계약(accepts·secrets)은 등록값 유지 — 바꾸려면 다시 등록(사람 승인). 달라졌으면 Leader에 알린다."""
+        m = self.store.module(mid)
+        snap = m["manifest"]
+        try:
+            live = mf.load(os.path.join(m["root"], "module.toml"))
+        except (OSError, mf.ManifestError) as ex:
+            self.incident(mid, f"홈의 module.toml을 읽지 못해 등록된 값으로 실행해요: {ex}")
+            return snap
+        snap_timers = {t["name"] for t in snap["timers"]}
+        live_timers = {t["name"] for t in live["timers"]}
+        core = lambda acc, tn: {k: v for k, v in acc.items() if k not in tn}  # noqa: E731
+        if (core(live["accepts"], live_timers) != core(snap["accepts"], snap_timers)
+                or live["run"]["secrets"] != snap["run"]["secrets"] or live["id"] != snap["id"]):
+            sig = json.dumps([live["accepts"], live["run"]["secrets"], live["id"]], sort_keys=True, default=str)
+            if self.store.meta_get(f"contract_warned:{mid}") != sig:
+                with self.store.tx():
+                    self.store.meta_set(f"contract_warned:{mid}", sig)
+                self.incident(mid, "홈의 module.toml에서 계약(accepts·secrets·id)이 바뀌었어요 — "
+                                   "다시 등록(사람 승인) 전까지 등록된 계약으로 동작해요")
+        new = dict(snap)
+        new["run"] = dict(live["run"], secrets=snap["run"]["secrets"])
+        new["timers"] = live["timers"]
+        new["accepts"] = {**core(snap["accepts"], snap_timers), **{t: None for t in live_timers}}
+        if new != snap:
+            with self.lock, self.store.tx() as db:
+                db.execute("UPDATE modules SET manifest=? WHERE id=?", (json.dumps(new, ensure_ascii=False), mid))
+                if live_timers != snap_timers or [t["every"] for t in live["timers"]] != [t["every"] for t in snap["timers"]]:
+                    db.execute("DELETE FROM timers WHERE module=?", (mid,))
+                    for t in live["timers"]:
+                        db.execute("INSERT INTO timers(module,name,every,next_at) VALUES(?,?,?,?)",
+                                   (mid, t["name"], t["every"], self.clock() + t["every"]))
+            self.event("module.refreshed", module=mid, fields=sorted(k for k in new if new[k] != snap.get(k)))
+        return new
 
     def directory(self):
         return [{"address": "/" + m["id"], "version": m["version"], "summary": m["manifest"]["summary"],
