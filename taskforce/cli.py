@@ -21,6 +21,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
 import argparse
 import base64
 import json
+import os
 import sys
 
 from .client import APIError, Client
@@ -36,6 +37,7 @@ def engine_main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("init"); p.add_argument("project"); p.add_argument("--layer", default="/")
     p = sub.add_parser("register"); p.add_argument("project"); p.add_argument("manifest")
+    p = sub.add_parser("install"); p.add_argument("project"); p.add_argument("pack"); p.add_argument("--force", action="store_true")
     p = sub.add_parser("run"); p.add_argument("project"); p.add_argument("--beat", type=float)
     p = sub.add_parser("status"); p.add_argument("project")
     p = sub.add_parser("human"); p.add_argument("project")
@@ -51,6 +53,8 @@ def engine_main(argv=None):
             print(f"초기화했어요: {a.project}/.taskforce")
         elif a.cmd == "register":
             print(Engine(a.project).register(a.manifest))
+        elif a.cmd == "install":
+            print(Engine(a.project).install(a.pack, force=a.force))
         elif a.cmd == "run":
             from .server import Service
             Service(Engine(a.project)).serve(beat=a.beat)
@@ -95,6 +99,8 @@ def tf_main(argv=None):
         q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
     p = sub.add_parser("amend"); p.add_argument("id"); p.add_argument("--body"); p.add_argument("--priority")
     p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--kind"); p.add_argument("--body"); p.add_argument("--to")
+    p = sub.add_parser("update-contract"); p.add_argument("module"); p.add_argument("--approval", required=True)
+    p = sub.add_parser("install"); p.add_argument("pack"); p.add_argument("--approval", required=True)
     p = sub.add_parser("attach"); p.add_argument("file")
     p = sub.add_parser("fetch"); p.add_argument("ref"); p.add_argument("out")
     a = ap.parse_args(argv)
@@ -126,6 +132,10 @@ def tf_main(argv=None):
             r = c.call("amend", id=a.id, body=json.loads(a.body) if a.body else None, priority=a.priority)
         elif a.cmd == "supersede":
             r = c.call("supersede", id=a.id, kind=a.kind, body=json.loads(a.body) if a.body else None, to=a.to)
+        elif a.cmd == "update-contract":
+            r = c.call("update_contract", module=a.module, approval=a.approval)
+        elif a.cmd == "install":
+            r = c.call("install", pack=os.path.abspath(a.pack), approval=a.approval)
         elif a.cmd == "attach":
             with open(a.file, "rb") as f:
                 r = c.call("attach_put", data=base64.b64encode(f.read()).decode(), name=a.file)
