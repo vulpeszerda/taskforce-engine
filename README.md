@@ -28,6 +28,8 @@ taskforce run <project>                           # 엔진 시작(한 층 = 프�
 taskforce human <project> send "시장 조사해줘"     # 사람 → Leader (directive)
 taskforce human <project> inbox                   # 최상위 @up이 사람에게 온 것
 taskforce human <project> answer T-000012 "채택"   # 답하면 기다리던 티켓의 블로커가 풀림
+taskforce human <project> board --out board.html  # 결정 보드 HTML(대기 결정·보고, 내가 맡긴 일, 처리됨)
+taskforce human <project> apply answers.txt       # 보드의 "답변 모아 복사" 텍스트를 한 번에 처리
 ```
 
 모듈 안에서는 `tf next · take · done · send <to> <kind> <json> --blocks <id>` 등(환경변수 `TF_API`·`TF_TOKEN` 자동).
@@ -55,5 +57,5 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 
 ## 1단계에서 아직 안 한 것
 
-- cron 일정(`every`만), 첨부 보존 정리·백업, 결정 보드 HTML 생성 — issue #2 · #4 · #5
+- cron 일정(`every`만), 첨부 보존 정리·백업 — issue #2 · #5
 - 연결부의 첨부 전달(결과 텍스트만 넘김)
