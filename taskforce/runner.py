@@ -36,21 +36,20 @@ class Runner:
 
     # --- 깨우기 ---
     def start(self, mid):
-        m = self.e.store.module(mid)
-        man = m["manifest"]
+        man = self.e.refresh(mid)  # 홈에서 다시 읽음 — 내부는 반영, 계약은 등록값
         token = secrets.token_hex(32)
         with self.e.lock, self.e.store.tx() as db:
             rid = self.e.store.next_id("R")
             db.execute("INSERT INTO runs(id,module,mode,token_hash,started_at,last_alive_at,status) VALUES(?,?,?,?,?,?,?)",
                        (rid, mid, man["run"]["mode"], hashlib.sha256(token.encode()).hexdigest(),
                         self.e.clock(), self.e.clock(), "running"))
+        home = self.e.home(mid)
         cmd = list(man["run"]["command"])
         if cmd[0].startswith("./") or cmd[0].startswith("../"):
-            cmd[0] = os.path.normpath(os.path.join(man["root"], cmd[0]))
-        home = self.e.home(mid)
+            cmd[0] = os.path.normpath(os.path.join(home, cmd[0]))
         env = {k: v for k, v in os.environ.items() if not k.startswith("TF_")}
         env.update({"TF_ADDR": "/" + mid, "TF_TOKEN": token, "TF_API": self.api, "TF_HOME": home, "TF_RUN": rid, "TF_LAYER": self.e.cfg["layer"],
-                    "TF_MODULE_ROOT": man["root"]})
+                    "TF_MODULE_ROOT": home})
         env.update(self._secrets(man["run"]["secrets"]))
         out_path = os.path.join(self.e.dir, "runs", rid + ".out")
         out = open(out_path, "wb")

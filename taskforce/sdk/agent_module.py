@@ -27,6 +27,20 @@ TF_GUIDE = """
 - 다른 모듈 목록과 받는 종류: tf dir
 - 판단이 위임 범위를 넘으면 Leader에게 decision 티켓을 보낸다.
 반드시 이 티켓을 done 하거나 drop 하거나 블로커를 걸고 끝내라.
+
+## 너의 홈 (= 너의 모듈 디렉터리, 지금 작업 디렉터리)
+- module.toml(너의 매니페스트) · MODULE.md(너의 역할) · 노트 · 작업 파일이 모두 여기 있다. 실행끼리 기억이 이어지지 않으니
+  다음 실행이 알아야 할 것은 notes/에 남겨라.
+- 내부는 네가 바꿀 수 있다: module.toml의 [run]·[[timers]], MODULE.md, 코드. 다음에 깨어날 때 반영된다.
+  계약([[accepts]]·secrets)은 바꿔도 반영되지 않는다 — 바꾸려면 Leader에게 decision으로 올려라.
+
+## 내부 구조를 키우는 법 — taskforce 중첩
+일이 몰리거나 역할이 섞여 품질이 떨어지면, 너의 안을 같은 taskforce 구조(안쪽 Leader + 하위 모듈)로 나눌 수 있다.
+1. 근거(병목·실수 사례)를 notes/에 남긴다 — 근거 없이 나누지 않는다.
+2. 홈에 안쪽 모듈들을 만든다: inner-mods/<ID>/module.toml + MODULE.md (안쪽 Leader는 네가 받는 종류를 모두 받아야 한다).
+3. 홈에 inner.toml: modules = ["inner-mods/Leader/module.toml", ...]
+4. module.toml [run]을 command = ["python3", "-m", "taskforce.bridge"], mode = "daemon"으로 바꾼다.
+그러면 다음부터 바깥에서 오는 일은 안쪽 Leader에게 거울로 넘어가고, 바깥에서 보면 너는 그대로다.
 """
 
 

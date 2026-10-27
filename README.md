@@ -43,6 +43,13 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 **격리 실측(2026-10-28)**: 옵션 없이 돌린 claude는 상위 폴더 CLAUDE.md의 지시를 따랐고, `--setting-sources "" --strict-mcp-config --disable-slash-commands`를 주면
 상위 CLAUDE.md·사용자 전역 설정을 읽지 않았다. `--bare`는 구독 인증(OAuth)을 쓰지 못해 쓰지 않는다.
 
+## 모듈 홈 = 모듈 디렉터리
+
+등록한 모듈 디렉터리 자체가 홈이다(코드·매니페스트·역할·작업 파일·안쪽 층 `inner/`).
+엔진은 깨울 때마다 홈의 `module.toml`을 다시 읽는다 — **내부(`run`·`timers`)는 바로 반영**, **계약(`accepts`·`secrets`)은 등록값 유지**
+(바뀌었으면 Leader에 incident, 다시 등록해야 반영). 그래서 모듈이 자기 실행 방식·내부 구조(중첩 포함)를 다시 등록 없이 스스로 바꿀 수 있다
+(tests/test_self_restructure.py).
+
 ## 1단계에서 아직 안 한 것
 
 - cron 일정(`every`만), 첨부 보존 정리·백업, 결정 보드 HTML 생성 — issue #2 · #4 · #5
