@@ -46,6 +46,8 @@ def engine_main(argv=None):
     hs.add_parser("inbox")
     q = hs.add_parser("answer"); q.add_argument("id"); q.add_argument("result"); q.add_argument("--drop", action="store_true")
     q = hs.add_parser("show"); q.add_argument("id")
+    q = hs.add_parser("board"); q.add_argument("--out", default="-")
+    q = hs.add_parser("apply"); q.add_argument("file", nargs="?", default="-")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "init":
@@ -74,6 +76,20 @@ def engine_main(argv=None):
                 _print(e.drop("@outer", a.id, a.result) if a.drop else e.done("@outer", a.id, a.result))
             elif a.hcmd == "show":
                 _print(e.get("@outer", a.id))
+            elif a.hcmd == "board":
+                from .humanboard import render
+                h = render(e)
+                if a.out == "-":
+                    print(h)
+                else:
+                    with open(a.out, "w", encoding="utf-8") as f:
+                        f.write(h)
+                    print(a.out)
+            elif a.hcmd == "apply":
+                from .humanboard import apply
+                text = sys.stdin.read() if a.file == "-" else open(a.file, encoding="utf-8").read()
+                for tid, choice, note in apply(e, text):
+                    print(f"{tid}\t{choice}\t{note}")
     except TFError as ex:
         print(f"거절: {ex}", file=sys.stderr)
         return 2
