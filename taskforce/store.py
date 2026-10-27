@@ -117,6 +117,15 @@ class Store:
                 self._local.depth = 0
                 self.db.execute("COMMIT")
 
+    def backup(self, dest):
+        """열린 DB를 일관된 사본으로 뜬다(SQLite 온라인 백업 — 엔진을 멈추지 않는다)."""
+        with self.lock:
+            out = sqlite3.connect(dest)
+            try:
+                self.db.conn.backup(out)
+            finally:
+                out.close()
+
     # --- meta / counters ---
     def meta_get(self, key, default=None):
         r = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()

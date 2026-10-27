@@ -61,7 +61,13 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 cron은 **엔진이 도는 머신의 지역 시각** 기준이고, 범위·목록·간격(`*/15`, `9-18/3`)·월·요일 이름(`JAN`, `MON-FRI`)을 받는다.
 일과 요일을 둘 다 제한하면 표준 cron처럼 둘 중 하나만 맞아도 된다. 엔진이 꺼져 있던 동안 지난 일정은 켜질 때 한 번만 보낸다(tests/test_cron.py).
 
+## 보존과 백업 (OPERATIONS D12)
+
+하트비트가 하루 한 번 정리한다 — 관찰 기록(`events.jsonl`)은 `events_keep`(90일) 지난 줄을 지우고, 첨부는 **참조하는 티켓이 모두 닫히고
+`attach_keep`(30일)이 지난 것**만 지운다(실린 티켓·결과가 복사된 로그 모두 참조로 본다. 지운 첨부를 읽으면 "정리된 첨부" 오류).
+`tickets.db`는 `backup_every`(1일)마다 `.taskforce/backups/`에 SQLite 온라인 백업으로 사본을 뜨고 `backup_keep`(7개)만 남긴다.
+값은 `config.toml`에서 바꾸고, 지금 바로 돌리려면 `taskforce housekeep <project>`(tests/test_housekeep.py).
+
 ## 1단계에서 아직 안 한 것
 
-- 첨부 보존 정리·백업 — issue #5
 - 연결부의 첨부 전달(결과 텍스트만 넘김)

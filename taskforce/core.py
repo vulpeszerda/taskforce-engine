@@ -3,6 +3,7 @@
 판단하지 않는다(T-0069). 봉투 검사·상태 전이·전달·실행·기록만. 규칙의 근거는 docs/INTERFACE.md(taskforce/1).
 행위자(actor) 주소: 모듈은 "/<ID>", 바깥(층 0이면 사람)은 "@outer", 엔진은 "@engine", 정기 일정은 "@timer".
 """
+import datetime
 import hashlib
 import json
 import os
@@ -30,6 +31,10 @@ aging = "24h"
 alive_interval = "60s"
 alive_misses = 3
 max_concurrency = 4
+events_keep = "90d"       # 관찰 기록 보존
+attach_keep = "30d"       # 닫힌 티켓의 첨부 보존(참조가 남아 있으면 유지)
+backup_every = "1d"       # tickets.db 사본 주기
+backup_keep = 7           # 남길 사본 수
 """
 
 
@@ -59,13 +64,19 @@ class Engine:
             "alive_interval": mf.parse_duration(c.get("alive_interval", "60s")),
             "alive_misses": int(c.get("alive_misses", 3)),
             "max_concurrency": int(c.get("max_concurrency", 4)),
+            "events_keep": mf.parse_duration(c.get("events_keep", "90d")),
+            "attach_keep": mf.parse_duration(c.get("attach_keep", "30d")),
+            "backup_every": mf.parse_duration(c.get("backup_every", "1d")),
+            "backup_keep": int(c.get("backup_keep", 7)),
         }
         self.clock = clock
         self.store = Store(os.path.join(self.dir, "tickets.db"), clock)
         self.lock = threading.RLock()
         self.events_path = os.path.join(self.dir, "events.jsonl")
         self.attach_dir = os.path.join(self.dir, "attachments")
+        self.backup_dir = os.path.join(self.dir, "backups")
         os.makedirs(self.attach_dir, exist_ok=True)
+        self._ev_lock = threading.Lock()  # 관찰 기록 추가와 보존 정리(파일 다시 쓰기)가 겹치지 않게
         self.on_change = None  # 실행기가 깨울 모듈을 알도록(선택)
 
     @staticmethod
@@ -79,14 +90,14 @@ class Engine:
         gi = os.path.join(d, ".gitignore")
         if not os.path.exists(gi):
             with open(gi, "w") as f:
-                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nhomes/\napi.sock\n")
+                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nbackups/\nhomes/\napi.sock\n")
         return Engine(project)
 
     # ------------------------------------------------------------------ 관찰 기록
     def event(self, type_, **fields):
         rec = {"at": _now_iso(self.clock()), "type": type_, **fields}
         line = json.dumps(rec, ensure_ascii=False) + "\n"
-        with open(self.events_path, "a", encoding="utf-8") as f:
+        with self._ev_lock, open(self.events_path, "a", encoding="utf-8") as f:
             f.write(line)
 
     # ------------------------------------------------------------------ 레지스트리
@@ -600,6 +611,8 @@ class Engine:
                 (actor, f"%{h}%")).fetchone()
         if not ok:
             raise TFError("이 첨부를 볼 수 없어요(실린 티켓의 양쪽과 결과를 받은 쪽만)")
+        if not os.path.exists(os.path.join(self.attach_dir, h)):
+            raise TFError("보존 기간이 지나 정리된 첨부예요")
         with open(os.path.join(self.attach_dir, h), "rb") as f:
             return f.read()
 
@@ -642,7 +655,82 @@ class Engine:
                     newp = {"P3": "P2", "P2": "P1"}[t["priority"]]
                     db.execute("UPDATE tickets SET priority=?, waiting_since_active=? WHERE id=?", (newp, active, t["id"]))
                     self.event("ticket.changed", ticket=t["id"], by="@engine", fields={"aging": newp})
+        self.housekeep(now)
         self._changed()
+
+    # ------------------------------------------------------------------ 보존·백업 (OPERATIONS D12)
+    def housekeep(self, now=None, force=False):
+        """하루 한 번 보존 정리, backup_every마다 tickets.db 사본. 하트비트가 부르고, 마지막 시각은 meta에 남는다."""
+        now = self.clock() if now is None else now
+        out = {}
+        if force or now - self.store.meta_get("housekeep_at", 0) >= 86400:
+            out["events_pruned"] = self._prune_events(now - self.cfg["events_keep"])
+            out["attachments_pruned"] = self._prune_attachments(now - self.cfg["attach_keep"])
+            with self.store.tx():
+                self.store.meta_set("housekeep_at", now)
+            self.event("engine.housekept", **out)
+        if force or now - self.store.meta_get("backup_at", 0) >= self.cfg["backup_every"]:
+            out["backup"] = self._backup(now)
+        return out
+
+    def _prune_events(self, cutoff):
+        if not os.path.exists(self.events_path):
+            return 0
+        with self._ev_lock:
+            keep, dropped = [], 0
+            with open(self.events_path, encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        at = datetime.datetime.strptime(json.loads(line)["at"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+                    except (ValueError, KeyError, TypeError):
+                        at = None  # 읽지 못한 줄은 판단하지 않고 남긴다
+                    if at is not None and at < cutoff:
+                        dropped += 1
+                    else:
+                        keep.append(line)
+            if dropped:
+                with open(self.events_path + ".tmp", "w", encoding="utf-8") as f:
+                    f.writelines(keep)
+                os.replace(self.events_path + ".tmp", self.events_path)
+        return dropped
+
+    def _prune_attachments(self, cutoff):
+        """첨부는 그것을 참조하는 티켓이 모두 닫히고 cutoff보다 오래됐을 때만 지운다.
+        참조 = 실린 티켓(ticket_attachments) 또는 결과가 복사된 로그. 아무 티켓에도 안 실린 첨부는 올린 시각으로 판단."""
+        n = 0
+        closed = ("done", "dropped", "cancelled")
+        for a in self.store.db.execute("SELECT hash, created_at FROM attachments").fetchall():
+            h = a["hash"]
+            refs = self.store.db.execute(
+                "SELECT DISTINCT t.status, t.updated_at FROM tickets t WHERE t.id IN ("
+                "SELECT ticket_id FROM ticket_attachments WHERE hash IN (?,?) "
+                "UNION SELECT ticket_id FROM log WHERE data LIKE ?)", (h, "sha256:" + h, f"%{h}%")).fetchall()
+            if refs:
+                if any(r["status"] not in closed or r["updated_at"] >= cutoff for r in refs):
+                    continue
+            elif a["created_at"] >= cutoff:
+                continue
+            p = os.path.join(self.attach_dir, h)
+            with self.lock, self.store.tx() as db:
+                db.execute("DELETE FROM attachments WHERE hash=?", (h,))
+                if os.path.exists(p):
+                    os.remove(p)
+            n += 1
+        return n
+
+    def _backup(self, now):
+        os.makedirs(self.backup_dir, exist_ok=True)
+        name = "tickets-" + time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + ".db"
+        tmp = os.path.join(self.backup_dir, name + ".tmp")
+        self.store.backup(tmp)
+        os.replace(tmp, os.path.join(self.backup_dir, name))
+        olds = sorted(f for f in os.listdir(self.backup_dir) if f.startswith("tickets-") and f.endswith(".db"))
+        for f in olds[:-self.cfg["backup_keep"]] if self.cfg["backup_keep"] > 0 else []:
+            os.remove(os.path.join(self.backup_dir, f))
+        with self.store.tx():
+            self.store.meta_set("backup_at", now)
+        self.event("engine.backup", file=name)
+        return name
 
     def _changed(self):
         if self.on_change:
