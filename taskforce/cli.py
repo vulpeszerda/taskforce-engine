@@ -9,6 +9,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce human <project> answer <id> <result> [--drop]               # 결정·보고 처리 → 기다리던 블로커가 풀림
   taskforce human <project> show <id>
   taskforce status <project>
+  taskforce housekeep <project>                                         # 보존 정리·tickets.db 사본을 지금 바로
 
 tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf next | inbox | backlog | dir | alive
@@ -40,6 +41,7 @@ def engine_main(argv=None):
     p = sub.add_parser("install"); p.add_argument("project"); p.add_argument("pack"); p.add_argument("--force", action="store_true")
     p = sub.add_parser("run"); p.add_argument("project"); p.add_argument("--beat", type=float)
     p = sub.add_parser("status"); p.add_argument("project")
+    p = sub.add_parser("housekeep"); p.add_argument("project")
     p = sub.add_parser("human"); p.add_argument("project")
     hs = p.add_subparsers(dest="hcmd", required=True)
     q = hs.add_parser("send"); q.add_argument("text"); q.add_argument("--refs", default=""); q.add_argument("--priority")
@@ -57,6 +59,8 @@ def engine_main(argv=None):
             print(Engine(a.project).register(a.manifest))
         elif a.cmd == "install":
             print(Engine(a.project).install(a.pack, force=a.force))
+        elif a.cmd == "housekeep":
+            _print(Engine(a.project).housekeep(force=True))
         elif a.cmd == "run":
             from .server import Service
             Service(Engine(a.project)).serve(beat=a.beat)
