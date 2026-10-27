@@ -90,7 +90,7 @@ class Engine:
         gi = os.path.join(d, ".gitignore")
         if not os.path.exists(gi):
             with open(gi, "w") as f:
-                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nbackups/\nhomes/\napi.sock\n")
+                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nbackups/\nhomes/\napi.sock\nrules.inherited.md\n")
         return Engine(project)
 
     # ------------------------------------------------------------------ 관찰 기록
@@ -99,6 +99,40 @@ class Engine:
         line = json.dumps(rec, ensure_ascii=False) + "\n"
         with self._ev_lock, open(self.events_path, "a", encoding="utf-8") as f:
             f.write(line)
+
+    # ------------------------------------------------------------------ 층 규칙 (issue #21)
+    def rules(self):
+        """그 층의 모든 모듈이 따르는 규칙 — 사람이 쓰는 rules.md와 바깥 층에서 이어받은 rules.inherited.md.
+        엔진은 전달만 한다(지켰는지 판단하지 않는다). 모듈은 읽기만 할 수 있다."""
+        def read(name):
+            p = os.path.join(self.dir, name)
+            if not os.path.exists(p):
+                return ""
+            with open(p, encoding="utf-8") as f:
+                return f.read().strip()
+        inherited, local = read("rules.inherited.md"), read("rules.md")
+        parts = []
+        if inherited:
+            parts.append("# 바깥 층에서 이어받은 규칙 (이 층에서 바꿀 수 없음)\n\n" + inherited)
+        if local:
+            parts.append("# 이 층의 규칙\n\n" + local)
+        return {"inherited": inherited, "local": local, "text": "\n\n".join(parts)}
+
+    def set_inherited_rules(self, text):
+        """연결부가 바깥 층의 규칙(합친 text)을 안쪽 층에 내려 준다. 바뀌었을 때만 쓴다."""
+        p = os.path.join(self.dir, "rules.inherited.md")
+        text = (text or "").strip()
+        old = None
+        if os.path.exists(p):
+            with open(p, encoding="utf-8") as f:
+                old = f.read().strip()
+        if old == text:
+            return False
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            f.write(text + "\n" if text else "")
+        os.replace(p + ".tmp", p)
+        self.event("rules.inherited", chars=len(text))
+        return True
 
     # ------------------------------------------------------------------ 레지스트리
     def register(self, manifest_path):

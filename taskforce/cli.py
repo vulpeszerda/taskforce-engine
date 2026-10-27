@@ -12,7 +12,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce housekeep <project>                                         # 보존 정리·tickets.db 사본을 지금 바로
 
 tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
-  tf next | inbox | backlog | dir | alive
+  tf next | inbox | backlog | dir | alive | rules
   tf take <id> · tf done <id> [result] · tf drop <id> [reason] · tf show <id>
   tf send <to> <kind> [body-json] [--blocks ID] [--priority P1] [--refs A,B] [--deadline EPOCH]
   tf block <id> <blocker> · tf unblock <id> <blocker>
@@ -103,7 +103,7 @@ def engine_main(argv=None):
 def tf_main(argv=None):
     ap = argparse.ArgumentParser(prog="tf", description="taskforce 티켓 API(모듈용)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for n in ("next", "inbox", "backlog", "dir", "alive"):
+    for n in ("next", "inbox", "backlog", "dir", "alive", "rules"):
         sub.add_parser(n)
     sub.add_parser("wait").add_argument("--timeout", type=float, default=20)
     for n in ("take", "show"):
@@ -134,6 +134,9 @@ def tf_main(argv=None):
             r = c.call("wait", timeout=a.timeout)
         elif a.cmd == "dir":
             r = c.call("directory")
+        elif a.cmd == "rules":
+            print(c.call("rules")["text"] or "(층 규칙 없음)")
+            return 0
         elif a.cmd == "take":
             r = c.call("take", id=a.id)
         elif a.cmd == "show":
