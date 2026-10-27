@@ -44,14 +44,29 @@ class Service:
             self.sock = "/tmp/tf-" + hashlib.sha256(engine.dir.encode()).hexdigest()[:12] + ".sock"
         self.runner = Runner(engine, "unix:" + self.sock)
         self._wake = threading.Event()
-        engine.on_change = self._wake.set
+        self._work = threading.Condition()
+        engine.on_change = self._changed
+
+    def _changed(self):
+        self._wake.set()
+        with self._work:
+            self._work.notify_all()
 
     def call(self, token, op, args):
         actor, run = self.runner.resolve(token)
+        with self.e.lock, self.e.store.tx() as db:  # 어떤 호출이든 생존 신호로 친다
+            db.execute("UPDATE runs SET last_alive_at=? WHERE id=?", (self.e.clock(), run))
         if op == "alive":
-            with self.e.lock, self.e.store.tx() as db:
-                db.execute("UPDATE runs SET last_alive_at=? WHERE id=?", (self.e.clock(), run))
             return {"ok": True}
+        if op == "wait":  # daemon용 — 꺼낼 티켓이 생길 때까지(최대 timeout초) 기다린다
+            end = time.monotonic() + min(float(args.get("timeout", 20)), 30)
+            while True:
+                t = self.e.next(actor)
+                left = end - time.monotonic()
+                if t or left <= 0:
+                    return t
+                with self._work:
+                    self._work.wait(timeout=min(left, 1.0))
         if op == "directory":
             return self.e.directory()
         if op == "attach_put":
@@ -100,11 +115,14 @@ class Service:
                 except Exception as ex:  # noqa: BLE001 — 엔진 버그는 issue 감
                     res, code = {"ok": False, "error": f"엔진 오류: {type(ex).__name__}: {ex}"}, 500
                 body = json.dumps(res, ensure_ascii=False, default=str).encode()
-                self.send_response(code)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.send_response(code)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # 기다리던 모듈이 먼저 끝남(죽음 처리 등) — 받을 쪽이 없다
 
         return H
 

@@ -49,7 +49,7 @@ class Runner:
             cmd[0] = os.path.normpath(os.path.join(man["root"], cmd[0]))
         home = self.e.home(mid)
         env = {k: v for k, v in os.environ.items() if not k.startswith("TF_")}
-        env.update({"TF_ADDR": "/" + mid, "TF_TOKEN": token, "TF_API": self.api, "TF_HOME": home, "TF_RUN": rid,
+        env.update({"TF_ADDR": "/" + mid, "TF_TOKEN": token, "TF_API": self.api, "TF_HOME": home, "TF_RUN": rid, "TF_LAYER": self.e.cfg["layer"],
                     "TF_MODULE_ROOT": man["root"]})
         env.update(self._secrets(man["run"]["secrets"]))
         out_path = os.path.join(self.e.dir, "runs", rid + ".out")
@@ -65,6 +65,7 @@ class Runner:
         with self.e.lock, self.e.store.tx() as db:
             db.execute("UPDATE runs SET pid=? WHERE id=?", (proc.pid, rid))
         self.procs[rid] = {"proc": proc, "module": mid, "started": self.e.clock(), "timeout": man["run"]["timeout"],
+                           "mode": man["run"]["mode"],
                            "out": out, "err": err, "out_path": out_path}
         self.e.event("run.started", run=rid, module=mid)
         return rid
@@ -76,6 +77,17 @@ class Runner:
     def poll(self):
         for rid, p in list(self.procs.items()):
             code = p["proc"].poll()
+            if code is None and p.get("mode") == "daemon":  # 생존 신호가 3번 끊기면 죽은 것으로
+                r = self.e.store.db.execute("SELECT last_alive_at FROM runs WHERE id=?", (rid,)).fetchone()
+                if self.e.clock() - (r["last_alive_at"] or p["started"]) > \
+                        self.e.cfg["alive_interval"] * self.e.cfg["alive_misses"]:
+                    try:
+                        os.killpg(p["proc"].pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
+                    p["proc"].wait()
+                    code = -9
+                    self.e.event("run.lost", run=rid, module=p["module"], reason="생존 신호 끊김")
             if code is None and p["timeout"] and self.e.clock() - p["started"] > p["timeout"]:
                 try:
                     os.killpg(p["proc"].pid, signal.SIGKILL)
@@ -148,16 +160,14 @@ class Runner:
                 e.event("run.lost", run=r["id"], module=r["module"])
 
     def dispatch(self):
-        """4. 디스패치 — 꺼낼 티켓이 있는 모듈마다(모듈당 1, 층 전체 상한 안에서)."""
+        """4. 디스패치 — oneshot은 꺼낼 티켓이 있을 때, daemon은 늘 떠 있게(모듈당 1, 층 전체 상한 안에서)."""
         busy = self.running_modules()
         for m in self.e.store.modules():
             if len(self.procs) >= self.e.cfg["max_concurrency"]:
                 break
-            if m["id"] in busy or m["manifest"]["run"]["mode"] != "oneshot":
+            if m["id"] in busy or self.e.store.meta_get(f"paused:{m['id']}", False):
                 continue
-            if self.e.store.meta_get(f"paused:{m['id']}", False):
-                continue
-            if self.e.has_work(m["id"]):
+            if m["manifest"]["run"]["mode"] == "daemon" or self.e.has_work(m["id"]):
                 self.start(m["id"])
 
     def shutdown(self):

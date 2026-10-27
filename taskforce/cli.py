@@ -81,6 +81,7 @@ def tf_main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     for n in ("next", "inbox", "backlog", "dir", "alive"):
         sub.add_parser(n)
+    sub.add_parser("wait").add_argument("--timeout", type=float, default=20)
     for n in ("take", "show"):
         sub.add_parser(n).add_argument("id")
     p = sub.add_parser("done"); p.add_argument("id"); p.add_argument("result", nargs="?", default="")
@@ -102,6 +103,8 @@ def tf_main(argv=None):
         c = Client()
         if a.cmd in ("next", "inbox", "backlog", "alive"):
             r = c.call(a.cmd)
+        elif a.cmd == "wait":
+            r = c.call("wait", timeout=a.timeout)
         elif a.cmd == "dir":
             r = c.call("directory")
         elif a.cmd == "take":

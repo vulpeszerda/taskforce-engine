@@ -14,6 +14,7 @@ taskforce 플랫폼의 **엔진** — 모듈 인터페이스 `taskforce/1`을 �
 | `taskforce/runner.py` | ⑥ 실행기(oneshot) — 토큰·환경변수 주입, 종료 처리, 실패 규칙 |
 | `taskforce/manifest.py` · `schema.py` | module.toml 읽기 · body 검증(JSON Schema 부분집합) |
 | `taskforce/client.py` · `cli.py` | 모듈용 클라이언트 · CLI `taskforce` / `tf` |
+| `taskforce/bridge.py` | 연결부 — 안쪽 층을 품은 daemon 모듈의 진입점(`python -m taskforce.bridge`, 설정은 모듈 루트의 `inner.toml`) |
 
 ## 쓰기
 
@@ -38,5 +39,5 @@ PYTHONPATH=.:tests python3 -m unittest discover -s tests
 
 ## 1단계에서 아직 안 한 것
 
-- daemon 모드 실행·`alive` 기반 생존 확인(연산은 있음, 실행기는 oneshot만)
-- cron 일정(`every`만), 연결부(안쪽 층), 첨부 보존 정리, 결정 보드 HTML 생성
+- cron 일정(`every`만), 첨부 보존 정리·백업, 결정 보드 HTML 생성 — issue #2 · #4 · #5
+- 연결부의 첨부 전달(결과 텍스트만 넘김)

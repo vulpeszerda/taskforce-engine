@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 import sqlite3
+import threading
 import time
 
 SCHEMA = """
@@ -43,28 +44,76 @@ CREATE TABLE IF NOT EXISTS attachments (hash TEXT PRIMARY KEY, size INTEGER, mim
 """
 
 
+class _Rows:
+    """잠금 안에서 다 읽어 둔 결과 — 다른 스레드와 커서가 섞이지 않게."""
+
+    def __init__(self, rows):
+        self._r = rows
+
+    def fetchone(self):
+        return self._r[0] if self._r else None
+
+    def fetchall(self):
+        return self._r
+
+    def __iter__(self):
+        return iter(self._r)
+
+
+class _LockedDB:
+    """연결 하나를 여러 스레드(API 서버·하트비트·연결부)가 함께 쓰므로 모든 실행을 한 잠금으로 직렬화한다."""
+
+    def __init__(self, conn, lock):
+        self.conn = conn
+        self.lock = lock
+
+    def execute(self, sql, params=()):
+        with self.lock:
+            return _Rows(self.conn.execute(sql, params).fetchall())
+
+    def executescript(self, sql):
+        with self.lock:
+            self.conn.executescript(sql)
+
+
 class Store:
     def __init__(self, path, clock=time.time):
         self.path = path
         self.clock = clock
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        self.db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
-        self.db.row_factory = sqlite3.Row
+        conn = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        self.lock = threading.RLock()
+        self._local = threading.local()
+        self.db = _LockedDB(conn, self.lock)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=30000")
         self.db.executescript(SCHEMA)
 
     @contextlib.contextmanager
     def tx(self):
-        """모든 변경은 트랜잭션 하나로 — 엔진이 중간에 죽어도 반쯤 바뀐 티켓이 없다(ENGINE 5절)."""
-        self.db.execute("BEGIN IMMEDIATE")
-        try:
-            yield self.db
-        except BaseException:
-            self.db.execute("ROLLBACK")
-            raise
-        else:
-            self.db.execute("COMMIT")
+        """모든 변경은 트랜잭션 하나로 — 엔진이 중간에 죽어도 반쯤 바뀐 티켓이 없다(ENGINE 5절).
+        같은 스레드에서 겹쳐 열면 바깥 트랜잭션에 합류한다."""
+        with self.lock:
+            depth = getattr(self._local, "depth", 0)
+            if depth:
+                self._local.depth = depth + 1
+                try:
+                    yield self.db
+                finally:
+                    self._local.depth = depth
+                return
+            self.db.execute("BEGIN IMMEDIATE")
+            self._local.depth = 1
+            try:
+                yield self.db
+            except BaseException:
+                self._local.depth = 0
+                self.db.execute("ROLLBACK")
+                raise
+            else:
+                self._local.depth = 0
+                self.db.execute("COMMIT")
 
     # --- meta / counters ---
     def meta_get(self, key, default=None):

@@ -173,7 +173,7 @@ class Engine:
 
     # ------------------------------------------------------------------ 보내기
     def send(self, actor, to, kind, body=None, priority=None, blocks=None, refs=None,
-             deadline=None, attachments=None, mirror_of=None, run=None, _trusted=False):
+             deadline=None, attachments=None, mirror_of=None, run=None, trace=None, _trusted=False):
         body = body if body is not None else {}
         refs = list(refs or [])
         attachments = list(attachments or [])
@@ -207,7 +207,9 @@ class Engine:
                 if priority is None:
                     priority = bt["priority"] if bt else "P2"
                 queue = "backlog" if actor in ("@timer",) or actor == to_addr else "inbox"
-                if bt:
+                if trace:
+                    pass  # 연결부가 바깥 trace를 그대로 잇는다
+                elif bt:
                     trace = bt["trace"]
                 elif refs:
                     trace = self.store.ticket(refs[0])["trace"]
