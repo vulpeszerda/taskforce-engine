@@ -76,7 +76,7 @@ class Engine:
         gi = os.path.join(d, ".gitignore")
         if not os.path.exists(gi):
             with open(gi, "w") as f:
-                f.write("secrets.toml\ntickets.db*\nruns/\n")
+                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nhomes/\napi.sock\n")
         return Engine(project)
 
     # ------------------------------------------------------------------ 관찰 기록
