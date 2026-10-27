@@ -1,0 +1,137 @@
+"""② 티켓 API — 로컬 HTTP(유닉스 소켓). 모든 호출은 토큰으로 신원을 확인한 뒤 엔진 검사기를 거친다(ENGINE 4절)."""
+import base64
+import http.server
+import json
+import os
+import socketserver
+import threading
+import time
+
+from .core import TFError
+from .runner import Runner
+
+# 모듈이 부를 수 있는 연산 → (엔진 메서드, 허용 인자)
+OPS = {
+    "send": ("send", {"to", "kind", "body", "priority", "blocks", "refs", "deadline", "attachments"}),
+    "take": ("take", {"id"}),
+    "done": ("done", {"id", "result", "attachments"}),
+    "drop": ("drop", {"id", "reason"}),
+    "block": ("block", {"id", "blocker"}),
+    "unblock": ("unblock", {"id", "blocker"}),
+    "amend": ("amend", {"id", "body", "priority", "deadline", "refs"}),
+    "cancel": ("cancel", {"id", "reason"}),
+    "supersede": ("supersede", {"id", "kind", "body", "to", "priority"}),
+    "get": ("get", {"id"}),
+    "inbox": ("queue", set()),
+    "backlog": ("queue", set()),
+    "next": ("next", set()),
+}
+
+
+class _UnixHTTPServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class Service:
+    """엔진 + 실행기 + API 서버 + 하트비트 — 한 층 = 프로세스 하나(ENGINE 1절)."""
+
+    def __init__(self, engine):
+        self.e = engine
+        self.sock = os.path.join(engine.dir, "api.sock")
+        if len(self.sock) > 100:  # 유닉스 소켓 경로 길이 제한(macOS 104바이트)
+            import hashlib
+            self.sock = "/tmp/tf-" + hashlib.sha256(engine.dir.encode()).hexdigest()[:12] + ".sock"
+        self.runner = Runner(engine, "unix:" + self.sock)
+        self._wake = threading.Event()
+        engine.on_change = self._wake.set
+
+    def call(self, token, op, args):
+        actor, run = self.runner.resolve(token)
+        if op == "alive":
+            with self.e.lock, self.e.store.tx() as db:
+                db.execute("UPDATE runs SET last_alive_at=? WHERE id=?", (self.e.clock(), run))
+            return {"ok": True}
+        if op == "directory":
+            return self.e.directory()
+        if op == "attach_put":
+            return self.e.attach_put(actor, base64.b64decode(args["data"]), args.get("name"), args.get("mime"))
+        if op == "attach_get":
+            return base64.b64encode(self.e.attach_get(actor, args["ref"])).decode()
+        if op not in OPS:
+            raise TFError(f"모르는 연산이에요: {op}")
+        meth, allowed = OPS[op]
+        extra = set(args) - allowed
+        if extra:
+            raise TFError(f"{op}에 없는 인자: {sorted(extra)}")
+        a = dict(args)
+        if op in ("inbox", "backlog"):
+            return self.e.queue(actor, op)
+        if op == "next":
+            return self.e.next(actor)
+        if op == "take":
+            return self.e.take(actor, a["id"], run_id=run)
+        if op == "send":
+            return self.e.send(actor, run=run, **a)
+        if "id" in a:
+            a["tid"] = a.pop("id")
+        return getattr(self.e, meth)(actor, **a)
+
+    def _handler(self):
+        svc = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def address_string(self):
+                return "unix"
+
+            def do_POST(self):
+                op = self.path.rsplit("/", 1)[-1]
+                token = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    args = json.loads(self.rfile.read(n) or b"{}")
+                    res = {"ok": True, "result": svc.call(token, op, args)}
+                    code = 200
+                except TFError as ex:
+                    res, code = {"ok": False, "error": str(ex)}, 400
+                except Exception as ex:  # noqa: BLE001 — 엔진 버그는 issue 감
+                    res, code = {"ok": False, "error": f"엔진 오류: {type(ex).__name__}: {ex}"}, 500
+                body = json.dumps(res, ensure_ascii=False, default=str).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        return H
+
+    def serve(self, beat=None, until=None):
+        """하트비트 루프. until(callable)이 참이 되면 멈춘다(테스트용)."""
+        beat = beat or self.e.cfg["heartbeat"]
+        if os.path.exists(self.sock):
+            os.unlink(self.sock)
+        srv = _UnixHTTPServer(self.sock, self._handler())
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.runner.recover()
+        self.e.event("engine.started", layer=self.e.cfg["layer"])
+        last = time.monotonic()
+        try:
+            while not (until and until()):
+                now = time.monotonic()
+                self.e.tick_time(now - last)    # 1·2. timer · 기한·에이징
+                last = now
+                self.runner.poll()              # 3. 생존 확인(oneshot은 프로세스 종료)
+                self.runner.dispatch()          # 4. 디스패치
+                self._wake.wait(timeout=min(beat, 0.2) if self.runner.procs else beat)
+                self._wake.clear()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            self.runner.shutdown()
+            if os.path.exists(self.sock):
+                os.unlink(self.sock)
+            self.e.event("engine.stopped")

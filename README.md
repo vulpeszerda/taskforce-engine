@@ -1,0 +1,42 @@
+# taskforce-engine
+
+taskforce 플랫폼의 **엔진** — 모듈 인터페이스 `taskforce/1`을 집행하는 코드. 판단하지 않는다(LLM 없음).
+설계 문서는 `taskforce` 레포의 `docs/`(INTERFACE · ENGINE · DATA · OPERATIONS)에 있고, 이 레포는 그 구현이다.
+엔진 변경은 이 레포의 issue → PR → 사람 리뷰·머지로만 한다(T-0072). 플랫폼은 issue 등록까지만 한다.
+
+## 구성 (ENGINE.md 2절)
+
+| 파일 | 구성요소 |
+|---|---|
+| `taskforce/store.py` | ① 티켓 저장소(SQLite, DATA.md 2절 테이블) |
+| `taskforce/server.py` | ② 티켓 API(로컬 HTTP · 유닉스 소켓) + 하트비트 루프 |
+| `taskforce/core.py` | ③ 검사기 · ④ 전이기 · ⑤ 레지스트리 · ⑦ 시간 사건 · ⑧ 첨부 · ⑨ 관찰 기록 |
+| `taskforce/runner.py` | ⑥ 실행기(oneshot) — 토큰·환경변수 주입, 종료 처리, 실패 규칙 |
+| `taskforce/manifest.py` · `schema.py` | module.toml 읽기 · body 검증(JSON Schema 부분집합) |
+| `taskforce/client.py` · `cli.py` | 모듈용 클라이언트 · CLI `taskforce` / `tf` |
+
+## 쓰기
+
+```bash
+pip install -e .                                  # 또는 PYTHONPATH=. python3 -m taskforce.cli …
+taskforce init <project>                          # <project>/.taskforce/ 생성
+taskforce register <project> modules/Leader/module.toml
+taskforce run <project>                           # 엔진 시작(한 층 = 프로세스 하나)
+taskforce human <project> send "시장 조사해줘"     # 사람 → Leader (directive)
+taskforce human <project> inbox                   # 최상위 @up이 사람에게 온 것
+taskforce human <project> answer T-000012 "채택"   # 답하면 기다리던 티켓의 블로커가 풀림
+```
+
+모듈 안에서는 `tf next · take · done · send <to> <kind> <json> --blocks <id>` 등(환경변수 `TF_API`·`TF_TOKEN` 자동).
+`curl --unix-socket`으로도 같은 API를 부를 수 있다 — 파이썬이 아닌 모듈도 된다(tests/test_flow.py의 bash 모듈).
+
+## 테스트
+
+```bash
+PYTHONPATH=.:tests python3 -m unittest discover -s tests
+```
+
+## 1단계에서 아직 안 한 것
+
+- daemon 모드 실행·`alive` 기반 생존 확인(연산은 있음, 실행기는 oneshot만)
+- cron 일정(`every`만), 연결부(안쪽 층), 첨부 보존 정리, 결정 보드 HTML 생성

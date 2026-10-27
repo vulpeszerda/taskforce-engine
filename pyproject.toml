@@ -1,0 +1,17 @@
+[project]
+name = "taskforce"
+version = "0.1.0"
+description = "taskforce engine — executes the taskforce/1 module interface"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+taskforce = "taskforce.cli:engine_main"
+tf = "taskforce.cli:tf_main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["taskforce"]

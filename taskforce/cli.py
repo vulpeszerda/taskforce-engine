@@ -1,0 +1,141 @@
+"""CLI 두 개.
+
+taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
+  taskforce init <project> [--layer /]
+  taskforce register <project> <module.toml>
+  taskforce run <project> [--beat 30]
+  taskforce human <project> send <text> [--refs T-..] [--priority P2]   # 사람 → Leader directive
+  taskforce human <project> inbox                                       # 최상위 @up이 사람에게 온 것
+  taskforce human <project> answer <id> <result> [--drop]               # 결정·보고 처리 → 기다리던 블로커가 풀림
+  taskforce human <project> show <id>
+  taskforce status <project>
+
+tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
+  tf next | inbox | backlog | dir | alive
+  tf take <id> · tf done <id> [result] · tf drop <id> [reason] · tf show <id>
+  tf send <to> <kind> [body-json] [--blocks ID] [--priority P1] [--refs A,B] [--deadline EPOCH]
+  tf block <id> <blocker> · tf unblock <id> <blocker>
+  tf amend <id> [--body JSON] [--priority P1] · tf cancel <id> [reason] · tf supersede <id> [--kind K] [--body JSON] [--to ADDR]
+  tf attach <file> · tf fetch <ref> <out>
+"""
+import argparse
+import base64
+import json
+import sys
+
+from .client import APIError, Client
+from .core import Engine, TFError
+
+
+def _print(x):
+    print(json.dumps(x, ensure_ascii=False, indent=2, default=str))
+
+
+def engine_main(argv=None):
+    ap = argparse.ArgumentParser(prog="taskforce", description="taskforce 엔진")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("init"); p.add_argument("project"); p.add_argument("--layer", default="/")
+    p = sub.add_parser("register"); p.add_argument("project"); p.add_argument("manifest")
+    p = sub.add_parser("run"); p.add_argument("project"); p.add_argument("--beat", type=float)
+    p = sub.add_parser("status"); p.add_argument("project")
+    p = sub.add_parser("human"); p.add_argument("project")
+    hs = p.add_subparsers(dest="hcmd", required=True)
+    q = hs.add_parser("send"); q.add_argument("text"); q.add_argument("--refs", default=""); q.add_argument("--priority")
+    hs.add_parser("inbox")
+    q = hs.add_parser("answer"); q.add_argument("id"); q.add_argument("result"); q.add_argument("--drop", action="store_true")
+    q = hs.add_parser("show"); q.add_argument("id")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "init":
+            Engine.init(a.project, a.layer)
+            print(f"초기화했어요: {a.project}/.taskforce")
+        elif a.cmd == "register":
+            print(Engine(a.project).register(a.manifest))
+        elif a.cmd == "run":
+            from .server import Service
+            Service(Engine(a.project)).serve(beat=a.beat)
+        elif a.cmd == "status":
+            e = Engine(a.project)
+            rows = e.store.db.execute("SELECT to_addr, status, COUNT(*) n FROM tickets GROUP BY to_addr, status").fetchall()
+            _print({"modules": [m["address"] for m in e.directory()], "tickets": [dict(r) for r in rows]})
+        elif a.cmd == "human":
+            e = Engine(a.project)
+            if a.hcmd == "send":
+                refs = [r for r in a.refs.split(",") if r]
+                print(e.send("@outer", e.cfg["leader"], "directive", {"text": a.text, **({"refs": refs} if refs else {})},
+                             priority=a.priority, refs=refs))
+            elif a.hcmd == "inbox":
+                _print(e.queue("@outer"))
+            elif a.hcmd == "answer":
+                _print(e.drop("@outer", a.id, a.result) if a.drop else e.done("@outer", a.id, a.result))
+            elif a.hcmd == "show":
+                _print(e.get("@outer", a.id))
+    except TFError as ex:
+        print(f"거절: {ex}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def tf_main(argv=None):
+    ap = argparse.ArgumentParser(prog="tf", description="taskforce 티켓 API(모듈용)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for n in ("next", "inbox", "backlog", "dir", "alive"):
+        sub.add_parser(n)
+    for n in ("take", "show"):
+        sub.add_parser(n).add_argument("id")
+    p = sub.add_parser("done"); p.add_argument("id"); p.add_argument("result", nargs="?", default="")
+    p.add_argument("--attach", default="")
+    p = sub.add_parser("drop"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
+    p = sub.add_parser("cancel"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
+    p = sub.add_parser("send"); p.add_argument("to"); p.add_argument("kind"); p.add_argument("body", nargs="?", default="{}")
+    p.add_argument("--blocks"); p.add_argument("--priority"); p.add_argument("--refs", default="")
+    p.add_argument("--deadline", type=float); p.add_argument("--attach", default="")
+    for n in ("block", "unblock"):
+        q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
+    p = sub.add_parser("amend"); p.add_argument("id"); p.add_argument("--body"); p.add_argument("--priority")
+    p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--kind"); p.add_argument("--body"); p.add_argument("--to")
+    p = sub.add_parser("attach"); p.add_argument("file")
+    p = sub.add_parser("fetch"); p.add_argument("ref"); p.add_argument("out")
+    a = ap.parse_args(argv)
+    lst = lambda s: [x for x in s.split(",") if x] or None  # noqa: E731
+    try:
+        c = Client()
+        if a.cmd in ("next", "inbox", "backlog", "alive"):
+            r = c.call(a.cmd)
+        elif a.cmd == "dir":
+            r = c.call("directory")
+        elif a.cmd == "take":
+            r = c.call("take", id=a.id)
+        elif a.cmd == "show":
+            r = c.call("get", id=a.id)
+        elif a.cmd == "done":
+            r = c.call("done", id=a.id, result=a.result, attachments=lst(a.attach))
+        elif a.cmd == "drop":
+            r = c.call("drop", id=a.id, reason=a.reason)
+        elif a.cmd == "cancel":
+            r = c.call("cancel", id=a.id, reason=a.reason)
+        elif a.cmd == "send":
+            r = c.call("send", to=a.to, kind=a.kind, body=json.loads(a.body), blocks=a.blocks, priority=a.priority,
+                       refs=lst(a.refs), deadline=a.deadline, attachments=lst(a.attach))
+        elif a.cmd in ("block", "unblock"):
+            r = c.call(a.cmd, id=a.id, blocker=a.blocker)
+        elif a.cmd == "amend":
+            r = c.call("amend", id=a.id, body=json.loads(a.body) if a.body else None, priority=a.priority)
+        elif a.cmd == "supersede":
+            r = c.call("supersede", id=a.id, kind=a.kind, body=json.loads(a.body) if a.body else None, to=a.to)
+        elif a.cmd == "attach":
+            with open(a.file, "rb") as f:
+                r = c.call("attach_put", data=base64.b64encode(f.read()).decode(), name=a.file)
+        elif a.cmd == "fetch":
+            with open(a.out, "wb") as f:
+                f.write(base64.b64decode(c.call("attach_get", ref=a.ref)))
+            r = a.out
+        _print(r)
+    except APIError as ex:
+        print(f"거절: {ex}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(engine_main())

@@ -1,0 +1,129 @@
+"""① 티켓 저장소 — 한 층의 모든 상태(SQLite). DATA.md 2절의 테이블 그대로."""
+import contextlib
+import json
+import os
+import sqlite3
+import time
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS tickets (
+  id TEXT PRIMARY KEY, from_addr TEXT NOT NULL, to_addr TEXT NOT NULL, queue TEXT NOT NULL,
+  kind TEXT NOT NULL, priority TEXT NOT NULL, status TEXT NOT NULL,
+  body TEXT NOT NULL, result TEXT, trace TEXT NOT NULL, deadline REAL,
+  run_id TEXT, fail_count INTEGER NOT NULL DEFAULT 0, superseded_by TEXT, mirror_of TEXT,
+  wake_once INTEGER NOT NULL DEFAULT 0, deadline_noted INTEGER NOT NULL DEFAULT 0,
+  waiting_since_active REAL NOT NULL DEFAULT 0,
+  created_at REAL NOT NULL, started_at REAL, updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_tickets_to ON tickets(to_addr, status);
+CREATE TABLE IF NOT EXISTS blockers (
+  ticket_id TEXT NOT NULL, blocker_id TEXT NOT NULL, resolved_at REAL, outcome TEXT,
+  PRIMARY KEY (ticket_id, blocker_id)
+);
+CREATE INDEX IF NOT EXISTS ix_blockers_b ON blockers(blocker_id);
+CREATE TABLE IF NOT EXISTS refs (ticket_id TEXT NOT NULL, ref_id TEXT NOT NULL, PRIMARY KEY (ticket_id, ref_id));
+CREATE INDEX IF NOT EXISTS ix_refs_r ON refs(ref_id);
+CREATE TABLE IF NOT EXISTS ticket_attachments (ticket_id TEXT NOT NULL, hash TEXT NOT NULL, name TEXT, PRIMARY KEY (ticket_id, hash));
+CREATE TABLE IF NOT EXISTS log (
+  ticket_id TEXT NOT NULL, seq INTEGER NOT NULL, at REAL NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL,
+  PRIMARY KEY (ticket_id, seq)
+);
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY, module TEXT NOT NULL, mode TEXT NOT NULL, token_hash TEXT NOT NULL,
+  pid INTEGER, started_at REAL NOT NULL, last_alive_at REAL, ended_at REAL, exit_code INTEGER,
+  status TEXT NOT NULL, summary TEXT
+);
+CREATE TABLE IF NOT EXISTS modules (
+  id TEXT PRIMARY KEY, version TEXT, manifest TEXT NOT NULL, root TEXT NOT NULL,
+  registered_at REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS timers (module TEXT NOT NULL, name TEXT NOT NULL, every REAL NOT NULL, next_at REAL NOT NULL, PRIMARY KEY (module, name));
+CREATE TABLE IF NOT EXISTS attachments (hash TEXT PRIMARY KEY, size INTEGER, mime TEXT, created_by TEXT, created_at REAL);
+"""
+
+
+class Store:
+    def __init__(self, path, clock=time.time):
+        self.path = path
+        self.clock = clock
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA busy_timeout=30000")
+        self.db.executescript(SCHEMA)
+
+    @contextlib.contextmanager
+    def tx(self):
+        """모든 변경은 트랜잭션 하나로 — 엔진이 중간에 죽어도 반쯤 바뀐 티켓이 없다(ENGINE 5절)."""
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            yield self.db
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        else:
+            self.db.execute("COMMIT")
+
+    # --- meta / counters ---
+    def meta_get(self, key, default=None):
+        r = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return json.loads(r["value"]) if r else default
+
+    def meta_set(self, key, value):
+        self.db.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        (key, json.dumps(value)))
+
+    def next_id(self, prefix):
+        n = self.meta_get(f"seq:{prefix}", 0) + 1
+        self.meta_set(f"seq:{prefix}", n)
+        return f"{prefix}-{n:06d}"
+
+    def active_seconds(self):
+        """엔진 가동 시간 — 에이징·생존 확인의 기준(정지 시간 제외)."""
+        return self.meta_get("active_seconds", 0.0)
+
+    # --- reads ---
+    def ticket(self, tid):
+        r = self.db.execute("SELECT * FROM tickets WHERE id=?", (tid,)).fetchone()
+        return dict(r) if r else None
+
+    def ticket_full(self, tid):
+        t = self.ticket(tid)
+        if not t:
+            return None
+        t["body"] = json.loads(t["body"])
+        t["blockers"] = [dict(r) for r in self.db.execute(
+            "SELECT blocker_id, resolved_at, outcome FROM blockers WHERE ticket_id=? ORDER BY blocker_id", (tid,))]
+        t["refs"] = [r["ref_id"] for r in self.db.execute("SELECT ref_id FROM refs WHERE ticket_id=?", (tid,))]
+        t["attachments"] = [dict(r) for r in self.db.execute(
+            "SELECT hash, name FROM ticket_attachments WHERE ticket_id=?", (tid,))]
+        t["log"] = [dict(r, data=json.loads(r["data"])) for r in self.db.execute(
+            "SELECT seq, at, type, data FROM log WHERE ticket_id=? ORDER BY seq", (tid,))]
+        return t
+
+    def open_blockers(self, tid):
+        return [r["blocker_id"] for r in self.db.execute(
+            "SELECT blocker_id FROM blockers WHERE ticket_id=? AND resolved_at IS NULL", (tid,))]
+
+    def add_log(self, tid, type_, data):
+        seq = self.db.execute("SELECT COALESCE(MAX(seq),0)+1 FROM log WHERE ticket_id=?", (tid,)).fetchone()[0]
+        self.db.execute("INSERT INTO log(ticket_id,seq,at,type,data) VALUES(?,?,?,?,?)",
+                        (tid, seq, self.clock(), type_, json.dumps(data, ensure_ascii=False)))
+
+    def module(self, mid):
+        r = self.db.execute("SELECT * FROM modules WHERE id=? AND active=1", (mid,)).fetchone()
+        if not r:
+            return None
+        m = dict(r)
+        m["manifest"] = json.loads(m["manifest"])
+        return m
+
+    def modules(self):
+        out = []
+        for r in self.db.execute("SELECT * FROM modules WHERE active=1 ORDER BY id"):
+            m = dict(r)
+            m["manifest"] = json.loads(m["manifest"])
+            out.append(m)
+        return out

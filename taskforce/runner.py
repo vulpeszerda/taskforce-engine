@@ -1,0 +1,169 @@
+"""⑥ 실행기 — 꺼낼 티켓이 있는 모듈을 깨운다(ENGINE 6절). 지금은 oneshot만 — daemon은 다음 단계."""
+import hashlib
+import json
+import os
+import secrets
+import signal
+import subprocess
+import tomllib
+
+from .core import TFError
+
+
+class Runner:
+    def __init__(self, engine, api_address):
+        self.e = engine
+        self.api = api_address
+        self.procs = {}  # run_id -> dict(proc, module, started, timeout, out)
+        self.fail_streak = {}  # 모듈별 연속 실패(티켓을 잡기 전에 죽는 경우를 잡으려고)
+        os.makedirs(os.path.join(self.e.dir, "runs"), exist_ok=True)
+
+    # --- 토큰 → 신원 ---
+    def resolve(self, token):
+        h = hashlib.sha256(token.encode()).hexdigest()
+        r = self.e.store.db.execute("SELECT id, module FROM runs WHERE token_hash=? AND status='running'", (h,)).fetchone()
+        if not r:
+            raise TFError("토큰이 올바르지 않거나 끝난 실행이에요")
+        return "/" + r["module"], r["id"]
+
+    def _secrets(self, names):
+        p = os.path.join(self.e.dir, "secrets.toml")
+        if not names or not os.path.exists(p):
+            return {}
+        with open(p, "rb") as f:
+            allv = tomllib.load(f)
+        return {n: str(allv[n]) for n in names if n in allv}
+
+    # --- 깨우기 ---
+    def start(self, mid):
+        m = self.e.store.module(mid)
+        man = m["manifest"]
+        token = secrets.token_hex(32)
+        with self.e.lock, self.e.store.tx() as db:
+            rid = self.e.store.next_id("R")
+            db.execute("INSERT INTO runs(id,module,mode,token_hash,started_at,last_alive_at,status) VALUES(?,?,?,?,?,?,?)",
+                       (rid, mid, man["run"]["mode"], hashlib.sha256(token.encode()).hexdigest(),
+                        self.e.clock(), self.e.clock(), "running"))
+        cmd = list(man["run"]["command"])
+        if cmd[0].startswith("./") or cmd[0].startswith("../"):
+            cmd[0] = os.path.normpath(os.path.join(man["root"], cmd[0]))
+        home = self.e.home(mid)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("TF_")}
+        env.update({"TF_ADDR": "/" + mid, "TF_TOKEN": token, "TF_API": self.api, "TF_HOME": home, "TF_RUN": rid,
+                    "TF_MODULE_ROOT": man["root"]})
+        env.update(self._secrets(man["run"]["secrets"]))
+        out_path = os.path.join(self.e.dir, "runs", rid + ".out")
+        out = open(out_path, "wb")
+        err = open(os.path.join(self.e.dir, "runs", rid + ".err"), "wb")
+        try:
+            proc = subprocess.Popen(cmd, cwd=home, env=env, stdout=out, stderr=err, start_new_session=True)
+        except OSError as ex:
+            out.close()
+            err.close()
+            self._end(rid, mid, 127, {"note": f"실행 실패: {ex}"})
+            return rid
+        with self.e.lock, self.e.store.tx() as db:
+            db.execute("UPDATE runs SET pid=? WHERE id=?", (proc.pid, rid))
+        self.procs[rid] = {"proc": proc, "module": mid, "started": self.e.clock(), "timeout": man["run"]["timeout"],
+                           "out": out, "err": err, "out_path": out_path}
+        self.e.event("run.started", run=rid, module=mid)
+        return rid
+
+    def running_modules(self):
+        return {p["module"] for p in self.procs.values()}
+
+    # --- 생존 확인 · 종료 처리 ---
+    def poll(self):
+        for rid, p in list(self.procs.items()):
+            code = p["proc"].poll()
+            if code is None and p["timeout"] and self.e.clock() - p["started"] > p["timeout"]:
+                try:
+                    os.killpg(p["proc"].pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+                code = p["proc"].wait()
+            if code is None:
+                continue
+            p["out"].close()
+            p["err"].close()
+            summary = None
+            try:
+                with open(p["out_path"], "rb") as f:
+                    lines = [x for x in f.read().decode("utf-8", "replace").splitlines() if x.strip()]
+                if lines:
+                    summary = json.loads(lines[-1])
+            except (OSError, ValueError):
+                summary = None
+            del self.procs[rid]
+            self._end(rid, p["module"], code, summary)
+
+    def _end(self, rid, mid, code, summary):
+        e = self.e
+        with e.lock:
+            held = [r["id"] for r in e.store.db.execute(
+                "SELECT id FROM tickets WHERE run_id=? AND status='doing'", (rid,))]
+            with e.store.tx() as db:
+                db.execute("UPDATE runs SET ended_at=?, exit_code=?, status=?, summary=? WHERE id=?",
+                           (e.clock(), code, "ok" if code == 0 else "failed",
+                            json.dumps(summary, ensure_ascii=False) if summary is not None else None, rid))
+                for tid in held:
+                    if code == 0:  # 정상 종료 — 아직 doing이면 그냥 내려놓는다
+                        db.execute("UPDATE tickets SET status='todo', run_id=NULL, updated_at=? WHERE id=?", (e.clock(), tid))
+                        e.event("ticket.transition", ticket=tid, **{"from": "doing", "to": "todo"}, by="@engine",
+                                reason="run ended")
+                    else:
+                        t = e.store.ticket(tid)
+                        n = t["fail_count"] + 1
+                        e.store.add_log(tid, "run_failed", {"run": rid, "exit_code": code})
+                        if n >= 2:
+                            db.execute("UPDATE tickets SET fail_count=? WHERE id=?", (n, tid))
+                            e._close(db, dict(t, fail_count=n), "dropped", f"실행 {n}회 실패(마지막 {rid}, 코드 {code})",
+                                     "@engine")
+                        else:
+                            db.execute("UPDATE tickets SET status='todo', run_id=NULL, fail_count=?, updated_at=? WHERE id=?",
+                                       (n, e.clock(), tid))
+                            e.event("ticket.transition", ticket=tid, **{"from": "doing", "to": "todo"}, by="@engine",
+                                    reason="run failed")
+            e.event("run.ended", run=rid, module=mid, exit_code=code, summary=summary)
+            # 티켓을 잡기도 전에 죽는 모듈은 티켓 규칙으로 안 잡힌다 — 연속 2회 실패면 멈추고 Leader에 알린다(D12)
+            self.fail_streak[mid] = 0 if code == 0 else self.fail_streak.get(mid, 0) + 1
+            if code != 0 and not held and self.fail_streak[mid] >= 2:
+                with e.store.tx():
+                    e.store.meta_set(f"paused:{mid}", True)
+                e.event("module.paused", module=mid, reason=f"연속 {self.fail_streak[mid]}회 실패")
+                e.incident(mid, f"연속 {self.fail_streak[mid]}회 실패해 실행을 멈췄어요(재등록하면 다시 깨움)", run=rid)
+            for tid in held:
+                if code != 0 and e.store.ticket(tid)["status"] == "dropped":
+                    e.incident(mid, f"실행 2회 실패로 {tid}를 포기 처리", run=rid, ticket=tid)
+
+    def recover(self):
+        """엔진 재시작 — 이 프로세스가 모르는 running 실행은 lost, 잡은 티켓은 todo로(실패로 세지 않음)."""
+        e = self.e
+        with e.lock, e.store.tx() as db:
+            for r in db.execute("SELECT id, module FROM runs WHERE status='running'").fetchall():
+                if r["id"] in self.procs:
+                    continue
+                db.execute("UPDATE runs SET status='lost', ended_at=? WHERE id=?", (e.clock(), r["id"]))
+                db.execute("UPDATE tickets SET status='todo', run_id=NULL WHERE run_id=? AND status='doing'", (r["id"],))
+                e.event("run.lost", run=r["id"], module=r["module"])
+
+    def dispatch(self):
+        """4. 디스패치 — 꺼낼 티켓이 있는 모듈마다(모듈당 1, 층 전체 상한 안에서)."""
+        busy = self.running_modules()
+        for m in self.e.store.modules():
+            if len(self.procs) >= self.e.cfg["max_concurrency"]:
+                break
+            if m["id"] in busy or m["manifest"]["run"]["mode"] != "oneshot":
+                continue
+            if self.e.store.meta_get(f"paused:{m['id']}", False):
+                continue
+            if self.e.has_work(m["id"]):
+                self.start(m["id"])
+
+    def shutdown(self):
+        for p in self.procs.values():
+            if p["proc"].poll() is None:
+                try:
+                    os.killpg(p["proc"].pid, signal.SIGTERM)
+                except (ProcessLookupError, PermissionError):
+                    pass
