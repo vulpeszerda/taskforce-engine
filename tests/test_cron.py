@@ -96,6 +96,30 @@ class CronTimers(unittest.TestCase):
         self.assertEqual(self.e.store.db.execute("SELECT cron FROM timers").fetchone()["cron"], "0 9 * * *")
 
 
+class RefreshAfterRun(unittest.TestCase):
+    """issue: 모듈이 실행 중에 바꾼 timers는 실행이 끝나면 바로, 엔진이 켜질 때도 반영된다."""
+
+    def setUp(self):
+        from taskforce.runner import Runner
+        self.dir, self.e = project()
+        self.md, p = module(self.dir, "AU", ["audit-request"], timers=[("audit", "7d")])
+        self.e.register(p)
+        self.r = Runner(self.e, "unused")
+        module(self.dir, "AU", ["audit-request"], timers=[("audit", "cron:0 7 * * 1")])  # 홈에서 바꿈
+
+    def cron_of(self):
+        return self.e.store.db.execute("SELECT cron FROM timers WHERE module='AU'").fetchone()["cron"]
+
+    def test_after_run_end(self):
+        self.assertIsNone(self.cron_of())
+        self.r._end("R-000001", "AU", 0, None)
+        self.assertEqual(self.cron_of(), "0 7 * * 1")
+
+    def test_on_engine_start(self):
+        self.r.recover()
+        self.assertEqual(self.cron_of(), "0 7 * * 1")
+
+
 class Migration(unittest.TestCase):
     def test_old_db_gets_cron_column(self):
         d = tempfile.mkdtemp()
