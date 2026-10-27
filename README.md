@@ -14,6 +14,8 @@ taskforce 플랫폼의 **엔진** — 모듈 인터페이스 `taskforce/1`을 �
 | `taskforce/runner.py` | ⑥ 실행기(oneshot) — 토큰·환경변수 주입, 종료 처리, 실패 규칙 |
 | `taskforce/manifest.py` · `schema.py` | module.toml 읽기 · body 검증(JSON Schema 부분집합) |
 | `taskforce/client.py` · `cli.py` | 모듈용 클라이언트 · CLI `taskforce` / `tf` |
+| `taskforce/sdk/claude.py` | (SDK) headless claude 러너 — 격리(`--setting-sources ""` 등), 멈춤 감지, 사용량 수집 |
+| `taskforce/sdk/agent_module.py` | (SDK) claude 에이전트 모듈 템플릿 — `command = [python, "-m", "taskforce.sdk.agent_module"]`, 역할은 모듈 루트 `MODULE.md` |
 | `taskforce/bridge.py` | 연결부 — 안쪽 층을 품은 daemon 모듈의 진입점(`python -m taskforce.bridge`, 설정은 모듈 루트의 `inner.toml`) |
 
 ## 쓰기
@@ -35,7 +37,11 @@ taskforce human <project> answer T-000012 "채택"   # 답하면 기다리던 �
 
 ```bash
 PYTHONPATH=.:tests python3 -m unittest discover -s tests
+TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module   # 실제 claude 호출(구독 사용)
 ```
+
+**격리 실측(2026-10-28)**: 옵션 없이 돌린 claude는 상위 폴더 CLAUDE.md의 지시를 따랐고, `--setting-sources "" --strict-mcp-config --disable-slash-commands`를 주면
+상위 CLAUDE.md·사용자 전역 설정을 읽지 않았다. `--bare`는 구독 인증(OAuth)을 쓰지 못해 쓰지 않는다.
 
 ## 1단계에서 아직 안 한 것
 

@@ -1,0 +1,100 @@
+"""headless claude 러너(OPERATIONS D7) — 이크란 방식 + 격리 + 멈춤 감지 + 사용량 수집.
+
+격리(2026-10-28 실측): `--setting-sources ""`를 주면 상위 폴더 CLAUDE.md·사용자 전역 설정을 읽지 않는다
+(대조: 옵션 없이 돌리면 상위 CLAUDE.md의 지시가 섞인다). `--bare`는 구독 인증(OAuth)을 못 써서 쓰지 않는다.
+"""
+import json
+import os
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+
+ISOLATION = ["--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]
+DEFAULT_TOOLS = ["Bash(tf:*)", "Read", "Write", "Edit", "Glob", "Grep"]
+
+
+@dataclass
+class AgentResult:
+    text: str = ""
+    ok: bool = False
+    stalled: bool = False
+    exit_code: int | None = None
+    usage: dict = field(default_factory=dict)
+    error: str = ""
+
+
+def _env():
+    """구독 인증을 쓰도록 CLAUDE*·ANTHROPIC* 환경변수를 지운다. TF_*는 남긴다(에이전트가 tf를 부른다)."""
+    env = {k: v for k, v in os.environ.items() if not (k.startswith("CLAUDE") or k.startswith("ANTHROPIC"))}
+    shim = tempfile.mkdtemp(prefix="tf-bin-")
+    pkg_parent = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    with open(os.path.join(shim, "tf"), "w") as f:
+        f.write(f'#!/bin/sh\nPYTHONPATH="{pkg_parent}${{PYTHONPATH:+:$PYTHONPATH}}" exec "{sys.executable}" -m taskforce.tf "$@"\n')
+    os.chmod(os.path.join(shim, "tf"), 0o755)
+    env["PATH"] = shim + os.pathsep + env.get("PATH", "")
+    return env, shim
+
+
+def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None, stall_timeout=600,
+              claude="claude"):
+    """에이전트 한 번 실행. stall_timeout초 동안 출력이 없으면 멈춘 것으로 보고 끊는다."""
+    exe = shutil.which(claude)
+    if not exe:
+        return AgentResult(error="claude CLI가 없어요")
+    cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
+           *ISOLATION, "--allowedTools", *(allowed_tools or DEFAULT_TOOLS)]
+    if system_prompt:
+        cmd += ["--append-system-prompt", system_prompt]
+    if model:
+        cmd += ["--model", model]
+    env, shim = _env()
+    res = AgentResult()
+    proc = subprocess.Popen(cmd, cwd=cwd or os.getcwd(), env=env, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    buf = b""
+    last = time.monotonic()
+    try:
+        while True:
+            r, _, _ = select.select([proc.stdout], [], [], 1.0)
+            if r:
+                chunk = os.read(proc.stdout.fileno(), 65536)
+                if not chunk:
+                    break
+                last = time.monotonic()
+                buf += chunk
+                *lines, buf = buf.split(b"\n")
+                for line in lines:
+                    _consume(line, res)
+            elif proc.poll() is not None:
+                break
+            if time.monotonic() - last > stall_timeout:
+                res.stalled = True
+                os.killpg(proc.pid, signal.SIGKILL)
+                break
+        if buf.strip():
+            _consume(buf, res)
+        res.exit_code = proc.wait()
+        if not res.ok and not res.error:
+            res.error = (proc.stderr.read() or b"").decode("utf-8", "replace")[-2000:]
+    finally:
+        shutil.rmtree(shim, ignore_errors=True)
+    return res
+
+
+def _consume(line, res):
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return
+    if ev.get("type") == "result":
+        res.text = ev.get("result") or ""
+        res.ok = not ev.get("is_error", False)
+        u = ev.get("usage") or {}
+        res.usage = {"agent": "claude", "input_tokens": u.get("input_tokens"), "output_tokens": u.get("output_tokens"),
+                     "cache_read_input_tokens": u.get("cache_read_input_tokens"), "cost_usd": ev.get("total_cost_usd"),
+                     "turns": ev.get("num_turns")}
