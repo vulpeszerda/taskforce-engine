@@ -1,6 +1,10 @@
 """claude 에이전트 모듈 템플릿 — 매니페스트의 command로 쓴다: [python, "-m", "taskforce.sdk.agent_module"]
 
-모듈 루트의 MODULE.md = 역할 프롬프트. 실행 한 번에 티켓 하나:
+모듈 루트의 MODULE.md = 역할 프롬프트. 선택으로 agent.toml:
+  allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write"]   # 기본은 tf + 파일 도구
+  model = "sonnet"
+  stall = "10m"
+실행 한 번에 티켓 하나:
   next → take → 에이전트에게 티켓과 tf 사용법을 주고 실행 → 에이전트가 tf로 done/drop/send(블로커)를 직접 한다.
 에이전트가 끝내지 못하면 그대로 두고 종료 — 엔진이 내려놓는다(정상 종료) 또는 실패로 센다(비정상).
 실행 요약(stdout 마지막 줄)에 사용량을 싣는다(T-0061, DATA 4절).
@@ -8,6 +12,7 @@
 import json
 import os
 import sys
+import tomllib
 
 from ..client import Client
 from .claude import run_agent
@@ -32,6 +37,12 @@ def main():
     if os.path.exists(p):
         with open(p, encoding="utf-8") as f:
             role = f.read()
+    conf = {}
+    ap = os.path.join(root, "agent.toml")
+    if os.path.exists(ap):
+        with open(ap, "rb") as f:
+            conf = tomllib.load(f)
+    from ..manifest import parse_duration
     c = Client()
     t = c.call("next")
     if not t:
@@ -42,8 +53,10 @@ def main():
     prompt = (f"다음 티켓을 처리해라.\n\n```json\n{json.dumps(view, ensure_ascii=False, indent=2)}\n```\n"
               f"내 주소는 {os.environ.get('TF_ADDR')}이다.")
     res = run_agent(prompt, system_prompt=role + "\n" + TF_GUIDE, cwd=os.environ.get("TF_HOME"),
-                    model=os.environ.get("TF_AGENT_MODEL"),
-                    stall_timeout=float(os.environ.get("TF_AGENT_STALL", 600)))
+                    allowed_tools=conf.get("allowed_tools"),
+                    model=conf.get("model") or os.environ.get("TF_AGENT_MODEL"),
+                    stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")
+                    else float(os.environ.get("TF_AGENT_STALL", 600)))
     print(json.dumps({"handled": [t["id"]], "note": (res.text or res.error)[:200], "usage": res.usage,
                       "stalled": res.stalled}, ensure_ascii=False))
     return 0 if res.ok else 1
