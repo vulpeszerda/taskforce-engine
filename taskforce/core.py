@@ -6,6 +6,7 @@
 import hashlib
 import json
 import os
+import shutil
 import threading
 import time
 import tomllib
@@ -22,6 +23,7 @@ DEFAULT_CONFIG = """# taskforce 층 설정 (OPERATIONS D12 기본값)
 layer = "/"
 leader = "Leader"
 auditor = "AU"
+registrar = "DV"
 heartbeat = "30s"
 aging = "24h"
 alive_interval = "60s"
@@ -50,6 +52,7 @@ class Engine:
             "layer": c.get("layer", "/"),
             "leader": "/" + c.get("leader", "Leader"),
             "auditor": "/" + c.get("auditor", "AU"),
+            "registrar": "/" + c.get("registrar", "DV"),
             "heartbeat": mf.parse_duration(c.get("heartbeat", "30s")),
             "aging": mf.parse_duration(c.get("aging", "24h")),
             "alive_interval": mf.parse_duration(c.get("alive_interval", "60s")),
@@ -75,7 +78,7 @@ class Engine:
         gi = os.path.join(d, ".gitignore")
         if not os.path.exists(gi):
             with open(gi, "w") as f:
-                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\napi.sock\n")
+                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nhomes/\napi.sock\n")
         return Engine(project)
 
     # ------------------------------------------------------------------ 관찰 기록
@@ -100,6 +103,78 @@ class Engine:
                            (m["id"], t["name"], t["every"], self.clock() + t["every"]))
         self.event("module.registered", module=m["id"], version=m["version"])
         return m["id"]
+
+    def install(self, pack_dir, force=False):
+        """팩(원본 틀)을 .taskforce/homes/<ID>/로 복사해 홈을 만들고 등록한다.
+        홈은 프로젝트 버전 관리 밖이다 — 모듈 내부의 변화는 홈 안에만 남는다(원하면 모듈이 홈에서 자기 git을 쓴다)."""
+        src = os.path.abspath(pack_dir)
+        m = mf.load(os.path.join(src, "module.toml"))
+        home = os.path.join(self.dir, "homes", m["id"])
+        if os.path.exists(home):
+            if not force:
+                raise TFError(f"{m['id']}는 이미 설치돼 있어요(홈: {home})")
+            shutil.rmtree(home)
+        shutil.copytree(src, home, ignore=shutil.ignore_patterns(".git", "__pycache__", ".taskforce", "inner"))
+        return self.register(os.path.join(home, "module.toml"))
+
+    # --- 계약 변경(INTERFACE 2절, T-0095): 받는 종류 추가는 Leader 승인, 빼기·변경·secrets는 사람 승인 ---
+    def contract_diff(self, mid):
+        m = self.store.module(mid)
+        if not m:
+            raise TFError(f"{mid} 모듈이 없어요")
+        snap = m["manifest"]
+        live = mf.load(os.path.join(m["root"], "module.toml"))
+        ts = {t["name"] for t in snap["timers"]}
+        tl = {t["name"] for t in live["timers"]}
+        a_s = {k: v for k, v in snap["accepts"].items() if k not in ts}
+        a_l = {k: v for k, v in live["accepts"].items() if k not in tl}
+        return {"added": sorted(set(a_l) - set(a_s)), "removed": sorted(set(a_s) - set(a_l)),
+                "changed": sorted(k for k in set(a_s) & set(a_l) if a_s[k] != a_l[k]),
+                "secrets_changed": live["run"]["secrets"] != snap["run"]["secrets"],
+                "id_changed": live["id"] != snap["id"], "live": live}
+
+    def _check_approval(self, tid, mid, need):
+        t = self.store.ticket_full(tid) if tid else None
+        if not t or t["kind"] != "decision" or t["status"] != "done":
+            raise TFError("승인 근거는 done 된 decision 티켓이어야 해요")
+        if (t["body"] or {}).get("module") != mid:
+            raise TFError(f"승인 티켓의 body.module이 {mid}여야 해요")
+        by_up = t["to_addr"] == "@up"            # 사람(층 0) 또는 바깥 층이 결정
+        by_leader = t["to_addr"] == self.cfg["leader"]
+        if need == "human" and not by_up:
+            raise TFError("이 변경은 사람 승인(@up으로 올라간 decision)이 필요해요")
+        if need == "leader" and not (by_up or by_leader):
+            raise TFError("이 변경은 Leader 승인(Leader가 done 한 decision)이 필요해요")
+
+    def update_contract(self, actor, mid, approval):
+        """다시 등록 — 등록 담당(DV) 또는 바깥(사람)만. 무엇이 바뀌었는지로 필요한 승인 수준을 기계적으로 정한다."""
+        if actor not in (self.cfg["registrar"], "@outer"):
+            raise TFError(f"다시 등록은 등록 담당({self.cfg['registrar']})만 해요")
+        d = self.contract_diff(mid)
+        if d["id_changed"]:
+            raise TFError("id는 바꿀 수 없어요 — 새 모듈로 설치하세요")
+        if not (d["added"] or d["removed"] or d["changed"] or d["secrets_changed"]):
+            raise TFError("바뀐 계약이 없어요")
+        need = "human" if (d["removed"] or d["changed"] or d["secrets_changed"]) else "leader"
+        self._check_approval(approval, mid, need)
+        live = d["live"]
+        with self.lock, self.store.tx() as db:
+            db.execute("UPDATE modules SET manifest=?, version=? WHERE id=?",
+                       (json.dumps(live, ensure_ascii=False), live["version"], mid))
+            self.store.meta_set(f"contract_warned:{mid}", None)
+        self.event("module.contract_updated", module=mid, by=actor, approval=approval,
+                   added=d["added"], removed=d["removed"], changed=d["changed"], secrets_changed=d["secrets_changed"])
+        self._changed()
+        return {k: d[k] for k in ("added", "removed", "changed", "secrets_changed")}
+
+    def install_approved(self, actor, pack_dir, approval):
+        """새 모듈 설치 — 등록 담당(DV)이 사람 승인(생애주기 D13)을 근거로."""
+        if actor not in (self.cfg["registrar"], "@outer"):
+            raise TFError(f"설치는 등록 담당({self.cfg['registrar']})만 해요")
+        mid = mf.load(os.path.join(os.path.abspath(pack_dir), "module.toml"))["id"]
+        if actor != "@outer":
+            self._check_approval(approval, mid, "human")
+        return self.install(pack_dir)
 
     def deactivate(self, mid):
         with self.lock, self.store.tx() as db:
@@ -132,8 +207,9 @@ class Engine:
             if self.store.meta_get(f"contract_warned:{mid}") != sig:
                 with self.store.tx():
                     self.store.meta_set(f"contract_warned:{mid}", sig)
-                self.incident(mid, "홈의 module.toml에서 계약(accepts·secrets·id)이 바뀌었어요 — "
-                                   "다시 등록(사람 승인) 전까지 등록된 계약으로 동작해요")
+                self.incident(mid, "홈의 module.toml에서 계약(accepts·secrets·id)이 바뀌었어요 — 다시 등록 전까지 "
+                                   "등록된 계약으로 동작해요. 받는 종류 추가는 Leader 승인, 빼기·변경·secrets는 사람 승인 후 "
+                                   "등록 담당이 update_contract로 반영해요")
         new = dict(snap)
         new["run"] = dict(live["run"], secrets=snap["run"]["secrets"])
         new["timers"] = live["timers"]

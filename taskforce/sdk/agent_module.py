@@ -32,7 +32,9 @@ TF_GUIDE = """
 - module.toml(너의 매니페스트) · MODULE.md(너의 역할) · 노트 · 작업 파일이 모두 여기 있다. 실행끼리 기억이 이어지지 않으니
   다음 실행이 알아야 할 것은 notes/에 남겨라.
 - 내부는 네가 바꿀 수 있다: module.toml의 [run]·[[timers]], MODULE.md, 코드. 다음에 깨어날 때 반영된다.
-  계약([[accepts]]·secrets)은 바꿔도 반영되지 않는다 — 바꾸려면 Leader에게 decision으로 올려라.
+  계약([[accepts]]·secrets)은 바꿔도 바로 반영되지 않는다 — 홈에서 고친 뒤 Leader에게 decision(body.module = 네 ID)으로 올려라.
+  받는 종류 추가는 Leader 승인, 빼기·형식 변경·secrets는 사람 승인이 필요하고, 승인되면 등록 담당(DV)이 반영한다.
+- 너의 홈은 프로젝트의 버전 관리 밖이다. 너의 변화 이력을 남기고 싶으면 홈 안에서 너 자신의 git을 써라.
 
 ## 내부 구조를 키우는 법 — taskforce 중첩
 일이 몰리거나 역할이 섞여 품질이 떨어지면, 너의 안을 같은 taskforce 구조(안쪽 Leader + 하위 모듈)로 나눌 수 있다.
