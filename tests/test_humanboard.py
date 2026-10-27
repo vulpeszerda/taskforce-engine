@@ -24,6 +24,14 @@ class HumanBoard(unittest.TestCase):
         self.assertEqual(self.e.store.ticket(d)["result"], "수정 채택 — 범위를 줄여서")
         self.assertEqual(self.e.next("/Leader")["id"], a)  # 사람의 답으로 블로커가 풀림
 
+    def test_report_comment_becomes_feedback(self):  # issue #14
+        r = self.e.send("/Leader", "@up", "report", {"summary": "감사 결과"})
+        out = apply(self.e, f"- {r} | 확인 | 1)은 보류, 3)은 추가해")
+        self.assertIn("피드백", out[0][2])
+        fb = self.e.next("/Leader")
+        self.assertEqual((fb["kind"], fb["refs"]), ("directive", [r]))
+        self.assertIn("3)은 추가해", fb["body"]["text"])
+
     def test_hold_keeps_ticket(self):
         d = self.e.send("/Leader", "@up", "decision", {"question": "Q"})
         out = apply(self.e, f"- {d} | 보류 | 더 생각해 볼게")

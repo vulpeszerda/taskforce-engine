@@ -162,6 +162,23 @@ class Time(Base):
         self.assertEqual((n["kind"], n["from_addr"], n["queue"]), ("learn", "@timer", "backlog"))
 
 
+class AuditFindings(Base):
+    def test_timer_kind_only_from_timer(self):  # issue #12
+        self.e.register(module(self.dir, "LN", ["signal"], timers=[("learn", "1d")])[1])
+        with self.assertRaisesRegex(TFError, "@timer만"):
+            self.e.send("/Leader", "/LN", "learn", {})
+
+    def test_au_can_read_tickets_and_events(self):  # issue #13
+        t = self.e.send("/Leader", "/ST", "record", {})
+        self.assertEqual(self.e.get("/AU", t)["id"], t)
+        with self.assertRaisesRegex(TFError, "볼 수 없어요"):
+            self.e.get("/DV", t)
+        ev = self.e.observe("/AU", type_prefix="ticket.created")
+        self.assertTrue(any(x.get("ticket") == t for x in ev))
+        with self.assertRaisesRegex(TFError, "Leader·AU만"):
+            self.e.observe("/ST")
+
+
 class Human(Base):
     def test_human_answers_unblock(self):
         a = self.e.send("@outer", "/Leader", "directive", {"text": "결정해줘"})

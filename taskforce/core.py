@@ -280,6 +280,8 @@ class Engine:
         accepts = m["manifest"]["accepts"]
         if kind not in accepts:
             raise TFError(f"{to}는 {kind!r} 종류를 받지 않아요 (받는 종류: {sorted(accepts)})")
+        if kind in {t["name"] for t in m["manifest"]["timers"]}:
+            raise TFError(f"{kind!r}는 {to}의 정기 일정이라 @timer만 보낼 수 있어요")
         errs = validate(body, accepts[kind])
         if errs:
             raise TFError("body가 스키마에 맞지 않아요: " + "; ".join(errs))
@@ -512,9 +514,9 @@ class Engine:
         t = self.store.ticket_full(tid)
         if not t:
             raise TFError(f"{tid} 티켓이 없어요")
-        parties = {t["from_addr"], self._owner(t), self.cfg["leader"]}
+        parties = {t["from_addr"], self._owner(t), self.cfg["leader"], self.cfg["auditor"]}
         if actor not in parties and actor != "@outer":
-            raise TFError(f"{tid}를 볼 수 없어요(보낸 쪽·주인·Leader만)")
+            raise TFError(f"{tid}를 볼 수 없어요(보낸 쪽·주인·Leader·AU만)")
         return t
 
     def queue(self, actor, which="all"):
@@ -541,6 +543,26 @@ class Engine:
             "ORDER BY t.priority, (t.started_at IS NULL), (t.queue='backlog'), t.created_at LIMIT 1",
             (actor,)).fetchone()
         return self.store.ticket_full(row["id"]) if row else None
+
+    def observe(self, actor, since=None, limit=200, type_prefix=None):
+        """관찰 기록 읽기 — 그 층의 Leader·AU만(INTERFACE 9절). 내용(body·result)은 원래 기록에 없다."""
+        if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
+            raise TFError("관찰 기록은 그 층의 Leader·AU만 볼 수 있어요")
+        out = []
+        if not os.path.exists(self.events_path):
+            return out
+        with open(self.events_path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if since and ev.get("at", "") < since:
+                    continue
+                if type_prefix and not ev.get("type", "").startswith(type_prefix):
+                    continue
+                out.append(ev)
+        return out[-int(limit):]
 
     def has_work(self, mid):
         return self.next("/" + mid) is not None
