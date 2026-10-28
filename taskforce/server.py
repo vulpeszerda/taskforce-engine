@@ -22,7 +22,7 @@ OPS = {
     "note": ("note", {"id", "text"}),
     "block": ("block", {"id", "blocker"}),
     "unblock": ("unblock", {"id", "blocker"}),
-    "amend": ("amend", {"id", "body", "priority", "deadline", "refs"}),
+    "amend": ("amend", {"id", "body", "priority", "deadline", "refs", "attachments"}),
     "cancel": ("cancel", {"id", "reason"}),
     "supersede": ("supersede", {"id", "kind", "body", "to", "priority"}),
     "get": ("get", {"id"}),

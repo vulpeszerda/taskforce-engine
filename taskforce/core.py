@@ -1114,16 +1114,22 @@ class Engine:
         return self.store.ticket_full(tid)
 
     # ------------------------------------------------------------------ 낡은 티켓 (INTERFACE 4-2)
-    def amend(self, actor, tid, body=None, priority=None, deadline=None, refs=None):
+    def amend(self, actor, tid, body=None, priority=None, deadline=None, refs=None, attachments=None):
+        """refs·attachments는 준 목록으로 통째로 바꾼다(issue #94)."""
         with self.lock:
             t = self._need_ticket(tid)
             self._check_sender_or_leader(actor, t)
             if t["status"] in TERMINAL:
                 raise TFError(f"{tid}는 이미 끝났어요")
-            fields = {k: v for k, v in (("body", body), ("priority", priority), ("deadline", deadline), ("refs", refs))
-                      if v is not None}
+            fields = {k: v for k, v in (("body", body), ("priority", priority), ("deadline", deadline), ("refs", refs),
+                                        ("attachments", attachments)) if v is not None}
             if priority is not None and priority not in PRIORITIES:
                 raise TFError(f"priority는 {PRIORITIES} 중 하나예요")
+            for r in refs or []:
+                self._need_ticket(r)
+            for h in attachments or []:
+                if not os.path.exists(os.path.join(self.attach_dir, h.split(":", 1)[-1])):
+                    raise TFError(f"첨부 {h}가 없어요")
             if body is not None and t["to_addr"].startswith("/"):
                 self._check_kind(t["to_addr"], t["kind"], body)
             with self.store.tx() as db:
@@ -1140,6 +1146,10 @@ class Engine:
                         db.execute("DELETE FROM refs WHERE ticket_id=?", (tid,))
                         for r in refs:
                             db.execute("INSERT INTO refs(ticket_id,ref_id) VALUES(?,?)", (tid, r))
+                    if attachments is not None:
+                        db.execute("DELETE FROM ticket_attachments WHERE ticket_id=?", (tid,))
+                        for h in attachments:
+                            db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (tid, h))
                 db.execute("UPDATE tickets SET updated_at=? WHERE id=?", (self.clock(), tid))
             self.event("ticket.changed", ticket=tid, by=actor, fields=sorted(fields))
         return self.store.ticket_full(tid)

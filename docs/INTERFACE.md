@@ -228,7 +228,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `block(id, ticket)` · `unblock(id, ticket)` | 이미 있는 티켓을 블로커로 걸기 · 풀기 |
 | `send(to, kind, body, blocks?, priority?, attachments?, deadline?)` | 보내기(`to`의 매니페스트로 kind·schema 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에 |
 | `escalate(body, blocks?)` | `send(@up, decision, …)`의 줄임 — Leader만 |
-| `amend(id, body?, priority?, deadline?, refs?)` | 고치기 — todo면 바로 반영, doing이면 "변경 요청"으로 log에 붙이고 주인을 깨움(반영 여부는 주인이) |
+| `amend(id, body?, priority?, deadline?, refs?, attachments?)` | 고치기(refs·attachments는 준 목록으로 통째로 바꿈) — todo면 바로 반영, doing이면 "변경 요청"으로 log에 붙이고 주인을 깨움(반영 여부는 주인이) |
 | `cancel(id, reason)` | 취소 — todo면 바로 cancelled, doing이면 "취소 요청"(주인이 정리 후 drop) |
 | `supersede(id, 새 티켓 내용)` | 바꿔 끼우기 — 새 티켓을 만들고 옛 티켓을 cancelled, 걸려 있던 블로커는 새 티켓으로 옮김 |
 | `get(id)` | 내가 보냈거나 받은 티켓 조회(`log`·`thread` 포함) |
