@@ -58,6 +58,43 @@ class HumanCLI(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertFalse([ev for ev in self.e.events_after(seq) if ev["type"] == "human.via_hub"])
 
+    def test_tickets_pages(self):
+        """끝난 티켓 30건을 10건씩 next로 이어 받는다 — 사이에 새 티켓이 생겨도 겹침·빠짐 없이 최신순(issue #87)."""
+        ids = []
+        for i in range(30):
+            tid = self.e.send("/Leader", "/DV", "ops", {"action": f"일 {i}"})
+            self.e.drop("/DV", tid, "끝")
+            ids.append(tid)
+        got, before = [], []
+        for page in range(3):
+            code, r, _ = self.run_cli("tickets", "--to", "/DV", "--status", "closed", "--limit", "10", *before)
+            self.assertEqual((code, len(r["tickets"])), (0, 10))
+            got += r["tickets"]
+            before = ["--before", r["next"]] if r["next"] else []
+            if page == 0:  # 받는 사이 새 티켓이 생기고 끝나도 이어 받기가 깨지지 않는다
+                self.e.drop("/DV", self.e.send("/Leader", "/DV", "ops", {"action": "새 일"}), "끝")
+        self.assertIsNone(r["next"])
+        self.assertEqual(sorted(t["id"] for t in got), sorted(ids))
+        keys = [(t["updated_at"], t["id"]) for t in got]
+        self.assertEqual(keys, sorted(keys, reverse=True))
+        row = self.e.store.db.execute("SELECT * FROM tickets WHERE id=?", (got[0]["id"],)).fetchone()
+        self.assertEqual(got[0], dashboard._row(self.e, row))  # board의 티켓과 같은 모양
+
+    def test_tickets_status_filter_and_errors(self):
+        o = self.e.send("/Leader", "/DV", "ops", {"action": "열림"})
+        c = self.e.send("/Leader", "/DV", "ops", {"action": "닫힘"})
+        self.e.drop("/DV", c, "끝")
+        code, r, _ = self.run_cli("tickets", "--status", "open")
+        self.assertEqual(([t["id"] for t in r["tickets"]], r["next"]), ([o], None))
+        code, r, _ = self.run_cli("tickets", "--to", "/DV", "--status", "todo", "dropped")
+        self.assertEqual({t["id"] for t in r["tickets"]}, {o, c})
+        code, r, _ = self.run_cli("tickets", "--to", "/Leader")
+        self.assertEqual(r, {"tickets": [], "next": None})
+        for bad in (["--before", "엉터리"], ["--status", "없는상태"], ["--limit", "101"], ["--limit", "0"]):
+            code, out, err = self.run_cli("tickets", *bad)
+            self.assertEqual((code, out), (1, None), bad)
+            self.assertIn("error", last_json(err))
+
     def test_error_is_json(self):
         code, out, err = self.run_cli("cancel", "T-999999")
         self.assertEqual((code, out), (1, None))

@@ -107,6 +107,8 @@ def engine_main(argv=None):
     hs.add_parser("inbox")
     hs.add_parser("board")
     hs.add_parser("summary")
+    q = hs.add_parser("tickets"); q.add_argument("--to"); q.add_argument("--before")  # 페이지 목록(issue #87)
+    q.add_argument("--status", nargs="+", action="extend"); q.add_argument("--limit", type=int, default=20)
     q = hs.add_parser("cancel"); q.add_argument("id"); q.add_argument("reason", nargs="?", default="")
     q = hs.add_parser("answer"); q.add_argument("id"); q.add_argument("result"); q.add_argument("--drop", action="store_true")
     q = hs.add_parser("show"); q.add_argument("id")
@@ -207,6 +209,8 @@ def human_main(a):
             r = dashboard.board(e)
         elif a.hcmd == "summary":
             r = dashboard.summary(e)
+        elif a.hcmd == "tickets":
+            r = dashboard.tickets(e, a.to, a.status, a.before, a.limit)
         elif a.hcmd == "cancel":
             r = dashboard.act(e, "cancel", {"id": a.id, "reason": a.reason})
             via("cancel", r)
