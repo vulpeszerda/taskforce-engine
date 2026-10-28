@@ -5,6 +5,7 @@ import os
 import secrets
 import signal
 import subprocess
+import sys
 import time
 import tomllib
 
@@ -49,6 +50,8 @@ class Runner:
         if cmd[0].startswith("./") or cmd[0].startswith("../"):
             cmd[0] = os.path.normpath(os.path.join(home, cmd[0]))
         env = {k: v for k, v in os.environ.items() if not k.startswith("TF_")}
+        # 모듈의 "python3"·"tf"가 엔진과 같은 파이썬(venv 설치본)을 가리키게 엔진 파이썬의 bin을 PATH 맨 앞에(issue #29)
+        env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", "")
         env.update({"TF_ADDR": "/" + mid, "TF_TOKEN": token, "TF_API": self.api, "TF_HOME": home, "TF_RUN": rid, "TF_LAYER": self.e.cfg["layer"],
                     "TF_MODULE_ROOT": home})
         env.update(self._secrets(man["run"]["secrets"]))

@@ -170,7 +170,7 @@ def tf_main(argv=None):
         elif a.cmd == "update-contract":
             r = c.call("update_contract", module=a.module, approval=a.approval)
         elif a.cmd == "install":
-            r = c.call("upgrade" if a.upgrade else "install", pack=os.path.abspath(a.pack), approval=a.approval)
+            r = c.call("upgrade" if a.upgrade else "install", pack=os.path.abspath(a.pack) if os.path.exists(a.pack) else a.pack, approval=a.approval)
         elif a.cmd in ("pause", "resume"):
             r = c.call(a.cmd, module=a.module, reason=a.reason)
         elif a.cmd == "attach":
