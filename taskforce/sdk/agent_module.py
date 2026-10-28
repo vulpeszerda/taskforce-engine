@@ -5,6 +5,8 @@
   allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write"]   # 기본은 tf + 파일 도구
   model = "sonnet"
   stall = "10m"
+  [gates]                                         # 받는 종류별 사전 확인(issue #120) — 종료 코드 0이면 claude 없이
+  upgrade-check = ["tf", "engine-upgrade", "--check"]   # 그 출력으로 done, 아니면 출력을 티켓의 gate로 넘겨 claude가 처리
 실행 한 번에 티켓 하나:
   claim(= next + take) → 에이전트에게 티켓과 tf 사용법을 주고 실행 → 에이전트가 tf로 done/drop/send(블로커)를 직접 한다.
 에이전트가 끝내지 못하면 그대로 두고 종료 — 엔진이 내려놓는다(정상 종료) 또는 실패로 센다(비정상).
@@ -12,6 +14,7 @@
 """
 import json
 import os
+import subprocess
 import sys
 import tomllib
 
@@ -110,8 +113,22 @@ def main():
     if not t:
         print(json.dumps({"handled": [], "note": "할 일 없음"}))
         return 0
+    gate = (conf.get("gates") or {}).get(t["kind"])
+    gate_out = None
+    if gate:  # 사전 확인(issue #120) — 종료 코드 0이면 할 일 없음: claude 없이 그 출력으로 끝낸다
+        try:
+            g = subprocess.run(gate, capture_output=True, text=True, timeout=300, cwd=root)
+            code, gate_out = g.returncode, (g.stdout + g.stderr).strip()
+        except (OSError, subprocess.TimeoutExpired) as ex:
+            code, gate_out = -1, f"사전 확인 실행 실패: {ex}"
+        if code == 0:
+            c.call("done", id=t["id"], result=f"사전 확인({' '.join(gate)}): 할 일 없음\n\n```\n{gate_out[-2000:]}\n```")
+            print(json.dumps({"handled": [t["id"]], "note": "사전 확인 — 할 일 없음(claude 안 씀)"}))
+            return 0
     view = {k: t.get(k) for k in ("id", "from_addr", "kind", "priority", "title", "body", "data", "trace", "log",
                                   "refs", "attachments")}
+    if gate_out is not None:
+        view["gate"] = {"command": gate, "exit_code": code, "output": gate_out[-8000:]}
     if t.get("thread"):  # 앞선 실행의 note·에러를 이어서 보게(issue #46)
         view["thread"] = [{k: x[k] for k in ("seq", "author", "type", "text")} for x in t["thread"]]
     prompt = (f"다음 티켓을 처리해라.\n\n```json\n{json.dumps(view, ensure_ascii=False, indent=2)}\n```\n"

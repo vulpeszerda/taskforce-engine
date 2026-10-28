@@ -9,6 +9,10 @@ command = ["python3", "-m", "taskforce.sdk.agent_module"]
 mode = "oneshot"
 timeout = "30m"
 
+[[timers]]
+name = "upgrade-check"  # tf 새 버전 확인(issue #120) — agent.toml gates가 먼저 보고, 할 것이 없으면 claude 없이 끝난다
+every = "1d"
+
 [[accepts]]
 kind = "build"
 schema = "schemas/build.json"

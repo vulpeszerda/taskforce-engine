@@ -1,5 +1,6 @@
 """issue #105 — 티켓 = title(한 줄) + body(마크다운) + data(기계용 JSON). 옛 형식·옛 DB는 data로 옮긴다."""
 import contextlib
+import gc
 import io
 import json
 import os
@@ -73,7 +74,8 @@ class Migrate(unittest.TestCase):
         path = e.store.path
         e.store.db.conn.close()
         con = sqlite3.connect(path)  # issue #105 이전의 표: title·data 칸이 없고 body가 JSON
-        con.executescript("ALTER TABLE tickets DROP COLUMN title; ALTER TABLE tickets DROP COLUMN data;")
+        con.executescript("ALTER TABLE tickets DROP COLUMN title; ALTER TABLE tickets DROP COLUMN data; "
+                          "PRAGMA user_version=0;")  # 옛 DB에는 스키마 버전이 없다(issue #120)
         con.execute("INSERT INTO tickets(id,from_addr,to_addr,queue,kind,priority,status,body,trace,created_at,updated_at)"
                     " VALUES('T-000001','/AU','/Leader','inbox','decision','P2','todo',?,'/:T-000001',0,0)",
                     (json.dumps({"question": "R&R 바꿀까?", "module": "AU", "charter": "abc"}),))
@@ -96,6 +98,7 @@ class CLI(unittest.TestCase):
     def run_tf(self, *args, stdin=""):
         FakeClient.calls = []
         err = io.StringIO()
+        gc.collect()  # 앞선 테스트가 닫지 않은 DB 연결의 ResourceWarning이 잡은 stderr에 섞이지 않게
         with mock.patch.object(cli, "Client", FakeClient), mock.patch("sys.stdin", io.StringIO(stdin)), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             code = cli.tf_main(list(args))

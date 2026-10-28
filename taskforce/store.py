@@ -77,6 +77,49 @@ def legacy_text(kind, data):
     return title, "\n\n".join(parts) or title
 
 
+class MigrationError(Exception):
+    """DB 마이그레이션 실패 또는 엔진보다 새 DB — 엔진을 띄우지 않는다(issue #120)."""
+
+
+def _columns(db, table):
+    return {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}
+
+
+def _m1_timer_cron(db):
+    """timers.cron 칸(issue #2)"""
+    if "cron" not in _columns(db, "timers"):
+        db.execute("ALTER TABLE timers ADD COLUMN cron TEXT")
+
+
+def _m2_progress(db):
+    """tickets.progress 칸(issue #37)"""
+    if "progress" not in _columns(db, "tickets"):
+        db.execute("ALTER TABLE tickets ADD COLUMN progress TEXT")
+        db.execute("ALTER TABLE tickets ADD COLUMN progress_at REAL")
+
+
+def _m3_title_body(db):
+    """티켓 title·body·data(issue #105)"""
+    if "data" in _columns(db, "tickets"):
+        return
+    # 옛 티켓의 body(JSON)를 data로 옮기고, title·body(마크다운)를 그 data에서 채운다
+    db.execute("ALTER TABLE tickets ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+    db.execute("ALTER TABLE tickets ADD COLUMN data TEXT NOT NULL DEFAULT '{}'")
+    for r in db.execute("SELECT id, kind, body FROM tickets").fetchall():
+        try:
+            data = json.loads(r["body"])
+        except ValueError:
+            data = {"text": r["body"]}
+        title, body = legacy_text(r["kind"], data)
+        db.execute("UPDATE tickets SET title=?, body=?, data=? WHERE id=?",
+                   (title, body, json.dumps(data, ensure_ascii=False), r["id"]))
+
+
+# 마이그레이션 — 번호(1부터) 순서대로 한 번씩(issue #120). 새 칸·표는 SCHEMA에도 넣고 여기 끝에 하나 더한다.
+# 버전 기록 전에 만든 DB도 이 목록을 처음부터 돈다 — 그래서 저마다 이미 바뀐 DB면 건너뛴다.
+MIGRATIONS = (_m1_timer_cron, _m2_progress, _m3_title_body)
+
+
 class _Rows:
     """잠금 안에서 다 읽어 둔 결과 — 다른 스레드와 커서가 섞이지 않게."""
 
@@ -121,30 +164,47 @@ class Store:
         self.db = _LockedDB(conn, self.lock)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=30000")
+        self.migrated = None  # 이번에 마이그레이션했으면 {"from","to","backup"}
+        fresh = not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone()
+        self._check_version()
         self.db.executescript(SCHEMA)
-        if "cron" not in {r["name"] for r in self.db.execute("PRAGMA table_info(timers)")}:
-            self.db.execute("ALTER TABLE timers ADD COLUMN cron TEXT")  # issue #2 이전에 만든 DB
-        if "progress" not in {r["name"] for r in self.db.execute("PRAGMA table_info(tickets)")}:
-            self.db.execute("ALTER TABLE tickets ADD COLUMN progress TEXT")  # issue #37 이전에 만든 DB
-            self.db.execute("ALTER TABLE tickets ADD COLUMN progress_at REAL")
-        if "data" not in {r["name"] for r in self.db.execute("PRAGMA table_info(tickets)")}:
-            self._migrate_title_body()  # issue #105 이전에 만든 DB
+        if fresh:  # 새 DB는 SCHEMA가 이미 최신 — 버전만 적는다
+            self.db.execute(f"PRAGMA user_version={len(MIGRATIONS)}")
+        else:
+            self._migrate()
 
-    def _migrate_title_body(self):
-        """옛 티켓의 body(JSON)를 data로 옮기고, title·body(마크다운)를 그 data에서 채운다(issue #105)."""
-        with self.tx() as db:
-            if "data" in {r["name"] for r in db.execute("PRAGMA table_info(tickets)")}:
-                return  # 같은 DB를 연 다른 프로세스(엔진·대시보드)가 먼저 옮겼다
-            db.execute("ALTER TABLE tickets ADD COLUMN title TEXT NOT NULL DEFAULT ''")
-            db.execute("ALTER TABLE tickets ADD COLUMN data TEXT NOT NULL DEFAULT '{}'")
-            for r in db.execute("SELECT id, kind, body FROM tickets").fetchall():
-                try:
-                    data = json.loads(r["body"])
-                except ValueError:
-                    data = {"text": r["body"]}
-                title, body = legacy_text(r["kind"], data)
-                db.execute("UPDATE tickets SET title=?, body=?, data=? WHERE id=?",
-                           (title, body, json.dumps(data, ensure_ascii=False), r["id"]))
+    def version(self):
+        return self.db.execute("PRAGMA user_version").fetchone()[0]
+
+    def _check_version(self):
+        v = self.version()
+        if v > len(MIGRATIONS):  # 새 엔진이 올린 DB를 옛 엔진이 열었다 — 모르는 형식이라 손대지 않는다
+            raise MigrationError(f"tickets.db 스키마 버전 {v}이 이 엔진이 아는 버전 {len(MIGRATIONS)}보다 높아요 "
+                                 "— 새 tf로 여세요")
+        return v
+
+    def _migrate(self):
+        """스키마 버전(PRAGMA user_version)보다 높은 번호의 마이그레이션을 순서대로 한 번씩 돌린다(issue #120).
+        돌기 전에 backups/에 사본을 뜨고, 전부 한 트랜잭션 안에서 — 중간에 실패하면 하나도 반영되지 않고 MigrationError."""
+        v = self._check_version()
+        if v >= len(MIGRATIONS):
+            return
+        d = os.path.join(os.path.dirname(self.path), "backups")
+        os.makedirs(d, exist_ok=True)
+        dest = os.path.join(d, f"pre-migrate-v{v}-" + time.strftime("%Y%m%d-%H%M%S", time.localtime(self.clock())) + ".db")
+        self.backup(dest)  # 보존 정리(tickets-*)와 이름이 달라 지워지지 않는다
+        n = v + 1
+        try:
+            with self.tx() as db:
+                v = db.execute("PRAGMA user_version").fetchone()[0]  # 같은 DB를 연 다른 프로세스가 먼저 올렸을 수 있다
+                for n in range(v + 1, len(MIGRATIONS) + 1):
+                    MIGRATIONS[n - 1](db)
+                db.execute(f"PRAGMA user_version={len(MIGRATIONS)}")
+        except Exception as ex:  # noqa: BLE001 — 무엇이 실패했든 엔진을 띄우지 않는다
+            raise MigrationError(f"마이그레이션 {n}번({MIGRATIONS[n - 1].__doc__.strip()})이 실패했어요: {ex} "
+                                 f"— DB는 그대로(버전 {v}), 사본 {dest}")
+        if v < len(MIGRATIONS):
+            self.migrated = {"from": v, "to": len(MIGRATIONS), "backup": dest}
 
     @contextlib.contextmanager
     def tx(self):

@@ -34,6 +34,11 @@ python3 -m venv <인스턴스>/.venv
 엔진은 venv의 `taskforce`로 띄운다(`<인스턴스>/.venv/bin/taskforce run …`). 실행기는 모듈을 띄울 때 엔진 파이썬의 `bin`을 `PATH` 맨 앞에 넣으므로,
 모듈의 `python3 -m taskforce.sdk.agent_module`·`tf`도 같은 venv를 쓴다. 개발할 때는 레포에서 `pip install -e .`.
 
+**스스로 업그레이드**(issue #120): 코어 팩 DV가 하루 한 번 `tf engine-upgrade --check`로 설치본과 따라가는 곳(위 `@main`)을 비교한다.
+할 것이 없으면 claude 없이 끝나고, 있으면 Leader에 보고한다. Leader가 진행하면 DV가 `tf engine-upgrade`로 다시 설치 → 설치본 확인 → 재시작한다.
+사람이 손으로 하려면 `taskforce upgrade <프로젝트> [--check]`. tickets.db 마이그레이션은 엔진이 뜰 때 스키마 버전을 보고
+`.taskforce/backups/pre-migrate-*`에 사본을 뜬 뒤 한 번씩 돌린다 — 실패하거나 DB가 엔진보다 새것이면 엔진이 뜨지 않는다.
+
 ## 쓰기
 
 ```bash

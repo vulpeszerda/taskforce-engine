@@ -4,3 +4,7 @@ allowed_tools = [
   #   "Bash(git:*)", "Bash(gh repo clone:*)", "Bash(gh pr:*)",
   #   "Bash(python3 -m unittest:*)",   # 저장소의 테스트 명령에 맞게
 ]
+
+# 사전 확인 — 종료 코드 0(새 버전·넘길 팩 변경 없음)이면 claude를 쓰지 않고 끝낸다(issue #120)
+[gates]
+upgrade-check = ["tf", "engine-upgrade", "--check"]

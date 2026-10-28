@@ -99,6 +99,8 @@ class Service:
             return getattr(self.e, op)(actor, args["module"], args.get("reason", ""))
         if op == "restart":
             return self.e.request_restart(actor, args.get("reason", ""))
+        if op == "engine_upgrade":  # tf 자가 업그레이드(issue #120) — check면 비교만
+            return self.e.upgrade_check(actor) if args.get("check") else self.e.upgrade(actor, args.get("reason", ""))
         if op == "attach_put":
             return self.e.attach_put(actor, base64.b64decode(args["data"]), args.get("name"), args.get("mime"))
         if op == "share":
