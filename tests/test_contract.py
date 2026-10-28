@@ -56,6 +56,27 @@ class Contract(unittest.TestCase):
         self.assertEqual(r["removed"], ["record"])
         self.assertNotIn("record", self.e.store.module("ST")["manifest"]["accepts"])
 
+    def test_summary_only_change_needs_leader(self):  # issue #140 — 계약 밖 소개 값도 등록본에 반영
+        self._edit_home('version = "0.1.0"', 'version = "0.1.0"\nsummary = "새 소개"')
+        self.e.refresh("ST")  # 깨워도 등록본은 그대로
+        self.assertEqual(self.e.store.module("ST")["manifest"]["summary"], "")
+        r = self.e.update_contract("/DV", "ST", self._decision(False))
+        self.assertEqual(r["meta_changed"], ["summary"])
+        self.assertEqual(next(d for d in self.e.directory() if d["address"] == "/ST")["summary"], "새 소개")
+        with self.assertRaisesRegex(TFError, "바뀐 계약이 없어요"):
+            self.e.update_contract("/DV", "ST", self._decision(False))
+
+    def test_upgrade_applies_summary_when_home_already_matches_pack(self):  # issue #140
+        for base in (self.pack, self.home):
+            p = os.path.join(base, "module.toml")
+            with open(p) as f:
+                s = f.read()
+            with open(p, "w") as f:
+                f.write(s.replace('version = "0.1.0"', 'version = "0.1.0"\nsummary = "새 소개"'))
+        r = self.e.upgrade_approved("/DV", self.pack, self._decision(False))
+        self.assertEqual(r["files"], [])
+        self.assertEqual(self.e.store.module("ST")["manifest"]["summary"], "새 소개")
+
     def test_approval_must_name_module(self):
         self._edit_home(None, '\n[[accepts]]\nkind = "summary"\n')
         with self.assertRaisesRegex(TFError, "data.module"):
