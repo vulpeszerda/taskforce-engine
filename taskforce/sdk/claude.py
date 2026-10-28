@@ -48,7 +48,7 @@ def retry_after(text, now=None):
         return float(m.group(1)) or None
     return None
 _PATTERNS = (  # 에러 글에서 찾는 말(소문자) — 앞에서부터 처음 맞는 종류
-    ("quota", ("usage limit", "rate limit", "rate_limit", "quota", "credit balance", "limit reached", "429",
+    ("quota", ("usage limit", "rate limit", "rate_limit", "quota", "credit balance", "limit reached", "session limit", "429",
                "overloaded", "too many requests")),
     ("auth", ("authenticat", "unauthorized", "forbidden", "api key", "oauth", "not logged in", "/login",
               "invalid x-api-key")),
