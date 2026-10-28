@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS tickets (
   body TEXT NOT NULL, result TEXT, trace TEXT NOT NULL, deadline REAL,
   run_id TEXT, fail_count INTEGER NOT NULL DEFAULT 0, superseded_by TEXT, mirror_of TEXT,
   wake_once INTEGER NOT NULL DEFAULT 0, deadline_noted INTEGER NOT NULL DEFAULT 0,
-  waiting_since_active REAL NOT NULL DEFAULT 0,
+  waiting_since_active REAL NOT NULL DEFAULT 0, progress TEXT, progress_at REAL,
   created_at REAL NOT NULL, started_at REAL, updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_tickets_to ON tickets(to_addr, status);
@@ -91,6 +91,9 @@ class Store:
         self.db.executescript(SCHEMA)
         if "cron" not in {r["name"] for r in self.db.execute("PRAGMA table_info(timers)")}:
             self.db.execute("ALTER TABLE timers ADD COLUMN cron TEXT")  # issue #2 이전에 만든 DB
+        if "progress" not in {r["name"] for r in self.db.execute("PRAGMA table_info(tickets)")}:
+            self.db.execute("ALTER TABLE tickets ADD COLUMN progress TEXT")  # issue #37 이전에 만든 DB
+            self.db.execute("ALTER TABLE tickets ADD COLUMN progress_at REAL")
 
     @contextlib.contextmanager
     def tx(self):

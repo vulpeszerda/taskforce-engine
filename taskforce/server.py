@@ -17,6 +17,7 @@ OPS = {
     "take": ("take", {"id"}),
     "done": ("done", {"id", "result", "attachments"}),
     "drop": ("drop", {"id", "reason"}),
+    "progress": ("progress", {"id", "text"}),
     "block": ("block", {"id", "blocker"}),
     "unblock": ("unblock", {"id", "blocker"}),
     "amend": ("amend", {"id", "body", "priority", "deadline", "refs"}),

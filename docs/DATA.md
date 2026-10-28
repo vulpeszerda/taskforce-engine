@@ -35,6 +35,7 @@
 | `fail_count` | INT | 실행 실패 횟수(2면 dropped) |
 | `superseded_by` | TEXT | 대체된 경우 새 티켓 ID |
 | `mirror_of` | TEXT | 연결부가 만든 거울이면 반대편 티켓(바깥 층 경로 포함) |
+| `progress` · `progress_at` | TEXT · 시각 | doing 중 "지금 하는 일" 한 줄(최대 200자, 줄바꿈 없음)과 갱신 시각 — 주인이 `progress`로 씀, 끝나면 비움. 이력은 log의 `progress`(issue #37) |
 | `created_at` · `started_at` · `updated_at` | 시각 | `started_at`은 처음 doing이 된 때(꺼내는 순서에 씀) |
 
 ### 관계 테이블
@@ -56,6 +57,7 @@
 | `change_request` | doing 중에 보낸 쪽·Leader가 `amend` | 바뀐 필드 |
 | `cancel_request` | doing 중에 `cancel` | 이유 |
 | `run_failed` | 잡고 있던 실행이 비정상 종료·생존 끊김 | 실행 ID · 종료 코드 |
+| `progress` | 주인이 진행 상태를 갱신함 — 갱신마다 하나씩 쌓여 이력이 된다 | `text`(그때의 한 줄) |
 
 ### 실행·모듈
 
@@ -82,6 +84,7 @@
 | `ticket.rejected` | from · to · kind · reason(검사기가 거절한 이유) |
 | `ticket.transition` | ticket · from · to(상태) · by · run |
 | `ticket.changed` | ticket · by · fields(amend·supersede·에이징) |
+| `ticket.progress` | ticket · by (한 줄 내용은 싣지 않음 — 티켓의 `progress`·log에서 읽는다) |
 | `blocker.resolved` | ticket · blocker · outcome |
 | `run.started` · `run.ended` · `run.lost` | run · module · (exit_code · duration · summary) |
 | `timer.fired` | module · name |

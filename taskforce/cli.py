@@ -16,6 +16,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
 tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf next | inbox | backlog | dir | alive | rules
   tf take <id> · tf done <id> [result] · tf drop <id> [reason] · tf show <id>
+  tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(이력은 log)
   tf send <to> <kind> [body-json] [--blocks ID] [--priority P1] [--refs A,B] [--deadline EPOCH]
   tf block <id> <blocker> · tf unblock <id> <blocker>
   tf amend <id> [--body JSON] [--priority P1] · tf cancel <id> [reason] · tf supersede <id> [--kind K] [--body JSON] [--to ADDR]
@@ -127,6 +128,7 @@ def tf_main(argv=None):
     p.add_argument("--attach", default="")
     p = sub.add_parser("drop"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("cancel"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
+    p = sub.add_parser("progress"); p.add_argument("id"); p.add_argument("text")
     p = sub.add_parser("send"); p.add_argument("to"); p.add_argument("kind"); p.add_argument("body", nargs="?", default="{}")
     p.add_argument("--blocks"); p.add_argument("--priority"); p.add_argument("--refs", default="")
     p.add_argument("--deadline", type=float); p.add_argument("--attach", default="")
@@ -164,6 +166,8 @@ def tf_main(argv=None):
             r = c.call("done", id=a.id, result=a.result, attachments=lst(a.attach))
         elif a.cmd == "drop":
             r = c.call("drop", id=a.id, reason=a.reason)
+        elif a.cmd == "progress":
+            r = c.call("progress", id=a.id, text=a.text)
         elif a.cmd == "cancel":
             r = c.call("cancel", id=a.id, reason=a.reason)
         elif a.cmd == "send":
