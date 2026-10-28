@@ -837,17 +837,24 @@ class Engine:
                 "id_changed": live["id"] != snap["id"], "live": live}
 
     def _check_approval(self, tid, mid, need):
+        """승인 티켓 조건: decision · done · data.module = 대상(모듈마다 하나) · 답한 쪽(need).
+        거절 메시지는 어느 조건이 모자란지와 그 티켓의 실제 값을 적는다(issue #133)."""
         t = self.store.ticket_full(tid) if tid else None
-        if not t or t["kind"] != "decision" or t["status"] != "done":
-            raise TFError("승인 근거는 done 된 decision 티켓이어야 해요")
-        if (t["data"] or {}).get("module") != mid:
-            raise TFError(f"승인 티켓의 data.module이 {mid}여야 해요")
+        if not t:
+            raise TFError(f"승인 티켓 {tid}가 없어요")
+        if t["kind"] != "decision":
+            raise TFError(f"{tid}는 {t['kind']} — 승인 티켓은 decision이어야 해요")
+        if t["status"] != "done":
+            raise TFError(f"{tid}는 {t['status']} 상태 — 승인 티켓은 done 된 decision이어야 해요")
+        got = (t["data"] or {}).get("module")
+        if got != mid:
+            raise TFError(f"{tid}의 data.module이 {got or '없음'} — 대상 모듈 {mid}여야 해요(모듈마다 승인 티켓이 하나씩 필요해요)")
         by_up = t["to_addr"] == "@up"            # 사람(층 0) 또는 바깥 층이 결정
         by_leader = t["to_addr"] == self.cfg["leader"]
         if need == "human" and not by_up:
-            raise TFError("이 변경은 사람 승인(@up으로 올라간 decision)이 필요해요")
+            raise TFError(f"{tid}는 {t['to_addr']}가 답한 decision — 이 변경은 사람 승인(@up으로 올라가 사람이 done 한 decision)이 필요해요")
         if need == "leader" and not (by_up or by_leader):
-            raise TFError("이 변경은 Leader 승인(Leader가 done 한 decision)이 필요해요")
+            raise TFError(f"{tid}는 {t['to_addr']}가 답한 decision — 이 변경은 Leader 승인(Leader가 done 한 decision, 또는 사람 승인)이 필요해요")
         return t
 
     def update_contract(self, actor, mid, approval):
