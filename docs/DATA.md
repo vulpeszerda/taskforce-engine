@@ -113,6 +113,7 @@
 | `engine.started` · `engine.stopped` · `engine.restart_requested` · `engine.restarting` | (layer · hooks · by · reason · signal) |
 | `engine.housekept` · `engine.backup` | (정리 수 · file) |
 | `hook.failed` · `hook.paused` · `hook.resumed` | hook · (event_type · ticket · reason · failures · seconds · skipped) |
+| `human.via_hub` | action(answer·send·cancel·note·pause·resume) · ticket · module · user(허브 로그인 — 비밀번호면 `password`, Cloudflare Access면 이메일). 대시보드 허브를 거친 사람 처리(issue #49) |
 
 - 내용(body·result)은 기록하지 않는다 — 크기·비밀 노출을 피하고, 필요하면 티켓 ID로 저장소에서 읽는다.
 
