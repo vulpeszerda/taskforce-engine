@@ -1,0 +1,25 @@
+interface = "taskforce/1"
+id = "ST"
+version = "0.1.0"
+summary = "지식 저장소 — 층이 공유하는 지식을 기록·조회·정리한다"
+
+[run]
+command = ["python3", "-m", "taskforce.sdk.agent_module"]
+mode = "oneshot"
+timeout = "30m"
+
+[[accepts]]
+kind = "record"
+schema = "schemas/record.json"
+
+[[accepts]]
+kind = "recall"
+schema = "schemas/recall.json"
+
+[[accepts]]
+kind = "improve"
+schema = "schemas/improve.json"
+
+[[timers]]
+name = "compact"
+every = "7d"

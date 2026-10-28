@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "required": [
+    "need"
+  ],
+  "properties": {
+    "need": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "array"
+    }
+  }
+}

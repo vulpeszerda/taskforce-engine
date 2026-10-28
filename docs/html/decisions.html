@@ -1,0 +1,165 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>결정 대기 — 사람 inbox</title><style>
+  :root{
+    --bg:#f6f6f3; --card:#fff; --ink:#1d1d1f; --sub:#62666b; --line:#e2e2dd; --soft:#f0f0ec;
+    --prod:#2f6fed; --prod-soft:#e8f0ff;
+    --req:#d9731f;  --req-soft:#fdf0e4;
+    --mem:#1f8a5b;  --mem-soft:#e4f4ec;
+    --imp:#7b4fd6;  --imp-soft:#f0eafd;
+    --aud:#c23b52;  --aud-soft:#fbe9ec;
+    --know:#6b6f76; --know-soft:#eeeeea;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#131315; --card:#1c1c1f; --ink:#ececee; --sub:#a2a2aa; --line:#2f2f35; --soft:#25252a;
+      --prod:#7ea6ff; --prod-soft:#1c2740; --req:#f2a065; --req-soft:#3a2617;
+      --mem:#6fd3a0; --mem-soft:#16302a; --imp:#b597ff; --imp-soft:#2a2140;
+      --aud:#ff8597; --aud-soft:#3b1d24; --know:#a8acb3; --know-soft:#26262a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:40px 20px 80px}
+  header h1{font-size:28px;margin:8px 0 6px;letter-spacing:-.3px}
+  header p{margin:0;color:var(--sub)}
+  .tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--prod-soft);color:var(--prod);margin-right:6px;font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 26px;margin-top:22px}
+  h2{font-size:20px;margin:0 0 4px;letter-spacing:-.2px}
+  .lead{color:var(--sub);margin:0 0 16px;font-size:14px}
+  h3{font-size:15px;margin:18px 0 8px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--sub);font-weight:600;font-size:13px}
+  svg{width:100%;height:auto;display:block}
+  svg text{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  /* svg palette */
+  .s-know{fill:var(--know-soft);stroke:var(--know)}
+  .s-prod{fill:var(--prod-soft);stroke:var(--prod)}
+  .s-orch{fill:var(--card);stroke:var(--prod);stroke-dasharray:5 4}
+  .s-mem{fill:var(--mem-soft);stroke:var(--mem)}
+  .s-imp{fill:var(--imp-soft);stroke:var(--imp)}
+  .s-aud{fill:var(--aud-soft);stroke:var(--aud)}
+  .s-dim{fill:var(--soft);stroke:var(--line);stroke-dasharray:4 4}
+  .s-pill{fill:var(--card);stroke:var(--mem)}
+  .t{fill:var(--ink)} .ts{fill:var(--sub)} .tp{fill:var(--prod)} .tr{fill:var(--req)} .tm{fill:var(--mem)} .ti{fill:var(--imp)} .ta{fill:var(--aud)} .tk{fill:var(--know)}
+  .a-prod{stroke:var(--prod);fill:none;stroke-width:2.2}
+  .a-req{stroke:var(--req);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-mem{stroke:var(--mem);fill:none;stroke-width:1.8}
+  .a-imp{stroke:var(--imp);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-aud{stroke:var(--aud);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-sub{stroke:var(--sub);fill:none;stroke-width:1.6}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:13px;color:var(--sub)}
+  .legend i{display:inline-block;width:22px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
+  /* R&R cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-top:4px solid var(--prod)}
+  .card.mem{border-top-color:var(--mem)} .card.imp{border-top-color:var(--imp)} .card.aud{border-top-color:var(--aud)} .card.dim{border-top-color:var(--line);opacity:.7}
+  .card .hd{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+  .card .id{font-weight:800;font-size:13px;color:var(--prod)}
+  .card.mem .id{color:var(--mem)} .card.imp .id{color:var(--imp)} .card.aud .id{color:var(--aud)}
+  .card .nm{font-weight:700;font-size:16px}
+  .card .sk{margin-left:auto;font-size:12px}
+  .card .ms{font-size:14px;margin:4px 0 10px}
+  .card dl{margin:0;font-size:13.5px}
+  .card dt{font-weight:700;font-size:12px;color:var(--sub);margin-top:6px}
+  .card dd{margin:2px 0 0}
+  .card dd.no{color:var(--aud)}
+  /* matrix */
+  .mx td,.mx th{text-align:center;padding:7px 4px;font-size:13px}
+  .mx td:first-child,.mx th:first-child{text-align:left;padding-left:8px}
+  .W{background:var(--prod);color:#fff;font-weight:700;border-radius:6px}
+  .w{background:var(--prod-soft);color:var(--prod);font-weight:700;border-radius:6px}
+  .R{color:var(--sub)}
+  .H{background:var(--imp-soft);color:var(--imp);font-weight:700;border-radius:6px}
+  .mx td span{display:inline-block;min-width:30px;padding:2px 6px}
+  .fn{font-size:12.5px;color:var(--sub);margin-top:10px;line-height:1.7}
+  .cmp td:first-child{font-weight:700;color:var(--sub);width:110px}
+  .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+  .rule{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px}
+  .rule b{display:block;margin-bottom:2px;font-size:14px}
+  .badge{white-space:nowrap;display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .b-prod{background:var(--prod-soft);color:var(--prod)} .b-mem{background:var(--mem-soft);color:var(--mem)}
+  .b-imp{background:var(--imp-soft);color:var(--imp)} .b-aud{background:var(--aud-soft);color:var(--aud)}
+  footer{margin-top:28px;color:var(--sub);font-size:12.5px;text-align:center}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .gap h3{margin:0 0 6px} .gap ol{margin:0;padding-left:20px;font-size:14px} .gap li{margin:3px 0}
+  .q td:first-child{font-weight:700;color:var(--sub);width:44px}
+  .rec{color:var(--mem);font-weight:700}
+  .dec{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:12px}
+  .dec .hd{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+  .dec .id{font-weight:800;color:var(--prod)} .dec .tt{font-weight:700;font-size:15.5px}
+  .dec ul{margin:8px 0 0;padding-left:18px;font-size:14px} .dec li{margin:3px 0}
+  .p1{background:var(--req-soft);color:var(--req)} .p3{background:var(--soft);color:var(--sub)}
+
+
+
+
+
+
+
+
+
+
+
+
+
+  .ans{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .chips label{cursor:pointer;font-size:13px;border:1px solid var(--line);border-radius:999px;padding:4px 12px;user-select:none}
+  .chips input{display:none}
+  .chips input:checked+span{font-weight:800;color:var(--prod)}
+  .chips label:has(input:checked){border-color:var(--prod);background:var(--prod-soft)}
+  textarea{width:100%;min-height:60px;font:14px/1.5 inherit;font-family:inherit;color:var(--ink);background:var(--soft);
+    border:1px solid var(--line);border-radius:10px;padding:8px 10px;resize:vertical}
+  .bar{position:sticky;bottom:0;margin-top:22px;background:var(--card);border:1px solid var(--prod);border-radius:16px;
+    padding:14px 18px;box-shadow:0 -4px 20px rgba(0,0,0,.15)}
+  .bar .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .bar button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:9px 16px;cursor:pointer;
+    background:var(--prod);color:#fff}
+  .bar button.sub{background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+  .bar .msg{font-size:13px;color:var(--sub)}
+  #out{margin-top:10px;min-height:90px;display:none}
+  .lrow textarea{min-height:38px;margin-top:6px}
+</style></head><body><div class="wrap">
+<header><span class="tag">taskforce · 사람 inbox</span><span class="tag">대기 0 · Leader 처리 4 · 처리 44</span><span class="tag">2026-10-28</span>
+<h1>결정 대기 보드</h1><p>모듈 홈은 프로젝트 버전 관리 밖, 계약 변경은 추가=Leader·빼기/변경=사람 승인으로 정했어요(T-0094). 지금 대기 중인 결정은 없어요.</p></header>
+<section><h2>대기 (0)</h2><p class="lead" style="color:var(--sub)">대기 중인 결정이 없어요. 새 결정이 생기면 여기에 올라와요.</p></section>
+<section><h2>Leader 직접 결정 (4) — 번복 가능</h2><table><tr><th>티켓</th><th>건</th><th>Leader 결정</th></tr><tr><td>T-0009</td><td>역할별 기본 백엔드</td><td>Leader 종결(위임 T-0045) — 사람 결정 불필요: T-0032로 백엔드·모델은 각 모듈 내부 선택이 됨. SDK 기본값(claude)만 D7에 권장으로 기재. 되돌리려면 재발의<div class="lrow" data-t="T-0009"><div class="chips"><label><input type="radio" name="c-T-0009" value="번복"><span>번복</span></label></div><textarea placeholder="번복하거나 코멘트를 남기려면"></textarea></div></td></tr><tr><td>T-0010</td><td>보고·승인 창구의 단계</td><td>Leader 직접 결정(위임 T-0045: 되돌릴 수 있음·구조 무관·돈/공개 없음) — 1단계는 CLI + HTML 보고, Discord(이크란 연동)는 1단계 말미 이후. 정기 보고에 포함, 번복 가능<div class="lrow" data-t="T-0010"><div class="chips"><label><input type="radio" name="c-T-0010" value="번복"><span>번복</span></label></div><textarea placeholder="번복하거나 코멘트를 남기려면"></textarea></div></td></tr><tr><td>T-0011</td><td>GitHub private 레포 생성(구현 단계)</td><td>Leader 직접 결정(위임 T-0045: private이라 외부 공개 없음·삭제로 되돌릴 수 있음·돈 없음) — 구현 S1-0에서 GitHub private 레포 생성 + main 보호. 정기 보고에 포함, 번복 가능<div class="lrow" data-t="T-0011"><div class="chips"><label><input type="radio" name="c-T-0011" value="번복"><span>번복</span></label></div><textarea placeholder="번복하거나 코멘트를 남기려면"></textarea></div></td></tr><tr><td>T-0089</td><td>D4 데이터 계약 초안 승인</td><td>Leader 직접 결정(위임 T-0045: 확정된 인터페이스·엔진에서 따라 나온 세부, 되돌릴 수 있음) — D4 데이터 계약 초안 그대로 확정. 번복 가능<div class="lrow" data-t="T-0089"><div class="chips"><label><input type="radio" name="c-T-0089" value="번복"><span>번복</span></label></div><textarea placeholder="번복하거나 코멘트를 남기려면"></textarea></div></td></tr></table></section>
+<section><h2>처리됨 (44)</h2><table><tr><th>티켓</th><th>결정</th><th>결과</th></tr><tr><td>T-0001</td><td>코어 모듈에 IF(사람 인터페이스)·QA(검수) 추가</td><td>dropped: IF 부분은 T-0016(엔진 기능으로) 채택으로 해소, QA 추가 여부만 새 티켓으로 재발의</td></tr><tr><td>T-0002</td><td>AR(설계) 모듈 신설 + 모듈 생애주기(D13) 추가</td><td>채택 — AR 신설 + 모듈 생애주기 D13 추가 (T-0017 답변 &#x27;이건 해야지&#x27;에 근거) (대화 답변 대리 기록, 2026-10-27)</td></tr><tr><td>T-0003</td><td>플랫폼 이름과 위치</td><td>채택 — 이름 taskforce, 위치 ~/workspace/taskforce (대화 답변 대리 기록, 2026-10-27: &#x27;~/workspace/taskforce에 플랫폼 만들거야&#x27;). 플랫폼 설계 문서·결정 티켓·시제품 CLI를 이 위치로 옮김</td></tr><tr><td>T-0004</td><td>구현 완료 기준 8개 + 설계 완료 기준</td><td>dropped: 재발의 T-0059로 대체 — 리더/워커·지식 피라미드·변경 등급 C2~C4가 설계에서 빠져 기준이 낡음</td></tr><tr><td>T-0005</td><td>엔진 코어 변경은 사람 승인 필수</td><td>dropped: 재발의 T-0060으로 대체 — 변경 등급 C5·PLAN 기준이 폐기됨</td></tr><tr><td>T-0006</td><td>run당 상한을 실행 횟수·시간으로</td><td>dropped: 재발의 T-0061로 대체 — 플랫폼은 LLM 호출 수를 볼 수 없고 run 단위도 없어짐</td></tr><tr><td>T-0007</td><td>변경 관리 — C1·C2 자동 머지, C3~C5 사람 승인</td><td>대체 — T-0020(자동/승인 2단) 채택으로 정리 (대화 답변 대리 기록, 2026-10-27)</td></tr><tr><td>T-0008</td><td>사람 평가 루프를 플랫폼 기본 기능으로</td><td>dropped: 재발의 T-0062로 대체 — IF 모듈·사람 주소가 없어짐</td></tr><tr><td>T-0012</td><td>정기 보고도 티켓으로 발행</td><td>채택 — 사용자 지시(대화 답변 대리 기록, 2026-10-27): 주기적인 timer tick에서 일정 주기마다 보고서도 티켓 형태로 나와야 함</td></tr><tr><td>T-0014</td><td>[감사 A1] 티켓 종류 8개 → 3개</td><td>수정 채택 — 3개로 줄이지 않는다. 티켓 종류는 모듈에 따라 달라져야 한다: 플랫폼은 공통 봉투와 엔진이 아는 최소 동작만, 종류는 각 모듈이 정의 (대화 답변 대리 기록, 2026-10-27)</td></tr><tr><td>T-0015</td><td>[감사 A2] 모듈 큐 2개(inbox·backlog) → 1개 + origin 필드</td><td>기각 — inbox·backlog 2개 큐는 필요. 모듈 내부 업무용 큐는 모듈이 자체적으로 얼마든지 추가 가능 (대화 답변 대리 기록, 2026-10-27)</td></tr><tr><td>T-0016</td><td>[감사 A3] IF와 ST의 기계적 일은 엔진 기능으로</td><td>채택 — IF와 ST의 기계적 일은 엔진 기능으로 (대화 답변 대리 기록, 2026-10-27)</td></tr><tr><td>T-0017</td><td>[감사 A4] AR(설계) 모듈 신설하지 않음</td><td>기각 — AR은 신설해야 한다. 없으면 모듈이 줄기만 한다(AU=축소, AR=확장 견제) (대화 답변 대리 기록, 2026-10-27)</td></tr><tr><td>T-0018</td><td>[감사 A5] 모듈 기본은 에이전트 1개, 워커 분리는 근거가 생길 때만</td><td>기각(플랫폼 규칙으로서) — 에이전트·워커 구성은 각 모듈 내부에서 결정할 일. 감사는 권유만 가능 (대화 답변 대리 기록, 2026-10-27)</td></tr><tr><td>T-0019</td><td>[감사 A6] 지식 6층 → 3층으로 시작</td><td>방향 채택, 결정 주체 이관 — 3층 시작은 좋지만 지식 층 구성은 해당 모듈(ST)이 결정할 일 (대화 답변 대리 기록, 2026-10-27)</td></tr><tr><td>T-0020</td><td>[감사 A7] 변경 등급 C1~C6 → 자동/승인 2단</td><td>채택 — 변경 등급을 자동 머지 / 사람 승인 2단으로 (대화 답변 대리 기록, 2026-10-27)</td></tr><tr><td>T-0031</td><td>코어 모듈에 QA(검수) 추가</td><td>dropped: 재발의로 대체 — 근거(&#x27;엔진이 머지 집행&#x27;)가 T-0034·엔진 GitHub 분리 안과 맞지 않아 질문을 다시 씀</td></tr><tr><td>T-0032</td><td>모든 모듈은 프로그램(블랙박스) — 플랫폼은 인터페이스만</td><td>채택 — 사용자 지시(대화 답변 대리 기록, 2026-10-27): 모든 모듈은 프로그램이어서 내부에서 어떤 agent/program을 써서 어떻게 하는지 플랫폼은 관여하지 않아야 한다. 그런 interface로 구축</td></tr><tr><td>T-0034</td><td>실행 격리·변경 관리도 모듈 내부 책임</td><td>채택 — 사용자 지시(대화 답변 대리 기록, 2026-10-27): 실행 격리(worktree)·변경 관리(커밋·PR·머지)도 각 모듈 내부에서 각자 해야 한다</td></tr><tr><td>T-0036</td><td>플랫폼은 판단하지 않는다(LLM 미사용) 원칙</td><td>dropped: 재발의 T-0069로 대체 — &#x27;플랫폼&#x27;의 범위가 불분명(엔진만인지, LLM을 쓰는 Leader까지인지)해 용어를 엔진으로 바로잡음</td></tr><tr><td>T-0037</td><td>[감사 정정] IF(사람 창구)를 판단 모듈로 되살림 — A3 부분 철회</td><td>dropped: CEO(대리자) 모델(T-0038) 채택으로 대체 — IF는 거르기만 하지만 CEO는 분배·직접 결정 권한까지 가짐</td></tr><tr><td>T-0038</td><td>CEO(대리자) — 모듈의 결정 요청을 받아 분배·직접 결정·사람 상신</td><td>채택 — 사용자 지시(대화 답변 대리 기록, 2026-10-27): 임시 대리자(CEO)가 있어서 각 모듈의 결정 필요 내용이 CEO에게 오고, CEO는 다른 모듈에 분배하거나 판단해 답을 돌려주거나 사람 결정이 필요한 것만 사람에게 티켓으로 넣는다</td></tr><tr><td>T-0041</td><td>ORCH를 CEO로 통합 + CEO 초기 위임 범위</td><td>부분 채택 — ORCH를 CEO로 통합(대화 답변 대리 기록, 2026-10-27: &#x27;합쳐&#x27;). 초기 위임 범위는 별도 티켓으로 분리</td></tr><tr><td>T-0043</td><td>재귀 구조 — 플랫폼 구조가 모듈 내부에서도 반복된다</td><td>채택 — 사용자 지시(대화 답변 대리 기록, 2026-10-27): 플랫폼 AU는 모듈 간 구조만 감사, 모듈 내부는 내부 감사가 따로. 모듈에 제공하는 기본 기능으로 queue·timer tick. 플랫폼 구조가 모듈 내부에서도 재귀적으로 있을 수 있다</td></tr><tr><td>T-0045</td><td>CEO 초기 위임 범위</td><td>채택 — 추천안 그대로(대화 답변 대리 기록, 2026-10-27: &#x27;이것에 동의&#x27;). 직접 결정 = 되돌릴 수 있고 원칙·구조를 바꾸지 않고 돈·외부 공개가 없는 결정, 모듈 간 업무 분배·우선순위 조정. 반드시 상신 = 원칙·구조(모듈 경계·인터페이스·플랫폼 규칙) 변경, 되돌리기 어려운 일, 돈·외부 공개, 위임 범위 변경, Leader 자신에 관한 일</td></tr><tr><td>T-0046</td><td>D6 모듈 인터페이스 wiz/1 초안 승인</td><td>채택 — 대화로 정한 최종 초안(블로커 모델·시간 모델·매니페스트 정리·층별 독립 티켓 프로젝트·거울 티켓) 그대로 확정 (대화 답변 대리 기록, 2026-10-27: &#x27;인터페이스 이야기 다 한거 아니였어?&#x27;를 승인으로 해석)</td></tr><tr><td>T-0047</td><td>안쪽 층 AU의 바깥 AU 직통선(@up:AU)</td><td>채택 — 안쪽 AU는 @up:AU로 바깥 AU에 직통 (대화 답변 대리 기록, 2026-10-27: &#x27;ㅇㅇ&#x27;)</td></tr><tr><td>T-0049</td><td>CEO를 Leader로 개칭</td><td>채택 — 사용자 지시(대화 답변 대리 기록, 2026-10-27): &#x27;CEO -&gt; Leader로 하고&#x27;</td></tr><tr><td>T-0057</td><td>@human 주소 폐지 — 최상위 층의 @up이 곧 사람</td><td>채택 — 사용자 지시(대화 답변 대리 기록, 2026-10-27): &#x27;구분없이 최상단의 up은 당연 human이지&#x27;</td></tr><tr><td>T-0059</td><td>구현 완료 기준(개정) — 인터페이스 기준으로 다시 씀</td><td>채택 — 개정 완료 기준 6개 + 설계 완료 기준 D1~D13 (대화 답변 대리 기록, 2026-10-27: &#x27;좋아&#x27;)</td></tr><tr><td>T-0060</td><td>플랫폼 엔진 변경의 승인 — 사람 승인 범위</td><td>dropped: 재발의로 대체 — 사용자 제안(엔진 레포 GitHub issue·PR로 분리)을 반영해 다시 씀</td></tr><tr><td>T-0061</td><td>자원 예산 — 구독 사용량을 어디서 막나</td><td>수정 채택 (대화 답변 대리 기록, 2026-10-27): 1단계는 사용량을 막지 않는다. 막게 되면 SDK 러너가 전체 agent 사용량을 수집하는 쪽으로 — 엔진은 LLM 호출을 볼 수 없으므로. 수집 경로 안: 러너가 실행 종료 요약 JSON에 사용량을 싣고 엔진은 관찰 데이터로 모으기만 함(D7·D12에서 설계)</td></tr><tr><td>T-0062</td><td>사람 평가(피드백)를 받는 방식</td><td>수정 채택 (대화 답변 대리 기록, 2026-10-27). 사람과 시스템 사이 흐름은 둘뿐: ①사람이 만든 티켓 → 내부 처리 → 결과 전달(그 티켓의 done) ②내부에서 생긴 일 → 최상위 @up으로 보고·결정 요청. 피드백은 사람이 최상위 Leader에게 새 티켓을 만들어 주는 것(refs로 원 결과를 가리킴). 별도 평가 기능·전용 종류 없음 — Leader가 해당 모듈로 보내거나 LN에 학습 신호로 넘긴다</td></tr><tr><td>T-0067</td><td>낡은 티켓 처리 — 누가 판단하고 어떤 도구로 고치나</td><td>채택 — 추천안 그대로 (대화 답변 대리 기록, 2026-10-27: &#x27;좋아&#x27;)</td></tr><tr><td>T-0069</td><td>엔진은 판단하지 않는다 — 판단(LLM)은 전부 모듈에</td><td>채택 — 엔진(버스·런타임·하트비트·연결부)은 코드로만, 판단(LLM)은 전부 모듈(Leader 포함)에 (대화 답변 대리 기록, 2026-10-27: &#x27;좋아&#x27;)</td></tr><tr><td>T-0072</td><td>엔진 변경은 엔진 레포의 GitHub issue·PR로 — 플랫폼 티켓과 분리</td><td>채택 (대화 답변 대리 기록, 2026-10-27). 범위: 엔진 코드 변경만 엔진 레포(taskforce-engine)의 GitHub issue→PR→사람 머지. 모듈 추가·폐기·경계 변경은 플랫폼 티켓(D13 생애주기, 사람 승인), 모듈 내부 변경은 그 모듈 몫(T-0034), 인터페이스 변경은 플랫폼 티켓으로 결정 후 구현만 GitHub</td></tr><tr><td>T-0073</td><td>검증을 별도 코어 모듈(QA)로 둘까</td><td>채택 B — QA 코어 모듈은 두지 않는다 (대화 답변 대리 기록, 2026-10-27: &#x27;두지않는다&#x27;). 엔진 변경은 GitHub CI·사람 리뷰, 모듈 결과물은 모듈 내부 검증. 필요가 쌓이면 AR이 신설 제안</td></tr><tr><td>T-0081</td><td>D3 코어 모듈 명세 초안 승인</td><td>dropped: 재발의 T-0083으로 대체 — 사용자 지적대로 advice(권유)라는 별도 개념 대신 그냥 improve 티켓으로</td></tr><tr><td>T-0082</td><td>D3 코어 모듈 명세 초안 승인</td><td>dropped: 재발의 T-0084로 대체 — 엔진은 issue 등록만(PR·머지는 플랫폼 밖), 모듈 생애주기 단순화</td></tr><tr><td>T-0084</td><td>D3 코어 모듈 명세 초안 승인</td><td>채택 — ①~⑦ 그대로 (대화 답변 대리 기록, 2026-10-27: &#x27;다 좋아&#x27;)</td></tr><tr><td>T-0087</td><td>D5 엔진 설계 초안 승인</td><td>채택 — 초안 그대로(HTTP + CLI tf, 실행별 토큰 유지) (대화 답변 대리 기록, 2026-10-28: &#x27;승인&#x27;)</td></tr><tr><td>T-0091</td><td>1단계 설계 완료 승인 — 구현 시작</td><td>채택 — 1단계 설계 완료, 구현 시작 (대화 답변 대리 기록, 2026-10-28: &#x27;확정인데 구현하자&#x27;)</td></tr><tr><td>T-0093</td><td>모듈 홈 = 모듈 디렉터리, 매니페스트의 계약/내부 구분</td><td>dropped: 재발의 T-0094로 대체 — 사용자 지시로 홈을 프로젝트 버전 관리 밖으로, 계약 변경 승인 수준을 나눔</td></tr><tr><td>T-0094</td><td>모듈 홈은 프로젝트 버전 관리 밖, 계약 변경 승인 수준</td><td>채택 (대화 답변 대리 기록, 2026-10-28: &#x27;빼기와 변경만 사람승인으로 하게해&#x27; · &#x27;모듈내부가 외부프로젝트 버전관리에서 같이된다고? 그건안되지&#x27;)</td></tr></table></section>
+<div class="bar"><div class="row"><button onclick="copyAll()">답변 모아 복사</button><button class="sub" onclick="clearAll()">입력 지우기</button><span class="msg" id="msg">입력은 이 브라우저에 저장돼요.</span></div><textarea id="out" readonly></textarea></div>
+<footer>taskforce · harness/board.py가 tickets/에서 생성</footer></div>
+<script>
+const KEY='taskforce-board-v1';
+const saved=JSON.parse(localStorage.getItem(KEY)||'{}');
+document.querySelectorAll('[data-t]').forEach(box=>{
+  const id=box.dataset.t, s=saved[id]||{};
+  box.querySelectorAll('input[type=radio]').forEach(r=>{ if(r.value===s.choice) r.checked=true; r.onchange=save; });
+  const ta=box.querySelector('textarea'); if(s.text) ta.value=s.text; ta.oninput=save;
+});
+function collect(){
+  const out={};
+  document.querySelectorAll('[data-t]').forEach(box=>{
+    const id=box.dataset.t, r=box.querySelector('input[type=radio]:checked'), t=box.querySelector('textarea').value.trim();
+    if(r||t) out[id]={choice:r?r.value:'', text:t};
+  });
+  return out;
+}
+function save(){ localStorage.setItem(KEY, JSON.stringify(collect())); }
+function build(){
+  const a=collect(), ids=Object.keys(a);
+  if(!ids.length) return '';
+  const lines=ids.map(id=>`- ${id} | ${a[id].choice||'코멘트'} | ${a[id].text.replace(/\n+/g,' / ')}`);
+  return '결정 보드 답변\n'+lines.join('\n');
+}
+async function copyAll(){
+  const txt=build(), out=document.getElementById('out'), msg=document.getElementById('msg');
+  if(!txt){ msg.textContent='입력한 답이 없어요.'; return; }
+  out.style.display='block'; out.value=txt;
+  try{ await navigator.clipboard.writeText(txt); msg.textContent='복사했어요. 대화에 붙여 넣어 주세요.'; }
+  catch(_){ out.select(); msg.textContent='아래 칸을 길게 눌러 복사해 주세요.'; }
+}
+function clearAll(){
+  if(!confirm('입력한 답을 모두 지울까요?')) return;
+  localStorage.removeItem(KEY); location.reload();
+}
+</script>
+</body></html>

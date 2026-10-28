@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "required": [
+    "approval",
+    "design"
+  ],
+  "properties": {
+    "approval": {
+      "type": "string"
+    },
+    "design": {
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,214 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>1단계 — 범용 멀티에이전트 플랫폼 설계</title><style>
+  :root{
+    --bg:#f6f6f3; --card:#fff; --ink:#1d1d1f; --sub:#62666b; --line:#e2e2dd; --soft:#f0f0ec;
+    --prod:#2f6fed; --prod-soft:#e8f0ff;
+    --req:#d9731f;  --req-soft:#fdf0e4;
+    --mem:#1f8a5b;  --mem-soft:#e4f4ec;
+    --imp:#7b4fd6;  --imp-soft:#f0eafd;
+    --aud:#c23b52;  --aud-soft:#fbe9ec;
+    --know:#6b6f76; --know-soft:#eeeeea;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#131315; --card:#1c1c1f; --ink:#ececee; --sub:#a2a2aa; --line:#2f2f35; --soft:#25252a;
+      --prod:#7ea6ff; --prod-soft:#1c2740; --req:#f2a065; --req-soft:#3a2617;
+      --mem:#6fd3a0; --mem-soft:#16302a; --imp:#b597ff; --imp-soft:#2a2140;
+      --aud:#ff8597; --aud-soft:#3b1d24; --know:#a8acb3; --know-soft:#26262a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:40px 20px 80px}
+  header h1{font-size:28px;margin:8px 0 6px;letter-spacing:-.3px}
+  header p{margin:0;color:var(--sub)}
+  .tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--prod-soft);color:var(--prod);margin-right:6px;font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 26px;margin-top:22px}
+  h2{font-size:20px;margin:0 0 4px;letter-spacing:-.2px}
+  .lead{color:var(--sub);margin:0 0 16px;font-size:14px}
+  h3{font-size:15px;margin:18px 0 8px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--sub);font-weight:600;font-size:13px}
+  svg{width:100%;height:auto;display:block}
+  svg text{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  /* svg palette */
+  .s-know{fill:var(--know-soft);stroke:var(--know)}
+  .s-prod{fill:var(--prod-soft);stroke:var(--prod)}
+  .s-orch{fill:var(--card);stroke:var(--prod);stroke-dasharray:5 4}
+  .s-mem{fill:var(--mem-soft);stroke:var(--mem)}
+  .s-imp{fill:var(--imp-soft);stroke:var(--imp)}
+  .s-aud{fill:var(--aud-soft);stroke:var(--aud)}
+  .s-dim{fill:var(--soft);stroke:var(--line);stroke-dasharray:4 4}
+  .s-pill{fill:var(--card);stroke:var(--mem)}
+  .t{fill:var(--ink)} .ts{fill:var(--sub)} .tp{fill:var(--prod)} .tr{fill:var(--req)} .tm{fill:var(--mem)} .ti{fill:var(--imp)} .ta{fill:var(--aud)} .tk{fill:var(--know)}
+  .a-prod{stroke:var(--prod);fill:none;stroke-width:2.2}
+  .a-req{stroke:var(--req);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-mem{stroke:var(--mem);fill:none;stroke-width:1.8}
+  .a-imp{stroke:var(--imp);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-aud{stroke:var(--aud);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-sub{stroke:var(--sub);fill:none;stroke-width:1.6}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:13px;color:var(--sub)}
+  .legend i{display:inline-block;width:22px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
+  /* R&R cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-top:4px solid var(--prod)}
+  .card.mem{border-top-color:var(--mem)} .card.imp{border-top-color:var(--imp)} .card.aud{border-top-color:var(--aud)} .card.dim{border-top-color:var(--line);opacity:.7}
+  .card .hd{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+  .card .id{font-weight:800;font-size:13px;color:var(--prod)}
+  .card.mem .id{color:var(--mem)} .card.imp .id{color:var(--imp)} .card.aud .id{color:var(--aud)}
+  .card .nm{font-weight:700;font-size:16px}
+  .card .sk{margin-left:auto;font-size:12px}
+  .card .ms{font-size:14px;margin:4px 0 10px}
+  .card dl{margin:0;font-size:13.5px}
+  .card dt{font-weight:700;font-size:12px;color:var(--sub);margin-top:6px}
+  .card dd{margin:2px 0 0}
+  .card dd.no{color:var(--aud)}
+  /* matrix */
+  .mx td,.mx th{text-align:center;padding:7px 4px;font-size:13px}
+  .mx td:first-child,.mx th:first-child{text-align:left;padding-left:8px}
+  .W{background:var(--prod);color:#fff;font-weight:700;border-radius:6px}
+  .w{background:var(--prod-soft);color:var(--prod);font-weight:700;border-radius:6px}
+  .R{color:var(--sub)}
+  .H{background:var(--imp-soft);color:var(--imp);font-weight:700;border-radius:6px}
+  .mx td span{display:inline-block;min-width:30px;padding:2px 6px}
+  .fn{font-size:12.5px;color:var(--sub);margin-top:10px;line-height:1.7}
+  .cmp td:first-child{font-weight:700;color:var(--sub);width:110px}
+  .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+  .rule{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px}
+  .rule b{display:block;margin-bottom:2px;font-size:14px}
+  .badge{white-space:nowrap;display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .b-prod{background:var(--prod-soft);color:var(--prod)} .b-mem{background:var(--mem-soft);color:var(--mem)}
+  .b-imp{background:var(--imp-soft);color:var(--imp)} .b-aud{background:var(--aud-soft);color:var(--aud)}
+  footer{margin-top:28px;color:var(--sub);font-size:12.5px;text-align:center}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .gap h3{margin:0 0 6px} .gap ol{margin:0;padding-left:20px;font-size:14px} .gap li{margin:3px 0}
+  .q td:first-child{font-weight:700;color:var(--sub);width:44px}
+  .rec{color:var(--mem);font-weight:700}
+</style></head><body><div class="wrap">
+<header><span class="tag">1단계</span><span class="tag">설계 단계</span><span class="tag">설계 확정 · 구현 중</span><span class="tag">2026-10-27</span>
+<h1>1단계 — 범용 멀티에이전트 플랫폼 설계</h1>
+<p>사람이 목표를 주면 역할별 에이전트(headless claude 기본)가 티켓으로 일을 나눠 처리하고, 결과를 검증·병합하며, 스스로 운영 방식과 지식을 개선하는 범용 플랫폼. 플랫폼 자신의 개선도 플랫폼 위에서 돌려요(셀프 호스팅). 비즈니스 아이디어는 그 위의 2단계 프로젝트예요.</p><p style="margin-top:8px"><b>지금 목표는 설계만 해요. 구현(코딩)은 설계가 확정된 뒤에 시작해요.</b> 이크란은 참고만 하고, 구조를 그대로 따를 의무는 없어요.</p></header>
+<section><h2>1. 플랫폼과 프로젝트</h2><p class="lead">1단계는 도메인을 몰라요. 엔진 + 코어 6모듈 + 공통 운영 모델까지가 플랫폼이고, 각 프로젝트는 자기 티켓·지식·도메인 모듈 팩을 가진 별도 레포예요. 플랫폼 레포 자신이 프로젝트 #0이에요.</p><svg viewBox="0 0 1100 470" role="img" aria-label="1단계 플랫폼과 2단계 프로젝트">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--sub)"/></marker></defs>
+<text x="14" y="40" class="tp" font-size="14" font-weight="800">1단계</text><text x="14" y="58" class="ts" font-size="11">범용 플랫폼</text>
+<rect x="130" y="20" width="955" height="252" rx="18" style="fill:none;stroke:var(--prod)" stroke-width="2"/>
+<rect x="150" y="36" width="915" height="64" rx="12" style="fill:var(--card);stroke:var(--prod)" stroke-width="1.6"/>
+<text x="168" y="60" class="tp" font-size="14" font-weight="800">엔진 taskforce (코드)</text>
+<text x="168" y="82" class="t" font-size="12">티켓 버스(큐·우선순위·블로커·첨부·사람 전달) · 모듈 런타임(등록·깨우기·홈 할당) · 하트비트·스케줄러 · 경계 관찰</text>
+<text x="1050" y="60" text-anchor="end" class="ts" font-size="11.5">모듈 = 블랙박스 프로그램 · 내부 구현은 모듈 자유</text>
+<rect x="150" y="118" width="124" height="66" rx="12" class="s-prod" stroke-width="1.3"/><text x="162" y="140" class="t" font-size="12.5" font-weight="800">Leader</text><text x="162" y="158" class="t" font-size="12.5" font-weight="700">대리자</text><text x="162" y="175" class="ts" font-size="10.5">구 ORCH 통합</text><rect x="282" y="118" width="124" height="66" rx="12" class="s-prod" stroke-width="2.2"/><text x="400" y="134" text-anchor="end" class="tr" font-size="10" font-weight="800">신설</text><text x="294" y="140" class="t" font-size="12.5" font-weight="800">AR</text><text x="294" y="158" class="t" font-size="12.5" font-weight="700">설계(확장)</text><text x="294" y="175" class="ts" font-size="10.5">신규 모듈·생애주기</text><rect x="414" y="118" width="124" height="66" rx="12" class="s-imp" stroke-width="1.3"/><text x="426" y="140" class="t" font-size="12.5" font-weight="800">DV</text><text x="426" y="158" class="t" font-size="12.5" font-weight="700">데브옵스</text><text x="426" y="175" class="ts" font-size="10.5">엔진·변경 관리</text><rect x="546" y="118" width="124" height="66" rx="12" class="s-dim" stroke-width="1.3"/><text x="558" y="140" class="ts" font-size="12.5" font-weight="800">QA 두지 않음</text><text x="558" y="158" class="ts" font-size="11">T-0073</text><text x="558" y="175" class="ts" font-size="10.5">필요 시 AR이 신설</text><rect x="678" y="118" width="124" height="66" rx="12" class="s-mem" stroke-width="1.3"/><text x="690" y="140" class="t" font-size="12.5" font-weight="800">ST</text><text x="690" y="158" class="t" font-size="12.5" font-weight="700">지식 저장소</text><text x="690" y="175" class="ts" font-size="10.5">층 구성은 ST가 결정</text><rect x="810" y="118" width="124" height="66" rx="12" class="s-mem" stroke-width="1.3"/><text x="822" y="140" class="t" font-size="12.5" font-weight="800">LN</text><text x="822" y="158" class="t" font-size="12.5" font-weight="700">학습</text><text x="822" y="175" class="ts" font-size="10.5">지식·플레이북 개선</text><rect x="942" y="118" width="124" height="66" rx="12" class="s-aud" stroke-width="1.3"/><text x="954" y="140" class="t" font-size="12.5" font-weight="800">AU</text><text x="954" y="158" class="t" font-size="12.5" font-weight="700">감사</text><text x="954" y="175" class="ts" font-size="10.5">의심·단순화</text>
+<rect x="150" y="200" width="915" height="56" rx="12" class="s-know" stroke-width="1.3"/>
+<text x="168" y="223" class="t" font-size="12.5" font-weight="800">공통 운영 모델</text>
+<text x="168" y="243" class="ts" font-size="11.5">inbox·backlog 필수 · 티켓 봉투(종류는 모듈별) · P0~P3·블로커 · 교환은 티켓·첨부로만 · 모듈 내부(git·PR·머지 포함)는 자율</text>
+<line x1="300" y1="274" x2="300" y2="318" class="a-sub" marker-end="url(#a)"/><line x1="610" y1="274" x2="610" y2="318" class="a-sub" marker-end="url(#a)"/><line x1="920" y1="274" x2="920" y2="318" class="a-sub" marker-end="url(#a)"/>
+<text x="610" y="300" text-anchor="middle" class="ts" font-size="11.5">taskforce run --project &lt;경로&gt;</text>
+<text x="14" y="350" class="ti" font-size="14" font-weight="800">프로젝트</text><text x="14" y="368" class="ts" font-size="11">각자 레포</text>
+<rect x="150" y="320" width="300" height="130" rx="14" style="fill:var(--prod-soft);stroke:var(--prod)" stroke-width="1.6"/>
+<text x="168" y="346" class="tp" font-size="13.5" font-weight="800">#0 플랫폼 자신 (셀프 호스팅)</text>
+<text x="168" y="370" class="t" font-size="12">모듈 추가·개선 = 플랫폼 티켓</text><text x="168" y="390" class="t" font-size="12">엔진 문제는 issue 등록만</text><text x="168" y="414" class="ts" font-size="11">1단계 완료 기준: 5건 이상</text>
+<rect x="460" y="320" width="300" height="130" rx="14" class="s-know" stroke-width="1.4"/>
+<text x="478" y="346" class="t" font-size="13.5" font-weight="800">데모 프로젝트</text>
+<text x="478" y="370" class="t" font-size="12">도메인 모듈 1개를 모듈 팩으로</text><text x="478" y="390" class="t" font-size="12">확장성 검증용</text><text x="478" y="414" class="ts" font-size="11">1단계 완료 기준</text>
+<rect x="770" y="320" width="315" height="130" rx="14" style="fill:var(--imp-soft);stroke:var(--imp)" stroke-width="1.6"/>
+<text x="788" y="346" class="ti" font-size="13.5" font-weight="800">#1 projects/biz-wiz — 2단계</text>
+<text x="788" y="370" class="t" font-size="12">도메인 모듈 M1~M5 (수집~구체화)</text><text x="788" y="390" class="t" font-size="12">장사꾼 지식(렌즈·사례·원칙)</text><text x="788" y="414" class="ts" font-size="11">1단계 완료 후 시작</text>
+</svg></section>
+<section><h2>1-0. 무엇을 어디서 바꾸나 <span class="badge b-mem">T-0072 채택</span></h2><p class="lead">엔진 코드만 플랫폼 밖에서 고쳐요 — 플랫폼은 엔진 레포에 GitHub issue를 올리는 데까지만 해요. 시스템이 자기 심판을 자기 티켓으로 고치는 고리를 끊기 위해서예요. 모듈이 늘고 줄고 바뀌는 성장은 플랫폼 안에서 티켓으로 돌아요.</p>
+<table><tr><th>변경</th><th>어디서</th><th>승인</th></tr>
+<tr><td><b>엔진 코드</b></td><td>플랫폼은 엔진 레포 <code>taskforce-engine</code>(private)에 GitHub issue만 올려요(발견한 모듈 → DV에 <code>engine-issue</code> → DV가 등록). 수정·PR·머지는 플랫폼 밖이에요</td><td>사람</td></tr>
+<tr><td>모듈 추가·폐기·경계</td><td>플랫폼 티켓 — 모듈 생애주기(D13)</td><td>사람</td></tr>
+<tr><td>모듈 내부</td><td>그 모듈 안(T-0034)</td><td>그 모듈 Leader</td></tr>
+<tr><td>인터페이스 <code>taskforce/1</code></td><td>플랫폼 티켓으로 결정 → 구현은 엔진 issue로 넘김</td><td>사람</td></tr></table>
+</section>
+<section><h2>1-1. 모듈 = 블랙박스 프로그램 <span class="badge b-mem">결정 T-0032 채택</span></h2>
+<p class="lead"><span class="badge b-mem">T-0034</span> 실행 격리·git·커밋·PR·머지도 모듈 안의 일이에요. 플랫폼은 모듈마다 홈을 하나 내주고, 모듈끼리는 티켓과 첨부로만 주고받아요. 플랫폼은 모듈의 <b>경계만</b> 알아요. 안에서 어떤 agent나 프로그램을 어떻게 쓰는지는 관여하지 않아요. 네 개의 인터페이스로만 연결하고, 관찰도 경계에서만 해요. 그래서 AU도 인터페이스로 보이는 것(티켓·변경·실행 기록·공개 문서)만 근거로 판단하고, 내부에 대해서는 그 모듈에 권유해요.</p><svg viewBox="0 0 1000 390" role="img" aria-label="모듈 인터페이스">
+<defs><marker id="ia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--sub)"/></marker></defs>
+<rect x="10" y="30" width="200" height="340" rx="16" style="fill:var(--card);stroke:var(--prod)" stroke-width="2"/>
+<text x="110" y="60" text-anchor="middle" class="tp" font-size="14" font-weight="800">엔진(플랫폼)</text>
+<text x="110" y="86" text-anchor="middle" class="t" font-size="11.5">사람에게 전달</text><text x="110" y="106" text-anchor="middle" class="t" font-size="11.5">티켓 버스·첨부</text>
+<text x="110" y="126" text-anchor="middle" class="t" font-size="11.5">모듈 런타임</text><text x="110" y="146" text-anchor="middle" class="t" font-size="11.5">하트비트·스케줄러</text>
+<text x="110" y="166" text-anchor="middle" class="t" font-size="11.5">모듈 홈 할당</text><text x="110" y="186" text-anchor="middle" class="t" font-size="11.5">경계 관찰</text>
+<text x="110" y="232" text-anchor="middle" class="tm" font-size="11.5" font-weight="800">모듈에 주는 기본 기능</text><text x="110" y="252" text-anchor="middle" class="tm" font-size="11.5">큐 (내부 큐 생성 포함)</text><text x="110" y="272" text-anchor="middle" class="tm" font-size="11.5">timer tick (하트비트·일정)</text><text x="110" y="340" text-anchor="middle" class="ts" font-size="11">내부를 보지 않는다</text>
+<rect x="250" y="40" width="230" height="58" rx="12" class="s-know" stroke-width="1.5"/><text x="365.0" y="64" text-anchor="middle" class="t" font-size="12.5" font-weight="800">① 매니페스트</text><text x="365.0" y="82" text-anchor="middle" class="ts" font-size="10.5">module.toml — kind·권한·시간 상한·일정</text><line x1="212" y1="69" x2="246" y2="69" class="a-sub" marker-end="url(#ia)"/><line x1="482" y1="69" x2="536" y2="69" class="a-sub" marker-end="url(#ia)"/><rect x="250" y="128" width="230" height="58" rx="12" class="s-know" stroke-width="1.5"/><text x="365.0" y="152" text-anchor="middle" class="t" font-size="12.5" font-weight="800">② 실행 규약</text><text x="365.0" y="170" text-anchor="middle" class="ts" font-size="10.5">진입점 실행 ↔ 종료 코드·요약</text><line x1="212" y1="157" x2="246" y2="157" class="a-sub" marker-end="url(#ia)"/><line x1="482" y1="157" x2="536" y2="157" class="a-sub" marker-end="url(#ia)"/><rect x="250" y="216" width="230" height="58" rx="12" class="s-know" stroke-width="1.5"/><text x="365.0" y="240" text-anchor="middle" class="t" font-size="12.5" font-weight="800">③ 티켓 API</text><text x="365.0" y="258" text-anchor="middle" class="ts" font-size="10.5">유일한 통로 · 첨부 포함 · 토큰 신원</text><line x1="212" y1="245" x2="246" y2="245" class="a-sub" marker-end="url(#ia)"/><line x1="482" y1="245" x2="536" y2="245" class="a-sub" marker-end="url(#ia)"/><rect x="250" y="304" width="230" height="58" rx="12" class="s-know" stroke-width="1.5"/><text x="365.0" y="328" text-anchor="middle" class="t" font-size="12.5" font-weight="800">④ 모듈 홈</text><text x="365.0" y="346" text-anchor="middle" class="ts" font-size="10.5">영속 공간 · git·PR·머지는 모듈 몫</text><line x1="212" y1="333" x2="246" y2="333" class="a-sub" marker-end="url(#ia)"/><line x1="482" y1="333" x2="536" y2="333" class="a-sub" marker-end="url(#ia)"/>
+<rect x="540" y="30" width="270" height="340" rx="18" style="fill:var(--soft);stroke:var(--line)" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="675" y="62" text-anchor="middle" class="t" font-size="14.5" font-weight="800">모듈 = 블랙박스 프로그램</text>
+<text x="675" y="84" text-anchor="middle" class="ts" font-size="11.5">플랫폼은 안을 모른다</text>
+<text x="675" y="140" text-anchor="middle" class="ts" font-size="12.5">claude · codex · grok</text><text x="675" y="164" text-anchor="middle" class="ts" font-size="12.5">일반 코드 · 스크립트</text>
+<text x="675" y="188" text-anchor="middle" class="ts" font-size="12.5">리더/워커 · 프롬프트</text><text x="675" y="212" text-anchor="middle" class="ts" font-size="12.5">내부 큐 · 내부 데이터</text>
+<text x="675" y="236" text-anchor="middle" class="ts" font-size="12.5">내부 회고 방식</text>
+<text x="675" y="300" text-anchor="middle" class="t" font-size="12" font-weight="700">코어 모듈도 예외 없음</text><text x="675" y="320" text-anchor="middle" class="ts" font-size="11">Leader·DV·ST·LN·AU·AR</text>
+<rect x="840" y="150" width="150" height="70" rx="12" class="s-imp" stroke-width="1.5" stroke-dasharray="5 4"/><text x="915.0" y="174" text-anchor="middle" class="t" font-size="12.5" font-weight="800">선택 SDK</text><text x="915.0" y="192" text-anchor="middle" class="ts" font-size="10.5">claude 러너·변경관리 템플릿</text>
+<line x1="838" y1="185" x2="814" y2="185" class="a-imp" marker-end="url(#ia)"/>
+<text x="915" y="240" text-anchor="middle" class="ts" font-size="10.5">쓸지는 모듈이 정함</text>
+</svg></section>
+<section><h2>2. 코어 모듈</h2><p class="lead">감사 #1에 대한 결정을 반영했어요. AR(확장)을 신설했고, IF는 엔진 기능으로 옮겼고, QA는 두지 않기로 했어요(T-0073) — 엔진 변경은 GitHub CI·사람 리뷰, 모듈 결과물은 그 모듈 안에서 검증해요.</p><table><tr><th>ID</th><th>모듈</th><th>R&amp;R</th><th>비고</th></tr><tr><td><b>Leader</b></td><td><b>대리자</b></td><td>사람 목표를 받아 계획·티켓 분해·배정(구 ORCH), 모듈의 결정 요청을 분배·직접 결정·사람 상신, 전체 정기 보고</td><td><span class="rec">T-0038 · ORCH 통합 T-0041</span></td></tr><tr><td>DV</td><td>데브옵스</td><td>승인된 설계를 모듈로 구현·등록 · 엔진 문제는 GitHub issue 등록만 · 운영 이상 대응</td><td></td></tr><tr><td><s>QA</s></td><td><s>검수</s></td><td>두지 않음(T-0073) — 필요가 쌓이면 AR이 신설 제안</td><td><span class='badge p1' style='background:var(--req-soft);color:var(--req)'>결정 대기 T-0031</span></td></tr><tr><td>ST</td><td>지식 저장소</td><td>지식 층 관리 · 압축·요약(판단 부분). 저장·색인·캐시는 엔진</td><td>층 구성은 ST가 결정 — 권고: 3층으로 시작</td></tr><tr><td>LN</td><td>학습</td><td>결과에서 지식·플레이북 개선 제안</td><td></td></tr><tr><td><b>AR</b></td><td><b>설계 — 확장</b></td><td>신규 모듈·기능 설계, 모듈 생애주기(D13), 구조 확장 설계</td><td><span class='rec'>신설 채택</span> — AU(축소)와 견제</td></tr><tr><td>AU</td><td>감사 — 의심과 단순화</td><td>없애면 무엇이 깨지나를 묻고 삭제·병합·코드 대체를 제안. <b>자기 층의 모듈 사이 구조만</b> — 모듈 내부는 그 모듈 안의 감사가</td><td>R&amp;R 재정의</td></tr><tr><td><s>IF</s></td><td><s>사람 인터페이스</s></td><td>→ 엔진 기능(전달·알림·회수·HTML)</td><td>T-0016 채택</td></tr></table>
+<h3>모듈 자율성 — 플랫폼은 최소 규약만</h3><table><tr><th>플랫폼이 정하는 것 (공통)</th><th>모듈이 스스로 정하는 것</th></tr><tr><td><b>inbox·backlog 2개 큐 필수</b></td><td>내부 업무용 큐 — 얼마든지 추가</td></tr><tr><td><b>티켓 봉투</b>(ID·보낸 곳·받는 곳·우선순위·상태·회신 필요·근거) + 엔진이 아는 최소 동작</td><td><b>티켓 종류(kind)</b> — 받는 종류·필드·처리 규칙을 헌장에 선언</td></tr><tr><td>모듈 주소(ID) 하나로만 송수신 · 티켓 API가 유일한 통로</td><td><b>내부 구현 전부</b> — agent·program 선택, 리더/워커, 프롬프트, 배정 규칙</td></tr><tr><td>모듈 홈 할당 · 다른 모듈 홈 접근 금지</td><td>내부 데이터 구조 · <b>작업 격리·git·커밋·PR·머지·승인 절차</b></td></tr><tr><td>티켓 + 첨부가 유일한 교환 수단</td><td>플레이북·회고 방식 · 변경 2단 같은 관례 채택 여부(SDK 권장)</td></tr></table>
+<p class="fn">오른쪽 열은 플랫폼 AU가 다루지 않아요 — 그 모듈 안의 감사가 맡아요(2-2 재귀 구조). 플랫폼 AR은 왼쪽 열을 늘리는 설계를, 플랫폼 AU는 줄이는 제안을 내고, 부딪치면 사람이 중재해요.</p></section>
+<section><h2>2-1. Leader — 사람의 대리자 <span class="badge b-mem">T-0038 · 위임 범위 T-0045 · 개칭 T-0049 채택</span></h2>
+<p class="lead">각 모듈(부서)의 결정 요청은 Leader로 와요. Leader는 다른 모듈에 나눠 주거나, 위임 범위 안이면 직접 결정해 회신하거나, 범위 밖이면 추천과 근거를 붙여 사람에게 올려요. 사람은 따로 주소가 없고 <b>최상위 층의 바깥</b>이에요 — 그래서 사람에게 닿는 건 최상위 Leader의 <code>@up</code>과 최상위 AU의 <code>@up:AU</code>뿐이에요(T-0057).</p><svg viewBox="0 0 1000 400" role="img" aria-label="Leader 대리자 흐름">
+<defs><marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--sub)"/></marker>
+<marker id="ca" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--aud)"/></marker></defs>
+<rect x="20" y="40" width="170" height="60" rx="12" class="s-prod" stroke-width="1.5"/><text x="105.0" y="66" text-anchor="middle" class="t" font-size="13" font-weight="800">모듈(부서)들</text><text x="105.0" y="85" text-anchor="middle" class="ts" font-size="11">DV·ST·LN·AR·도메인…</text>
+<rect x="20" y="300" width="170" height="60" rx="12" class="s-aud" stroke-width="1.5"/><text x="105.0" y="326" text-anchor="middle" class="t" font-size="13" font-weight="800">AU 감사</text><text x="105.0" y="345" text-anchor="middle" class="ts" font-size="11">Leader 감사 결과는 직통</text>
+<rect x="300" y="120" width="220" height="140" rx="16" style="fill:var(--card);stroke:var(--prod)" stroke-width="2.4"/>
+<text x="410" y="152" text-anchor="middle" class="tp" font-size="16" font-weight="800">Leader (대리자)</text>
+<text x="410" y="176" text-anchor="middle" class="t" font-size="11.5">위임 범위 안에서 결정</text>
+<text x="410" y="196" text-anchor="middle" class="t" font-size="11.5">목표를 받아 나눈다</text>
+<text x="410" y="216" text-anchor="middle" class="t" font-size="11.5">전체 정기 보고</text>
+<text x="410" y="240" text-anchor="middle" class="ts" font-size="10.5">사람의 자유 입력 해석</text>
+<path d="M192,70 C250,70 260,150 296,165" class="a-sub" marker-end="url(#c)"/><text x="200" y="118" class="ts" font-size="11">결정 요청</text>
+<rect x="620" y="30" width="190" height="62" rx="12" class="s-know" stroke-width="1.5"/><text x="715.0" y="56" text-anchor="middle" class="t" font-size="13" font-weight="800">① 다른 모듈에 분배</text><text x="715.0" y="75" text-anchor="middle" class="ts" font-size="11">다른 모듈의 일이면</text>
+<rect x="620" y="150" width="190" height="62" rx="12" class="s-mem" stroke-width="1.5"/><text x="715.0" y="176" text-anchor="middle" class="t" font-size="13" font-weight="800">② 직접 결정 · 회신</text><text x="715.0" y="195" text-anchor="middle" class="ts" font-size="11">위임 범위 안</text>
+<rect x="620" y="270" width="190" height="62" rx="12" class="s-imp" stroke-width="1.5"/><text x="715.0" y="296" text-anchor="middle" class="t" font-size="13" font-weight="800">③ 사람에게 상신</text><text x="715.0" y="315" text-anchor="middle" class="ts" font-size="11">위임 범위 밖 · 추천+근거</text>
+<line x1="522" y1="160" x2="616" y2="62" class="a-sub" marker-end="url(#c)"/><line x1="522" y1="190" x2="616" y2="181" class="a-sub" marker-end="url(#c)"/><line x1="522" y1="220" x2="616" y2="300" class="a-sub" marker-end="url(#c)"/>
+<rect x="860" y="250" width="125" height="100" rx="12" class="s-know" stroke-width="2"/><text x="922.5" y="276" text-anchor="middle" class="t" font-size="13" font-weight="800">사람(오너)</text><text x="922.5" y="295" text-anchor="middle" class="ts" font-size="11">결정 · 번복 · 위임 회수</text>
+<line x1="812" y1="301" x2="856" y2="301" class="a-sub" marker-end="url(#c)"/>
+<path d="M192,340 C500,390 760,380 856,330" class="a-aud" stroke-dasharray="6 4" marker-end="url(#ca)"/><text x="420" y="326" text-anchor="middle" class="ta" font-size="11.5" font-weight="700">AU 직통선 — Leader에 관한 감사</text>
+<path d="M715,94 C715,110 600,118 600,118" class="a-sub" style="display:none"/>
+<text x="715" y="240" text-anchor="middle" class="ts" font-size="10.5">직접 결정은 정기 보고에 포함 → 사후 번복 가능</text>
+</svg>
+<table><tr><th>반드시 사람에게 상신 (초기 위임 범위 — T-0045 채택)</th><th>Leader가 직접 결정</th></tr>
+<tr><td>원칙·구조(모듈 경계·인터페이스·플랫폼 규칙) 변경 · 되돌리기 어려운 일 · 돈·외부 공개 · 위임 범위 변경 · Leader 자신에 관한 일</td><td>되돌릴 수 있고 원칙·구조를 바꾸지 않고 돈·외부 공개가 없는 결정 · 모듈 간 업무 분배·우선순위 조정</td></tr></table>
+<p class="fn">Leader가 직접 내린 결정은 모두 정기 보고에 들어가고, 사람이 번복하면 그게 위임 범위를 고치는 근거가 돼요. 위임 범위는 사람이 정하고 언제든 회수해요. ORCH는 Leader로 합쳤어요(T-0041). 이름은 CEO 대신 Leader예요(T-0049) — 모든 층의 모듈 리더와 같은 역할·같은 이름이고, 최상위 층의 Leader가 사람의 대리자를 겸해요.</p></section>
+<section><h2>2-2. 재귀 구조 — 플랫폼은 어느 층위에서나 반복돼요 <span class="badge b-mem">결정 T-0043 채택</span></h2><p class="lead">모듈은 바깥에서 보면 블랙박스이고, 안을 열면 같은 플랫폼 구조를 다시 가질 수 있어요. 플랫폼이 모든 모듈에 홈과 timer tick을 주니까, 모듈은 그 위에 같은 플랫폼 코드로 자기만의 티켓 프로젝트를 세울 수 있어요.</p><svg viewBox="0 0 1000 470" role="img" aria-label="재귀 구조"><defs><marker id="rv" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--sub)"/></marker></defs><rect x="20" y="20" width="960" height="430" rx="16" class="s-prod" stroke-width="1.6"/><text x="36" y="44" class="t" font-size="13" font-weight="800">층 0 — 플랫폼</text><text x="964" y="44" text-anchor="end" class="ts" font-size="11">층마다 독립 티켓 프로젝트 · 바깥은 홈·토큰·timer만 줘요</text><rect x="40" y="60" width="78" height="30" rx="9" class="s-know" stroke-width="1.2"/><text x="79.0" y="80" text-anchor="middle" class="t" font-size="11.5" font-weight="700">사람(오너)</text><rect x="128" y="60" width="78" height="30" rx="9" class="s-prod" stroke-width="1.2"/><text x="167.0" y="80" text-anchor="middle" class="t" font-size="11.5" font-weight="700">Leader</text><rect x="216" y="60" width="78" height="30" rx="9" class="s-aud" stroke-width="1.2"/><text x="255.0" y="80" text-anchor="middle" class="t" font-size="11.5" font-weight="700">AU</text><rect x="304" y="60" width="78" height="30" rx="9" class="s-imp" stroke-width="1.2"/><text x="343.0" y="80" text-anchor="middle" class="t" font-size="11.5" font-weight="700">AR</text><rect x="392" y="60" width="78" height="30" rx="9" class="s-imp" stroke-width="1.2"/><text x="431.0" y="80" text-anchor="middle" class="t" font-size="11.5" font-weight="700">DV</text><rect x="480" y="60" width="78" height="30" rx="9" class="s-dim" stroke-width="1.2"/><text x="519.0" y="80" text-anchor="middle" class="ts" font-size="11">(QA 없음)</text><rect x="568" y="60" width="78" height="30" rx="9" class="s-mem" stroke-width="1.2"/><text x="607.0" y="80" text-anchor="middle" class="t" font-size="11.5" font-weight="700">ST</text><rect x="656" y="60" width="78" height="30" rx="9" class="s-mem" stroke-width="1.2"/><text x="695.0" y="80" text-anchor="middle" class="t" font-size="11.5" font-weight="700">LN</text><rect x="40" y="110" width="920" height="320" rx="16" class="s-know" stroke-width="1.6"/><text x="56" y="134" class="t" font-size="13" font-weight="800">층 1 — 모듈 하나를 열면 (예: 도메인 모듈 M3)</text><text x="940" y="134" text-anchor="end" class="ts" font-size="11">바깥에서 보면 블랙박스 · 바깥 티켓은 inbox → 그 층 Leader</text><rect x="60" y="150" width="120" height="30" rx="9" class="s-prod" stroke-width="1.2"/><text x="120.0" y="170" text-anchor="middle" class="t" font-size="11.5" font-weight="700">층1 Leader</text><rect x="195" y="150" width="120" height="30" rx="9" class="s-aud" stroke-width="1.2"/><text x="255.0" y="170" text-anchor="middle" class="t" font-size="11.5" font-weight="700">내부 AU</text><rect x="330" y="150" width="120" height="30" rx="9" class="s-know" stroke-width="1.2"/><text x="390.0" y="170" text-anchor="middle" class="t" font-size="11.5" font-weight="700">하위 모듈 a</text><rect x="465" y="150" width="120" height="30" rx="9" class="s-know" stroke-width="1.2"/><text x="525.0" y="170" text-anchor="middle" class="t" font-size="11.5" font-weight="700">하위 모듈 b</text><text x="620" y="170" class="ts" font-size="11">무엇을 둘지는 이 모듈이 정함 (최소: Leader 하나)</text><rect x="60" y="200" width="880" height="210" rx="16" class="s-mem" stroke-width="1.6"/><text x="76" y="224" class="t" font-size="13" font-weight="800">층 2 — 하위 모듈 a를 또 열면</text><rect x="80" y="240" width="120" height="30" rx="9" class="s-prod" stroke-width="1.2"/><text x="140.0" y="260" text-anchor="middle" class="t" font-size="11.5" font-weight="700">층2 Leader</text><rect x="215" y="240" width="120" height="30" rx="9" class="s-aud" stroke-width="1.2"/><text x="275.0" y="260" text-anchor="middle" class="t" font-size="11.5" font-weight="700">내부 감사</text><rect x="350" y="240" width="120" height="30" rx="9" class="s-know" stroke-width="1.2"/><text x="410.0" y="260" text-anchor="middle" class="t" font-size="11.5" font-weight="700">…</text><text x="80" y="310" class="t" font-size="12">같은 구조가 계속 반복돼요.</text><text x="80" y="332" class="ts" font-size="11.5">각 층의 AU는 자기 층의 모듈 사이만 감사 · 각 층의 플랫폼 부분(버스·런타임·하트비트)은 코드</text><path d="M140,236 C140,190 120,175 120,183" class="a-sub" style="display:none"/><path d="M950,395 L950,96" class="a-sub" stroke-dasharray="5 4" marker-end="url(#rv)"/><text x="928" y="378" text-anchor="end" class="ts" font-size="11">위임 밖 결정은 바깥 층으로 올림 →</text></svg><table><tr><th>규칙</th><th>내용</th></tr><tr><td><b>같은 인터페이스</b></td><td>바깥 층은 안쪽을 블랙박스로만 봐요. 바깥에서 온 티켓은 모듈 inbox → 그 층의 Leader가 처리</td></tr><tr><td><b>감사는 층위별</b></td><td>각 층의 AU는 <b>자기 층의 모듈 사이 구조만</b> 감사해요. 층 0 AU는 층 1 내부를 보지 않아요</td></tr><tr><td><b>위로 올리는 길</b></td><td>안쪽 Leader가 위임 범위 밖 결정을 만나면 자기 모듈 주소로 바깥 층에 티켓 → 바깥 Leader → 필요하면 사람</td></tr><tr><td><b>무엇을 둘지는 그 층이</b></td><td>최소 구성은 Leader 하나. 내부 AU·하위 모듈·지식 저장 등은 필요할 때 둬요</td></tr><tr><td><b>층마다 독립 티켓 프로젝트</b></td><td>티켓 저장소·ID·큐·보드·기록은 그 층 소유(모듈 홈 안). 바깥 층은 홈·토큰·timer tick·첨부만 주고, 안쪽은 같은 플랫폼 코드를 그 위에서 돌려요. 층을 넘는 건 거울 티켓뿐이에요</td></tr></table></section>
+<section><h2>3. (선택 SDK) headless claude 러너 — 이크란 방식</h2><p class="lead">플랫폼은 에이전트를 실행하지 않고 <b>모듈을 실행</b>해요. 아래 러너는 모듈이 원하면 가져다 쓰는 SDK예요.</p><table><tr><th></th><th></th></tr><tr><td>실행</td><td><code>claude</code> CLI 서브프로세스 — <code>-p --output-format stream-json --input-format stream-json --permission-mode acceptEdits --append-system-prompt</code></td></tr><tr><td>인증</td><td>자식 env에서 <code>CLAUDE*</code>·<code>ANTHROPIC*</code> 제거 → <b>구독 인증(~/.claude)</b></td></tr><tr><td>작업 폴더</td><td>엔진이 모듈 실행마다 준 worktree를 그대로 cwd로(worktree·브랜치 관리는 엔진 몫)</td></tr><tr><td>이크란과 다른 점</td><td><b>에이전트 격리 필수</b> — 전역·프로젝트 CLAUDE.md와 사용자 플러그인이 섞이면 안 됨 → 방법 검증이 DV 첫 티켓</td></tr><tr><td>백엔드</td><td>grok·codex도 같은 형태의 러너로 SDK에 추가 가능 — 쓸지는 모듈이 정함</td></tr></table></section>
+<section><h2>4. 플랫폼이 갖춰야 할 것</h2><p class="lead">구현이 끝났을 때의 완료 기준이에요. 인터페이스 확정에 맞춰 다시 썼고 <b>T-0059로 채택</b>됐어요.</p><table><tr><th>#</th><th>기준</th></tr><tr><td>1</td><td><b>엔진이 taskforce/1을 집행</b> — 매니페스트 · 실행 규약 · 티켓 API · 블로커 · 생존 신호 · deadline. mock 흐름 통과 + <b>claude가 아닌 모듈 1개 동작</b></td></tr><tr><td>2</td><td><b>재귀</b> — 모듈 하나가 안쪽 티켓 프로젝트를 띄워 거울 티켓으로 바깥 일을 처리하고, 안쪽 결정이 @up을 타고 사람까지 갔다 블로커를 풀며 돌아옴</td></tr><tr><td>3</td><td><b>사람 창구</b> — 사람 지시가 층 0 Leader inbox로, 최상위 @up이 사람에게, 답하면 블로커가 풀림 + 결정 보드 HTML</td></tr><tr><td>4</td><td><b>셀프 호스팅</b> — 엔진을 뺀 플랫폼 개선의 <b>경로마다 1회 이상</b>을 플랫폼이 자기 티켓으로 반영까지(T-0097, 건수 5개에서 바꿈). 경로: ⓐ 모듈 내부 개선 ⓑ 매니페스트 내부 변경(run·timers) ⓒ 계약 변경 ⓓ 새 모듈 추가. 엔진 문제는 issue 등록까지</td></tr><tr><td>5</td><td><b>자가개선</b> — 리더 회고(timer) · LN · AU 루프 각 1회 이상 실제 반영</td></tr><tr><td>6</td><td><b>확장성</b> — 데모 프로젝트 1개를 projects/에 붙여 한 바퀴</td></tr><tr><td colspan="2" class="fn">뺀 것: 리더·워커 동작(모듈 내부) · 지식 피라미드(ST 내부) · 변경 등급 C2~C4(폐기)</td></tr></table></section>
+<section><h2>5. 설계 산출물 — 지금 할 일</h2>
+<p class="lead">13개 모두 확정됐어요(설계 완료 승인 T-0091 대기). 기준은 이랬어요 — 다 써서, 서로 모순이 없고, 비즈니스 도메인이 섞여 있지 않고, 4절의 기준을 어떻게 만족하는지 추적되면 설계 완료예요. 그다음 사람 승인을 받고 구현으로 넘어가요.</p>
+<table><tr><th>#</th><th>산출물</th><th>담을 내용</th><th>현재</th></tr><tr><td><b>D1</b></td><td>목표·범위</td><td>목표 한 줄, 포함/제외, 1·2단계 경계</td><td><span class="badge b-mem">확정</span> <span class="ts" style="font-size:12.5px">이 문서 1~2절</span></td></tr><tr><td><b>D2</b></td><td>운영 모델(범용)</td><td>티켓 8종(+report) · inbox/backlog · P0~P3·에이징·기한 초과 · 블로커 · 조회도 티켓 · 리더/워커 · 회고</td><td><span class="badge b-mem">확정</span> <span class="ts" style="font-size:12.5px">OPERATIONS D2</span></td></tr><tr><td><b>D3</b></td><td>코어 모듈 명세(Leader·DV·ST·LN·AU·AR)</td><td>미션·<b>매니페스트</b>(받는/내는 kind·권한)·결정권·금지 + 흐름도 — <b>인터페이스만</b></td><td><span class="badge b-aud">없음</span> <span class="ts" style="font-size:12.5px">확정 MODULES.md — T-0084 채택</span></td></tr><tr><td><b>D4</b></td><td>데이터 계약</td><td>엔진 데이터(티켓·블로커·refs·log·실행·모듈·첨부·관찰 기록)와 코어 종류의 body</td><td><span class="badge b-mem">확정</span> <span class="ts" style="font-size:12.5px">DATA.md — Leader 결정</span></td></tr><tr><td><b>D5</b></td><td>엔진 아키텍처</td><td>구성요소 책임(디스패처·<b>모듈 실행기</b>·<b>티켓 API</b>·경계 권한 검사·기록·worktree·스케줄러·전달) · <b>단일 하트비트</b> 처리 순서 · 상태 저장</td><td><span class="badge b-mem">확정</span> <span class="ts" style="font-size:12.5px">ENGINE.md — T-0087 채택</span></td></tr><tr><td><b>D6</b></td><td><b>모듈 인터페이스</b></td><td>주소 · 매니페스트 · 티켓 봉투·블로커 · 상태 · 시간 · 티켓 API · 기본 서비스 · 실행 규약 · 재귀 연결</td><td><span class="badge b-mem">확정</span> <span class="ts" style="font-size:12.5px">INTERFACE.md</span></td></tr><tr><td><b>D7</b></td><td>모듈 SDK(선택)</td><td>headless claude 러너(이크란 방식·격리) · 리더/워커·회고 템플릿 · 프롬프트 파일 구조 예시</td><td><span class="badge b-mem">확정</span> <span class="ts" style="font-size:12.5px">OPERATIONS D7</span></td></tr><tr><td><b>D8</b></td><td>첨부·모듈 홈</td><td>첨부 저장·전달·보존 · 모듈 홈 할당·격리 · 변경 관리 관례(자동/승인 2단)는 SDK 템플릿으로</td><td><span class="badge b-mem">확정</span> <span class="ts" style="font-size:12.5px">OPERATIONS D8</span></td></tr><tr><td><b>D9</b></td><td>자가개선</td><td>리더 회고·LN·AU 3루프의 입력·판단 기준·산출·승인 · 지표</td><td><span class="badge b-mem">확정</span> <span class="ts" style="font-size:12.5px">OPERATIONS D9</span></td></tr><tr><td><b>D10</b></td><td>사람 창구</td><td>지시·승인·평가·보고 흐름 · <b>report 티켓 전달·확인·피드백</b> · 채널</td><td><span class="badge b-mem">확정</span> <span class="ts" style="font-size:12.5px">OPERATIONS D10</span></td></tr><tr><td><b>D11</b></td><td>확장·셀프 호스팅</td><td>모듈 팩 규격 · 프로젝트 레포 구조 · 플랫폼 = 프로젝트 #0</td><td><span class="badge b-mem">확정</span> <span class="ts" style="font-size:12.5px">OPERATIONS D11</span></td></tr><tr><td><b>D13</b></td><td>모듈 생애주기</td><td>필요 발견(누구든) → AR 설계 → 사람 승인 → DV 구축·등록. 폐기·병합도 같은 길(AU 제안)</td><td><span class="badge b-aud">없음</span> <span class="ts" style="font-size:12.5px">T-0002 채택</span></td></tr><tr><td><b>D12</b></td><td>운영 정책</td><td>실패 처리 · 실행 횟수·시간 상한 · 비밀 정보 · 관찰 지표</td><td><span class="badge b-mem">확정</span> <span class="ts" style="font-size:12.5px">OPERATIONS D12</span></td></tr></table>
+<div class="rules" style="margin-top:14px">
+<div class="rule"><b>권장 설계 순서</b><b>D6 인터페이스(확정)</b> → D3 코어 모듈 → D5 엔진 → D4 데이터 계약 → D2 운영 모델 → D8 첨부·홈 → D7 SDK → D9 자가개선 → D10 사람 창구 → D13 생애주기 → D11 확장 → D12 운영 정책 → D1 최종 정리.</div>
+<div class="rule"><b>기존 산출물</b><code>projects/biz-wiz/</code>의 WORKFLOW·CONTRACTS·스킬은 설계의 재료로만 쓰고 그대로 둬요. 이전 계획 PLAN v0.7.1은 <code>docs/history/</code>에 참고용으로 둬요. <code>harness/ticket.py</code>는 설계 검증용 시제품으로 남기고, 구현의 출발점으로 확정하지 않아요.</div>
+</div>
+<h3>(참고) 설계 이후 구현 순서</h3>
+<table><tr><th>단계</th><th>내용</th><th>상태</th></tr><tr><td>S1-0</td><td>엔진 레포 생성(GitHub private)</td><td><span class="badge b-mem">완료</span> main 보호는 무료 플랜 private에서 불가 — PR 머지를 약속으로</td></tr><tr><td>S1-1</td><td>엔진 골격 + mock 흐름</td><td><span class="badge b-mem">완료</span> 실행기(oneshot·daemon)·API·하트비트·연결부(재귀)까지, 테스트 27개 통과. 남은 작은 것은 issue #2·#4·#5</td></tr><tr><td>S1-2</td><td>SDK: headless claude 러너 + 에이전트 모듈 템플릿</td><td><span class="badge b-mem">완료</span> 격리 실측 · 멈춤 감지 · 사용량 수집 · 실제 claude 모듈이 tf로 티켓 처리</td></tr><tr><td>S1-3</td><td>코어 6모듈</td><td><span class="badge b-mem">완료</span> packs/ 6팩 설치 · 실제 흐름(사람 지시 → Leader → ST 기록 → 사람에게 보고) 확인, 실행 3번 약 0.31달러</td></tr><tr><td>S1-4</td><td>셀프 호스팅 시작 — 플랫폼 작업은 자기 티켓, 엔진은 issue</td><td><span class="badge b-prod">진행</span> 사람 창구 엔진화, 첫 자기 일(AU 감사)에서 엔진 빈 곳 2건 발견</td></tr><tr><td>S1-5</td><td>ST·LN·AU 루프, 사람 창구</td><td></td></tr><tr><td>S1-6</td><td>데모 프로젝트 → 2단계</td><td></td></tr></table>
+</section>
+<section><h2>6. 결정이 필요한 것</h2><table class="q"><tr><th></th><th>질문</th><th>추천</th></tr><tr><td colspan="3" class="fn">아래 결정들은 사람 inbox의 approval 티켓(T-0001~T-0011)으로 옮겼어요 — 결정 대기 보드 참조.</td></tr><tr><td>S1</td><td>코어 모듈에 IF(사람 인터페이스)·QA(검수) 추가</td><td class="rec">추가</td></tr><tr><td>S2</td><td>플랫폼 이름·위치</td><td class="rec">정해 주세요 (예: ~/workspace/wiz) — 설계 문서도 그 위치로 옮김</td></tr><tr><td>S3</td><td>GitHub private 레포 생성 + main 보호</td><td class="rec">구현 단계(S1-0)에서</td></tr><tr><td>S4</td><td>4절 구현 기준 · 5절 설계 완료 기준</td><td class="rec">이대로</td></tr><tr><td>S5</td><td>엔진 코어 변경 승인</td><td class="rec">사람 승인 필수</td></tr><tr><td>S6</td><td>run당 상한</td><td class="rec">구독 인증이라 금액보다 에이전트 실행 횟수·시간 상한</td></tr></table>
+<p class="fn">이미 정해진 것: 기본 백엔드 claude(이크란 방식·구독 인증) · 에이전트는 git을 직접 만지지 않음 · 변경 등급 C1~C6 · 공유 문서는 HTML.</p></section>
+<section><h2>7. 정기 보고도 티켓 <span class="badge b-mem">결정 T-0012 채택</span></h2>
+<p class="lead">엔진의 시계는 <b>하트비트 하나</b>예요(예: 30초~1분). 매 하트비트에 스케줄 확인 · 디스패치 · 에이징 · 기한 초과 · 생존 확인을 같이 처리해요. 스케줄러는 때가 된 일을 직접 하지 않고 <b>티켓으로 발행</b>해요.</p>
+<table><tr><th>무엇</th><th>기준</th></tr>
+<tr><td>정기 일정(일·주 보고, 감사, 학습, 압축)</td><td>벽시계 시각</td></tr>
+<tr><td>에이징 · 기한 초과</td><td><b>엔진 가동 중 경과 시간</b> — 정지 시간 제외(재시작 때 대기 티켓이 한꺼번에 포기되지 않게)</td></tr>
+<tr><td>run 상한</td><td>실행 횟수 카운터 + 총 시간</td></tr>
+<tr><td>테스트</td><td>시계를 주입 가능하게 — 가짜 시간으로 재현</td></tr></table>
+<p class="fn">초안의 work tick / timer tick 구분은 폐기했어요. "tick 1 = 에이전트 실행 1"은 실행 시간이 들쭉날쭉해서 에이징이 일관되지 않고, 병렬 실행과도 맞지 않아요.</p>
+<svg viewBox="0 0 1000 300" role="img" aria-label="timer tick에서 보고 티켓까지">
+<defs><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--sub)"/></marker></defs>
+<rect x="10" y="40" width="150" height="64" rx="12" class="s-know" stroke-width="1.5"/><text x="85.0" y="66" text-anchor="middle" class="t" font-size="13" font-weight="800">하트비트</text><text x="85.0" y="86" text-anchor="middle" class="ts" font-size="11">엔진의 단일 시계</text>
+<rect x="200" y="40" width="170" height="64" rx="12" class="s-prod" stroke-width="1.5"/><text x="285.0" y="66" text-anchor="middle" class="t" font-size="13" font-weight="800">스케줄러(엔진)</text><text x="285.0" y="86" text-anchor="middle" class="ts" font-size="11">일정 확인 · 직접 실행 안 함</text>
+<rect x="410" y="40" width="170" height="64" rx="12" class="s-prod" stroke-width="1.5"/><text x="495.0" y="66" text-anchor="middle" class="t" font-size="13" font-weight="800">task 티켓</text><text x="495.0" y="86" text-anchor="middle" class="ts" font-size="11">보고 작성 → 담당 모듈 inbox</text>
+<rect x="620" y="40" width="170" height="64" rx="12" class="s-mem" stroke-width="1.5"/><text x="705.0" y="66" text-anchor="middle" class="t" font-size="13" font-weight="800">담당 모듈</text><text x="705.0" y="86" text-anchor="middle" class="ts" font-size="11">리더 배정 → 워커 작성(HTML)</text>
+<rect x="830" y="40" width="160" height="64" rx="12" class="s-imp" stroke-width="1.5"/><text x="910.0" y="66" text-anchor="middle" class="t" font-size="13" font-weight="800">report 티켓</text><text x="910.0" y="86" text-anchor="middle" class="ts" font-size="11">→ 사람 inbox (P2·이상 P1)</text>
+<line x1="162" y1="72" x2="196" y2="72" class="a-sub" marker-end="url(#r)"/><line x1="372" y1="72" x2="406" y2="72" class="a-sub" marker-end="url(#r)"/>
+<line x1="582" y1="72" x2="616" y2="72" class="a-sub" marker-end="url(#r)"/><line x1="792" y1="72" x2="826" y2="72" class="a-sub" marker-end="url(#r)"/>
+<line x1="910" y1="106" x2="910" y2="150" class="a-sub" marker-end="url(#r)"/>
+<rect x="830" y="152" width="160" height="64" rx="12" class="s-prod" stroke-width="1.5"/><text x="910.0" y="178" text-anchor="middle" class="t" font-size="13" font-weight="800">IF 전달</text><text x="910.0" y="198" text-anchor="middle" class="ts" font-size="11">HTML 링크 + 디스코드</text>
+<line x1="910" y1="218" x2="910" y2="236" class="a-sub" marker-end="url(#r)"/>
+<rect x="620" y="238" width="370" height="52" rx="12" class="s-know" stroke-width="1.5"/><text x="805.0" y="264" text-anchor="middle" class="t" font-size="13" font-weight="800">사람: 확인(done) 또는 피드백(reply)</text><text x="805.0" y="284" text-anchor="middle" class="ts" font-size="11">피드백은 담당 모듈 inbox → 필요하면 새 티켓</text>
+<rect x="10" y="150" width="590" height="66" rx="12" style="fill:none;stroke:var(--aud)" stroke-dasharray="5 4"/>
+<text x="26" y="176" class="ta" font-size="12.5" font-weight="800">결정은 보고서 안에서 받지 않는다</text>
+<text x="26" y="198" class="t" font-size="12">보고서가 언급한 결정은 항상 별도 approval 티켓 · 보고는 다른 일을 막지 않음 · 미확인 보고는 다음 보고에 이월</text>
+<text x="10" y="270" class="ts" font-size="11.5">압축 · 학습 · 감사 · 보고 — 주기 작업 전부 같은 방식: 하트비트 → 스케줄러 → 티켓</text>
+</svg><h3>보고 종류와 주기 (기본값)</h3><table><tr><th>보고</th><th>담당</th><th>주기</th></tr><tr><td><b>전체 운영 보고</b> — 처리량·큐·막힘·결정 대기·Leader 직접 결정 목록·실행 횟수/시간</td><td><b>Leader</b></td><td>매일</td></tr><tr><td>run 종료 보고</td><td>Leader</td><td>run 끝</td></tr><tr><td>감사 보고</td><td>AU</td><td>매주 · run 5회마다 · 구조 변경 직후</td></tr><tr><td>학습 보고 — 승격·개정 제안과 반영 결과</td><td>LN</td><td>매월</td></tr><tr><td><b>이상 보고</b> — 기한 초과·권한 위반·장애·상한 초과</td><td>감지한 모듈(엔진 이벤트는 DV)</td><td>즉시 · P1</td></tr></table></section>
+<footer>1단계 설계 · 원본 docs/STAGE1.md</footer></div></body></html>

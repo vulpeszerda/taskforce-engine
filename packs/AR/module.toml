@@ -1,0 +1,17 @@
+interface = "taskforce/1"
+id = "AR"
+version = "0.1.0"
+summary = "설계 — 새 모듈·기능·인터페이스 변경을 설계한다"
+
+[run]
+command = ["python3", "-m", "taskforce.sdk.agent_module"]
+mode = "oneshot"
+timeout = "30m"
+
+[[accepts]]
+kind = "design-request"
+schema = "schemas/design-request.json"
+
+[[accepts]]
+kind = "improve"
+schema = "schemas/improve.json"

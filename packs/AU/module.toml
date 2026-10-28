@@ -1,0 +1,21 @@
+interface = "taskforce/1"
+id = "AU"
+version = "0.1.0"
+summary = "감사 — 모듈 사이 구조를 의심하고 더 단순한 방법을 제안한다"
+
+[run]
+command = ["python3", "-m", "taskforce.sdk.agent_module"]
+mode = "oneshot"
+timeout = "30m"
+
+[[accepts]]
+kind = "audit-request"
+schema = "schemas/audit-request.json"
+
+[[accepts]]
+kind = "improve"
+schema = "schemas/improve.json"
+
+[[timers]]
+name = "audit"
+every = "7d"

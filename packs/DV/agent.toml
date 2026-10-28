@@ -1,0 +1,1 @@
+allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write", "Edit", "Glob", "Grep"]

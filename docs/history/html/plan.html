@@ -1,0 +1,147 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>biz-wiz 전체 계획 v0.7 (확정 전)</title><style>
+  :root{
+    --bg:#f6f6f3; --card:#fff; --ink:#1d1d1f; --sub:#62666b; --line:#e2e2dd; --soft:#f0f0ec;
+    --prod:#2f6fed; --prod-soft:#e8f0ff;
+    --req:#d9731f;  --req-soft:#fdf0e4;
+    --mem:#1f8a5b;  --mem-soft:#e4f4ec;
+    --imp:#7b4fd6;  --imp-soft:#f0eafd;
+    --aud:#c23b52;  --aud-soft:#fbe9ec;
+    --know:#6b6f76; --know-soft:#eeeeea;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#131315; --card:#1c1c1f; --ink:#ececee; --sub:#a2a2aa; --line:#2f2f35; --soft:#25252a;
+      --prod:#7ea6ff; --prod-soft:#1c2740; --req:#f2a065; --req-soft:#3a2617;
+      --mem:#6fd3a0; --mem-soft:#16302a; --imp:#b597ff; --imp-soft:#2a2140;
+      --aud:#ff8597; --aud-soft:#3b1d24; --know:#a8acb3; --know-soft:#26262a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:40px 20px 80px}
+  header h1{font-size:28px;margin:8px 0 6px;letter-spacing:-.3px}
+  header p{margin:0;color:var(--sub)}
+  .tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--prod-soft);color:var(--prod);margin-right:6px;font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 26px;margin-top:22px}
+  h2{font-size:20px;margin:0 0 4px;letter-spacing:-.2px}
+  .lead{color:var(--sub);margin:0 0 16px;font-size:14px}
+  h3{font-size:15px;margin:18px 0 8px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--sub);font-weight:600;font-size:13px}
+  svg{width:100%;height:auto;display:block}
+  svg text{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  /* svg palette */
+  .s-know{fill:var(--know-soft);stroke:var(--know)}
+  .s-prod{fill:var(--prod-soft);stroke:var(--prod)}
+  .s-orch{fill:var(--card);stroke:var(--prod);stroke-dasharray:5 4}
+  .s-mem{fill:var(--mem-soft);stroke:var(--mem)}
+  .s-imp{fill:var(--imp-soft);stroke:var(--imp)}
+  .s-aud{fill:var(--aud-soft);stroke:var(--aud)}
+  .s-dim{fill:var(--soft);stroke:var(--line);stroke-dasharray:4 4}
+  .s-pill{fill:var(--card);stroke:var(--mem)}
+  .t{fill:var(--ink)} .ts{fill:var(--sub)} .tp{fill:var(--prod)} .tr{fill:var(--req)} .tm{fill:var(--mem)} .ti{fill:var(--imp)} .ta{fill:var(--aud)} .tk{fill:var(--know)}
+  .a-prod{stroke:var(--prod);fill:none;stroke-width:2.2}
+  .a-req{stroke:var(--req);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-mem{stroke:var(--mem);fill:none;stroke-width:1.8}
+  .a-imp{stroke:var(--imp);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-aud{stroke:var(--aud);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-sub{stroke:var(--sub);fill:none;stroke-width:1.6}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:13px;color:var(--sub)}
+  .legend i{display:inline-block;width:22px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
+  /* R&R cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-top:4px solid var(--prod)}
+  .card.mem{border-top-color:var(--mem)} .card.imp{border-top-color:var(--imp)} .card.aud{border-top-color:var(--aud)} .card.dim{border-top-color:var(--line);opacity:.7}
+  .card .hd{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+  .card .id{font-weight:800;font-size:13px;color:var(--prod)}
+  .card.mem .id{color:var(--mem)} .card.imp .id{color:var(--imp)} .card.aud .id{color:var(--aud)}
+  .card .nm{font-weight:700;font-size:16px}
+  .card .sk{margin-left:auto;font-size:12px}
+  .card .ms{font-size:14px;margin:4px 0 10px}
+  .card dl{margin:0;font-size:13.5px}
+  .card dt{font-weight:700;font-size:12px;color:var(--sub);margin-top:6px}
+  .card dd{margin:2px 0 0}
+  .card dd.no{color:var(--aud)}
+  /* matrix */
+  .mx td,.mx th{text-align:center;padding:7px 4px;font-size:13px}
+  .mx td:first-child,.mx th:first-child{text-align:left;padding-left:8px}
+  .W{background:var(--prod);color:#fff;font-weight:700;border-radius:6px}
+  .w{background:var(--prod-soft);color:var(--prod);font-weight:700;border-radius:6px}
+  .R{color:var(--sub)}
+  .H{background:var(--imp-soft);color:var(--imp);font-weight:700;border-radius:6px}
+  .mx td span{display:inline-block;min-width:30px;padding:2px 6px}
+  .fn{font-size:12.5px;color:var(--sub);margin-top:10px;line-height:1.7}
+  .cmp td:first-child{font-weight:700;color:var(--sub);width:110px}
+  .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+  .rule{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px}
+  .rule b{display:block;margin-bottom:2px;font-size:14px}
+  .badge{white-space:nowrap;display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .b-prod{background:var(--prod-soft);color:var(--prod)} .b-mem{background:var(--mem-soft);color:var(--mem)}
+  .b-imp{background:var(--imp-soft);color:var(--imp)} .b-aud{background:var(--aud-soft);color:var(--aud)}
+  footer{margin-top:28px;color:var(--sub);font-size:12.5px;text-align:center}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .gap h3{margin:0 0 6px} .gap ol{margin:0;padding-left:20px;font-size:14px} .gap li{margin:3px 0}
+  .q td:first-child{font-weight:700;color:var(--sub);width:44px}
+  .rec{color:var(--mem);font-weight:700}
+</style></head><body><div class="wrap">
+<header><span class="tag">biz-wiz</span><span class="tag">PLAN v0.7.1 · 확정 전</span><span class="tag">2026-10-27</span>
+<h1>전체 계획 — 만들기 전에 확정할 것</h1><p>지금까지 정한 13가지, 새로 채워야 할 빈칸 28가지, 변경 관리, 단계 계획, 결정이 필요한 10가지를 한 장에 모았어요.</p></header>
+<section><h2>1. 전체 구조</h2><p class="lead">엔진은 판단하지 않는 코드예요. 큐를 보고 누구를 깨울지 정하고, 프롬프트를 조립해 headless CLI를 띄우고, 실행 전후 변경을 검사하고 기록해요. 판단은 역할 에이전트가 하고, 엔진과 하네스는 DEVOPS가 티켓으로 만들어요.</p><svg viewBox="0 0 960 470" role="img" aria-label="엔진 구조">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--sub)"/></marker>
+<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--prod)"/></marker></defs>
+<rect x="20" y="20" width="150" height="56" rx="12" class="s-know" stroke-width="1.5"/><text x="95" y="44" text-anchor="middle" class="t" font-size="14" font-weight="800">사람</text><text x="95" y="62" text-anchor="middle" class="ts" font-size="11">지시 · 승인 · 평가</text>
+<rect x="20" y="96" width="150" height="46" rx="12" class="s-know" stroke-width="1.5"/><text x="95" y="124" text-anchor="middle" class="t" font-size="13" font-weight="700">스케줄(cron)</text>
+<rect x="210" y="20" width="560" height="168" rx="16" style="fill:var(--card);stroke:var(--prod)" stroke-width="2.2"/>
+<text x="230" y="46" class="tp" font-size="15" font-weight="800">엔진 wiz — 직접 만든 프로그램(판단 안 함)</text>
+<rect x="230" y="60" width="124" height="50" rx="10" class="s-prod" stroke-width="1.2"/><text x="292" y="82" text-anchor="middle" class="t" font-size="12" font-weight="700">tick 루프</text><text x="292" y="98" text-anchor="middle" class="ts" font-size="10.5">디스패치·에이징</text>
+<rect x="364" y="60" width="124" height="50" rx="10" class="s-prod" stroke-width="1.2"/><text x="426" y="82" text-anchor="middle" class="t" font-size="12" font-weight="700">프롬프트 조립</text><text x="426" y="98" text-anchor="middle" class="ts" font-size="10.5">공통+모듈+역할+티켓</text>
+<rect x="498" y="60" width="124" height="50" rx="10" class="s-prod" stroke-width="1.2"/><text x="560" y="82" text-anchor="middle" class="t" font-size="12" font-weight="700">어댑터</text><text x="560" y="98" text-anchor="middle" class="ts" font-size="10.5">백엔드별 실행</text>
+<rect x="632" y="60" width="124" height="50" rx="10" style="fill:var(--aud-soft);stroke:var(--aud)" stroke-width="1.2"/><text x="694" y="82" text-anchor="middle" class="t" font-size="12" font-weight="700">가드</text><text x="694" y="98" text-anchor="middle" class="ts" font-size="10.5">전후 비교·되돌리기</text>
+<rect x="230" y="122" width="190" height="50" rx="10" class="s-mem" stroke-width="1.2"/><text x="325" y="144" text-anchor="middle" class="t" font-size="12" font-weight="700">레지스트리 agents.toml</text><text x="325" y="160" text-anchor="middle" class="ts" font-size="10.5">역할·백엔드·모델·쓰기 경로</text>
+<rect x="430" y="122" width="160" height="50" rx="10" class="s-mem" stroke-width="1.2"/><text x="510" y="144" text-anchor="middle" class="t" font-size="12" font-weight="700">티켓 CLI</text><text x="510" y="160" text-anchor="middle" class="ts" font-size="10.5">신원·권한·자동 회신</text>
+<rect x="600" y="122" width="156" height="50" rx="10" class="s-mem" stroke-width="1.2"/><text x="678" y="144" text-anchor="middle" class="t" font-size="12" font-weight="700">기록</text><text x="678" y="160" text-anchor="middle" class="ts" font-size="10.5">대화록·비용·전이 로그</text>
+<line x1="172" y1="48" x2="206" y2="70" class="a-sub" marker-end="url(#a)"/><line x1="172" y1="119" x2="206" y2="110" class="a-sub" marker-end="url(#a)"/>
+<rect x="800" y="20" width="140" height="168" rx="14" class="s-imp" stroke-width="1.6"/><text x="870" y="46" text-anchor="middle" class="ti" font-size="13" font-weight="800">DEVOPS</text>
+<text x="870" y="70" text-anchor="middle" class="t" font-size="11">엔진·하네스를</text><text x="870" y="86" text-anchor="middle" class="t" font-size="11">만들고 운영</text>
+<text x="870" y="112" text-anchor="middle" class="ts" font-size="10.5">빌더 · 테스터 · 운영</text><text x="870" y="150" text-anchor="middle" class="ti" font-size="10.5">ORCH 리더가 낸</text><text x="870" y="166" text-anchor="middle" class="ti" font-size="10.5">티켓으로 작업</text>
+<line x1="798" y1="104" x2="774" y2="104" class="a-imp" stroke-dasharray="0" marker-end="url(#b)"/>
+<line x1="560" y1="190" x2="560" y2="230" class="a-prod" marker-end="url(#b)"/><text x="570" y="214" class="tp" font-size="11.5" font-weight="700">headless 실행 (역할별 백엔드)</text>
+<rect x="210" y="232" width="730" height="118" rx="16" style="fill:var(--prod-soft);stroke:var(--prod)" stroke-width="1.6"/>
+<text x="230" y="256" class="tp" font-size="14" font-weight="800">에이전트(역할) = 프롬프트 묶음 + 백엔드</text>
+<text x="230" y="278" class="t" font-size="12">ORCH 리더(기획) · M1~M5 리더·워커 · ST · M6 · AU · DEVOPS 리더·워커</text>
+<rect x="230" y="292" width="150" height="40" rx="10" style="fill:var(--card);stroke:var(--line)"/><text x="305" y="317" text-anchor="middle" class="t" font-size="12.5" font-weight="700">claude -p</text>
+<rect x="392" y="292" width="150" height="40" rx="10" style="fill:var(--card);stroke:var(--line)"/><text x="467" y="317" text-anchor="middle" class="t" font-size="12.5" font-weight="700">grok -p</text>
+<rect x="554" y="292" width="150" height="40" rx="10" style="fill:var(--card);stroke:var(--line)" stroke-dasharray="4 4"/><text x="629" y="317" text-anchor="middle" class="ts" font-size="12.5" font-weight="700">codex exec (미설치)</text>
+<rect x="716" y="292" width="150" height="40" rx="10" style="fill:var(--card);stroke:var(--line)"/><text x="791" y="317" text-anchor="middle" class="t" font-size="12.5" font-weight="700">mock (테스트)</text>
+<line x1="560" y1="352" x2="560" y2="384" class="a-sub" marker-end="url(#a)"/>
+<rect x="210" y="386" width="730" height="60" rx="14" class="s-mem" stroke-width="1.4"/>
+<text x="575" y="412" text-anchor="middle" class="tm" font-size="13.5" font-weight="800">파일 = 진실의 원천</text>
+<text x="575" y="432" text-anchor="middle" class="t" font-size="12">tickets/ · knowledge/ · signals/ pains/ ideas/ · runs/(전이 로그·대화록) · git 커밋</text>
+</svg></section>
+<section><h2>2. 확정된 것</h2><table><tr><th>#</th><th>결정</th></tr><tr><td>1</td><td>목적: 실행 전 단계까지 그럴듯한 아이디어를 반복 생산</td></tr><tr><td>2</td><td>모듈 단위 설계, R&amp;R 명확(한 결정 한 주인)</td></tr><tr><td>3</td><td>지식 6단 피라미드 — ST 하위층 · M6 상위층 · 원칙은 사람</td></tr><tr><td>4</td><td>모든 일은 티켓 · inbox/backlog · P0~P3 · 비동기 요청·회신 · 조회도 티켓</td></tr><tr><td>5</td><td>모듈 = 리더 1 + 워커 N, 리더가 배정·대외 창구·주기 회고</td></tr><tr><td>6</td><td>개선 3범위: 모듈 내부(리더) / 지식 상위층(M6→사람) / 구조(AU→사람)</td></tr><tr><td>7</td><td>감사(AU) 별도 모듈, 주기 실행</td></tr><tr><td>8</td><td><b>엔진은 직접 만든 프로그램</b> — Claude Code 서브에이전트·훅·스킬에 기대지 않음</td></tr><tr><td>9</td><td><b>역할 에이전트는 claude · codex · grok를 headless로</b>, 역할별 선택</td></tr><tr><td>10</td><td><b>시스템도 티켓으로 만든다</b> — ORCH 리더가 DEVOPS에 할당</td></tr><tr><td>11</td><td>티켓 도구는 자체 CLI(Linear 사용 안 함)</td></tr><tr><td>12</td><td>공유 문서는 HTML + 링크, 구조는 SVG</td></tr><tr><td>13</td><td>레포는 biz-wiz 하나</td></tr></table></section>
+<section><h2>3. 추가가 필요한 것 (빈칸 28)</h2><div class="grid2"><div class="rule gap"><h3>A. 엔진</h3><ol><li value="1">엔진(코드)과 ORCH 리더(에이전트) 역할 분리</li><li value="2">v0 순차 실행 → 이후 모듈별 병렬 + 잠금/worktree</li><li value="3"><b>에이전트 격리</b> — 개발자 설정·전역 지침이 섞이지 않게</li><li value="4"><b>인증·비용</b> — claude 완전 격리(--bare)는 API 키 필요, 구독 인증은 격리 방법 검증 필요</li><li value="5">백엔드 라우팅 — 역할별 기본값, 실패·한도 초과 시 대체 백엔드</li><li value="6">권한 강제(벤더 중립) — 실행 전후 스냅샷 비교 → 허용 밖 변경 되돌리기 + 위반 기록, 웹은 M1 워커만</li><li value="7">신원 — 엔진이 BIZWIZ_AGENT 주입, 티켓 CLI가 강제(사칭 차단)</li><li value="8">실패 처리 — 타임아웃·비정상 종료·무변화 실행 → 재시도 1회 후 dropped + 회신</li><li value="9">관찰 — 실행마다 대화록·비용·소요 시간 저장, run 보드 HTML</li><li value="10">비용 상한 — run당·백엔드당 예산, 초과 시 중단</li></ol></div><div class="rule gap"><h3>B. 하네스(역할 정의)</h3><ol><li value="11"><code>.claude/skills</code> → 벤더 중립 위치로 이전: <code>modules/&lt;ID&gt;/charter.md</code>🔒 · <code>playbook.md</code> · <code>roles/*.md</code> · <code>NOTES.md</code></li><li value="12">에이전트 레지스트리 <code>harness/agents.toml</code> — 역할·모듈·백엔드·모델·쓰기 경로·웹·타임아웃</li><li value="13">공통 프롬프트 <code>harness/prompts/</code> — 페르소나·티켓 사용법·리더/워커 절차</li><li value="14">루트 CLAUDE.md는 개발자 전용으로 축소</li></ol></div><div class="rule gap"><h3>C. DEVOPS 모듈(신설)</h3><ol><li value="15">미션: 엔진·하네스를 만들고 운영. 소유 <code>harness/**</code> · 레지스트리 · AU 승인분 반영</li><li value="16">워커: 빌더 · 테스터 · 운영(장애 대응)</li><li value="17">엔진 코어 변경은 테스트 통과 + 사람 승인</li><li value="18">AU가 승인받은 구조 변경을 실제 반영하는 주체</li><li value="19">부트스트랩: 엔진이 돌기 전까지 이 세션이 DEVOPS를 대행, 티켓에 기록</li></ol></div><div class="rule gap"><h3>D. 제품 루프</h3><ol><li value="20"><b>사람 평가 루프</b> — M7 전까지 학습 신호가 없으니, 구체화 아이디어에 사람 점수·코멘트 → M6·M4 근거</li><li value="21">테마 선정: 사람 지시 우선, 없으면 ORCH 리더가 관심 영역에서</li><li value="22"><code>profile/assets.md</code> 채우기(사람)</li><li value="23">결과 전달: run마다 HTML 보고 + Discord 게시</li></ol></div><div class="rule gap"><h3>E. 운영</h3><ol><li value="24">트리거: 수동 CLI → Discord 명령 → cron</li><li value="25">승인 창구: CLI(wiz approve) → Discord 버튼</li><li value="26">변경 관리(커밋·PR·머지) — <b>4절</b></li><li value="27">비밀 정보는 레포·티켓·로그에 남기지 않음</li><li value="28">테스트: mock 백엔드 시나리오 + 티켓 흐름 골든 테스트</li></ol></div></div></section>
+<section><h2>4. 변경 관리 — 커밋 · PR · 머지</h2>
+<p class="lead"><b>에이전트(LLM)는 git을 직접 만지지 않아요.</b> 커밋·PR·머지는 전부 엔진이 대행하고, 바뀐 경로로 등급을 정해서 등급마다 검사·승인 조건을 다르게 걸어요. main은 엔진 머지와 사람만 들어가요. 승인이 필요한 등급은 PR 리뷰가 곧 승인이에요.</p>
+<svg viewBox="0 0 960 330" role="img" aria-label="변경 관리 흐름">
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--sub)"/></marker></defs>
+<rect x="10" y="135" width="160" height="70" rx="12" class="s-prod" stroke-width="1.5"/>
+<text x="90" y="163" text-anchor="middle" class="t" font-size="13" font-weight="800">에이전트 실행</text><text x="90" y="182" text-anchor="middle" class="ts" font-size="11">티켓 1건 · git 안 만짐</text>
+<line x1="172" y1="170" x2="196" y2="170" class="a-sub" marker-end="url(#m)"/>
+<rect x="200" y="112" width="170" height="116" rx="14" style="fill:var(--card);stroke:var(--prod)" stroke-width="2"/>
+<text x="285" y="138" text-anchor="middle" class="tp" font-size="13.5" font-weight="800">엔진</text>
+<text x="285" y="160" text-anchor="middle" class="t" font-size="11.5">가드 통과 확인</text>
+<text x="285" y="178" text-anchor="middle" class="t" font-size="11.5">커밋 1개(작성자=역할)</text>
+<text x="285" y="196" text-anchor="middle" class="t" font-size="11.5">바뀐 경로 → 등급 판정</text>
+<text x="285" y="214" text-anchor="middle" class="ts" font-size="10.5">merge-policy.toml</text>
+<rect x="400" y="30" width="140" height="52" rx="10" class="s-mem" stroke-width="1.3"/><text x="470.0" y="52" text-anchor="middle" class="t" font-size="12.5" font-weight="800">C1 운영 데이터</text><text x="470.0" y="70" text-anchor="middle" class="ts" font-size="10.5">티켓·산출물·지식 K0~K2</text><rect x="560" y="30" width="130" height="52" rx="10" class="s-know" stroke-width="1.3"/><text x="625.0" y="52" text-anchor="middle" class="t" font-size="12.5" font-weight="800">run/&lt;run-id&gt;</text><text x="625.0" y="70" text-anchor="middle" class="ts" font-size="10.5">PR 없음</text><rect x="710" y="30" width="120" height="52" rx="10" class="s-know" stroke-width="1.3"/><text x="770.0" y="52" text-anchor="middle" class="t" font-size="12.5" font-weight="800">가드·스키마 린트</text><text x="770.0" y="70" text-anchor="middle" class="ts" font-size="10.5">자동 판정</text><rect x="850" y="30" width="100" height="52" rx="10" class="s-mem" stroke-width="1.3"/><text x="900.0" y="52" text-anchor="middle" class="t" font-size="12.5" font-weight="800">머지</text><text x="900.0" y="70" text-anchor="middle" class="ts" font-size="10.5">엔진 자동 머지</text><line x1="372" y1="170" x2="398" y2="56" class="a-sub" marker-end="url(#m)"/><line x1="540" y1="56" x2="558" y2="56" class="a-sub" marker-end="url(#m)"/><line x1="690" y1="56" x2="708" y2="56" class="a-sub" marker-end="url(#m)"/><line x1="830" y1="56" x2="848" y2="56" class="a-sub" marker-end="url(#m)"/><rect x="400" y="130" width="140" height="52" rx="10" class="s-prod" stroke-width="1.3"/><text x="470.0" y="152" text-anchor="middle" class="t" font-size="12.5" font-weight="800">C2 모듈 내부 개선</text><text x="470.0" y="170" text-anchor="middle" class="ts" font-size="10.5">playbook·roles</text><rect x="560" y="130" width="130" height="52" rx="10" class="s-know" stroke-width="1.3"/><text x="625.0" y="152" text-anchor="middle" class="t" font-size="12.5" font-weight="800">chg/&lt;T-ID&gt; + PR</text><text x="625.0" y="170" text-anchor="middle" class="ts" font-size="10.5">엔진이 생성</text><rect x="710" y="130" width="120" height="52" rx="10" class="s-know" stroke-width="1.3"/><text x="770.0" y="152" text-anchor="middle" class="t" font-size="12.5" font-weight="800">린트·자기 모듈 범위</text><text x="770.0" y="170" text-anchor="middle" class="ts" font-size="10.5">자동 판정</text><rect x="850" y="130" width="100" height="52" rx="10" class="s-mem" stroke-width="1.3"/><text x="900.0" y="152" text-anchor="middle" class="t" font-size="12.5" font-weight="800">머지</text><text x="900.0" y="170" text-anchor="middle" class="ts" font-size="10.5">엔진 자동 머지</text><line x1="372" y1="170" x2="398" y2="156" class="a-sub" marker-end="url(#m)"/><line x1="540" y1="156" x2="558" y2="156" class="a-sub" marker-end="url(#m)"/><line x1="690" y1="156" x2="708" y2="156" class="a-sub" marker-end="url(#m)"/><line x1="830" y1="156" x2="848" y2="156" class="a-sub" marker-end="url(#m)"/><rect x="400" y="230" width="140" height="52" rx="10" class="s-aud" stroke-width="1.3"/><text x="470.0" y="252" text-anchor="middle" class="t" font-size="12.5" font-weight="800">C3·C4·C5</text><text x="470.0" y="270" text-anchor="middle" class="ts" font-size="10.5">지식 상위층·구조·엔진 코드</text><rect x="560" y="230" width="130" height="52" rx="10" class="s-know" stroke-width="1.3"/><text x="625.0" y="252" text-anchor="middle" class="t" font-size="12.5" font-weight="800">chg/&lt;T-ID&gt; + PR</text><text x="625.0" y="270" text-anchor="middle" class="ts" font-size="10.5">엔진이 생성</text><rect x="710" y="230" width="120" height="52" rx="10" class="s-know" stroke-width="1.3"/><text x="770.0" y="252" text-anchor="middle" class="t" font-size="12.5" font-weight="800">검사·DV 테스터</text><text x="770.0" y="270" text-anchor="middle" class="ts" font-size="10.5">C4·C5</text><rect x="850" y="230" width="100" height="52" rx="10" class="s-aud" stroke-width="1.3"/><text x="900.0" y="252" text-anchor="middle" class="t" font-size="12.5" font-weight="800">사람 승인</text><text x="900.0" y="270" text-anchor="middle" class="ts" font-size="10.5">엔진 머지</text><line x1="372" y1="170" x2="398" y2="256" class="a-sub" marker-end="url(#m)"/><line x1="540" y1="256" x2="558" y2="256" class="a-sub" marker-end="url(#m)"/><line x1="690" y1="256" x2="708" y2="256" class="a-sub" marker-end="url(#m)"/><line x1="830" y1="256" x2="848" y2="256" class="a-sub" marker-end="url(#m)"/>
+<rect x="400" y="294" width="550" height="30" rx="10" style="fill:none;stroke:var(--aud)" stroke-dasharray="5 4"/>
+<text x="675" y="314" text-anchor="middle" class="ta" font-size="12" font-weight="700">AU 감사 — git 로그·PR 이력으로 등급 위반·승인 누락·C2 남용을 사후 점검</text>
+</svg>
+<div style="margin-top:12px"><h3>등급</h3><table><tr><th>등급</th><th>경로</th><th>만드는 주체</th><th>브랜치</th><th>PR</th><th>승인</th><th>머지</th></tr><tr><td><b>C1</b> 운영 데이터</td><td>tickets·runs·signals·pains·ideas·지식 K0~K2·packs·learning 제안·audits·NOTES</td><td>모든 에이전트</td><td>run/&lt;run-id&gt;</td><td>없음</td><td>—</td><td>엔진 자동</td></tr><tr><td><b>C2</b> 모듈 내부 개선</td><td>modules/&lt;ID&gt;/playbook·roles</td><td>그 모듈 리더</td><td>chg/&lt;T-ID&gt;</td><td>있음</td><td>—(AU 사후)</td><td>엔진 자동</td></tr><tr><td><b>C3</b> 지식 상위층</td><td>cases·lenses·frameworks</td><td>M6</td><td>chg/&lt;T-ID&gt;</td><td>있음</td><td><b>사람</b></td><td>엔진</td></tr><tr><td><b>C4</b> 구조</td><td>WORKFLOW·CONTRACTS·charter·agents.toml·merge-policy</td><td>DEVOPS(AU 제안 승인 후)</td><td>chg/&lt;T-ID&gt;</td><td>있음</td><td><b>사람</b></td><td>엔진</td></tr><tr><td><b>C5</b> 엔진 코드</td><td>harness/**</td><td>DEVOPS 빌더</td><td>chg/&lt;T-ID&gt;</td><td>있음 + CI</td><td><b>사람</b></td><td>엔진</td></tr><tr><td><b>C6</b> 사람 전용</td><td>principles·profile</td><td>사람</td><td>자유</td><td>선택</td><td>—</td><td>사람</td></tr></table>
+<h3>주체</h3><table><tr><th>단계</th><th>주체</th></tr><tr><td>변경을 만든다</td><td>티켓을 맡은 에이전트(워커·리더)</td></tr><tr><td>커밋한다</td><td>엔진 — 실행 1회 = 커밋 1개, 작성자 = 역할, 트레일러 Ticket·Agent·Backend·Run</td></tr><tr><td>PR을 연다</td><td>엔진 — 본문에 티켓·요약·검사 결과·승인 필요 여부</td></tr><tr><td>검증한다</td><td>엔진 검사(가드·린트·테스트) + C4·C5는 DEVOPS 테스터</td></tr><tr><td>승인한다</td><td>사람 — C3 지식 상위층 · C4 구조 · C5 엔진 코드만</td></tr><tr><td>머지한다</td><td>엔진 — 검사 통과 + 필요한 승인이 채워지면 기계적으로</td></tr><tr><td>사후 점검</td><td>AU — git 로그·PR 이력</td></tr><tr><td>되돌린다</td><td>DEVOPS — revert + 원 티켓 기록</td></tr><tr><td>충돌</td><td>엔진 리베이스 → 실패 시 DEVOPS incident 티켓</td></tr></table>
+<p class="fn">원격: GitHub private 저장소(main 보호 · PR · Actions). 지금까지 main 직접 커밋 6개는 부트스트랩 예외로 기록하고, <b>P1부터는 이 개발 세션도 chg 브랜치 → PR → 사람 승인 → 머지</b>를 따라요.</p></div>
+</section>
+<section><h2>5. 단계 — DEVOPS 티켓으로 발행</h2><table><tr><th>단계</th><th>내용</th><th>완료 기준</th></tr><tr><td>P0</td><td>계획 확정 · DEVOPS 정의 · WORKFLOW v0.7 · GitHub 저장소·main 보호</td><td>사람 승인</td></tr><tr><td>P1</td><td>엔진 골격 — 레지스트리 · 프롬프트 조립 · 어댑터(mock·claude·grok, codex 자리) · 가드 · tick 루프 · 기록 · 티켓 CLI v1 · <b>커밋·PR·머지 자동화</b></td><td>mock으로 티켓 흐름 끝까지 + C1·C5 흐름 확인</td></tr><tr><td>P2</td><td>하네스 이전 — 모듈 문서 벤더 중립화 · 역할 26개 등록</td><td>프롬프트 미리보기 확인</td></tr><tr><td>P3</td><td>파일럿 — M4를 실제 백엔드로 → M1~M5 얇은 한 바퀴(테마 1개)</td><td>구체화 아이디어 1건 + HTML 보고</td></tr><tr><td>P4</td><td>ST·M6·AU 가동 · 사람 평가 루프 · Discord 보고·승인</td><td>감사 리포트 1회</td></tr><tr><td>P5</td><td>주기 실행 · 병렬화 · 비용 관리</td><td>무인 1주 운영</td></tr></table></section>
+<section><h2>6. 결정이 필요한 것</h2><table class="q"><tr><th></th><th>질문</th><th>추천</th></tr><tr><td>Q1</td><td>claude 에이전트 인증 방식</td><td class="rec">구독 인증 유지 + 설정 격리(먼저 검증), 안 되면 API 키</td></tr><tr><td>Q2</td><td>역할별 기본 백엔드</td><td class="rec">리더 claude(opus) · 워커 claude(sonnet), M1 조사 워커는 grok 병행 비교</td></tr><tr><td>Q3</td><td>사람 평가 루프 추가</td><td class="rec">추가</td></tr><tr><td>Q4</td><td>엔진 코어 변경 승인</td><td class="rec">사람 승인 필수</td></tr><tr><td>Q5</td><td>run당 비용 상한</td><td class="rec">정해 주시면 반영(초기 소액)</td></tr><tr><td>Q6</td><td>보고·승인 창구</td><td class="rec">v0 CLI + HTML → P4에서 Discord</td></tr><tr><td>Q7</td><td>codex</td><td class="rec">설치 전까지 어댑터 자리만</td></tr><tr><td>Q8</td><td>GitHub private 저장소 생성</td><td class="rec">생성 (main 보호 + PR + Actions)</td></tr><tr><td>Q9</td><td>C1·C2 자동 머지</td><td class="rec">자동 (검사 통과 시)</td></tr><tr><td>Q10</td><td>승인이 필요한 등급</td><td class="rec">C3 지식 상위층 · C4 구조 · C5 엔진 코드</td></tr></table></section>
+<footer>biz-wiz · PLAN v0.7 초안 · 원본 docs/PLAN.md</footer></div></body></html>

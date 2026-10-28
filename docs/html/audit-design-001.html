@@ -1,0 +1,111 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>설계 감사 #1 — 의심과 단순화</title><style>
+  :root{
+    --bg:#f6f6f3; --card:#fff; --ink:#1d1d1f; --sub:#62666b; --line:#e2e2dd; --soft:#f0f0ec;
+    --prod:#2f6fed; --prod-soft:#e8f0ff;
+    --req:#d9731f;  --req-soft:#fdf0e4;
+    --mem:#1f8a5b;  --mem-soft:#e4f4ec;
+    --imp:#7b4fd6;  --imp-soft:#f0eafd;
+    --aud:#c23b52;  --aud-soft:#fbe9ec;
+    --know:#6b6f76; --know-soft:#eeeeea;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#131315; --card:#1c1c1f; --ink:#ececee; --sub:#a2a2aa; --line:#2f2f35; --soft:#25252a;
+      --prod:#7ea6ff; --prod-soft:#1c2740; --req:#f2a065; --req-soft:#3a2617;
+      --mem:#6fd3a0; --mem-soft:#16302a; --imp:#b597ff; --imp-soft:#2a2140;
+      --aud:#ff8597; --aud-soft:#3b1d24; --know:#a8acb3; --know-soft:#26262a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:40px 20px 80px}
+  header h1{font-size:28px;margin:8px 0 6px;letter-spacing:-.3px}
+  header p{margin:0;color:var(--sub)}
+  .tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--prod-soft);color:var(--prod);margin-right:6px;font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 26px;margin-top:22px}
+  h2{font-size:20px;margin:0 0 4px;letter-spacing:-.2px}
+  .lead{color:var(--sub);margin:0 0 16px;font-size:14px}
+  h3{font-size:15px;margin:18px 0 8px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--sub);font-weight:600;font-size:13px}
+  svg{width:100%;height:auto;display:block}
+  svg text{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  /* svg palette */
+  .s-know{fill:var(--know-soft);stroke:var(--know)}
+  .s-prod{fill:var(--prod-soft);stroke:var(--prod)}
+  .s-orch{fill:var(--card);stroke:var(--prod);stroke-dasharray:5 4}
+  .s-mem{fill:var(--mem-soft);stroke:var(--mem)}
+  .s-imp{fill:var(--imp-soft);stroke:var(--imp)}
+  .s-aud{fill:var(--aud-soft);stroke:var(--aud)}
+  .s-dim{fill:var(--soft);stroke:var(--line);stroke-dasharray:4 4}
+  .s-pill{fill:var(--card);stroke:var(--mem)}
+  .t{fill:var(--ink)} .ts{fill:var(--sub)} .tp{fill:var(--prod)} .tr{fill:var(--req)} .tm{fill:var(--mem)} .ti{fill:var(--imp)} .ta{fill:var(--aud)} .tk{fill:var(--know)}
+  .a-prod{stroke:var(--prod);fill:none;stroke-width:2.2}
+  .a-req{stroke:var(--req);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-mem{stroke:var(--mem);fill:none;stroke-width:1.8}
+  .a-imp{stroke:var(--imp);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-aud{stroke:var(--aud);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-sub{stroke:var(--sub);fill:none;stroke-width:1.6}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:13px;color:var(--sub)}
+  .legend i{display:inline-block;width:22px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
+  /* R&R cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-top:4px solid var(--prod)}
+  .card.mem{border-top-color:var(--mem)} .card.imp{border-top-color:var(--imp)} .card.aud{border-top-color:var(--aud)} .card.dim{border-top-color:var(--line);opacity:.7}
+  .card .hd{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+  .card .id{font-weight:800;font-size:13px;color:var(--prod)}
+  .card.mem .id{color:var(--mem)} .card.imp .id{color:var(--imp)} .card.aud .id{color:var(--aud)}
+  .card .nm{font-weight:700;font-size:16px}
+  .card .sk{margin-left:auto;font-size:12px}
+  .card .ms{font-size:14px;margin:4px 0 10px}
+  .card dl{margin:0;font-size:13.5px}
+  .card dt{font-weight:700;font-size:12px;color:var(--sub);margin-top:6px}
+  .card dd{margin:2px 0 0}
+  .card dd.no{color:var(--aud)}
+  /* matrix */
+  .mx td,.mx th{text-align:center;padding:7px 4px;font-size:13px}
+  .mx td:first-child,.mx th:first-child{text-align:left;padding-left:8px}
+  .W{background:var(--prod);color:#fff;font-weight:700;border-radius:6px}
+  .w{background:var(--prod-soft);color:var(--prod);font-weight:700;border-radius:6px}
+  .R{color:var(--sub)}
+  .H{background:var(--imp-soft);color:var(--imp);font-weight:700;border-radius:6px}
+  .mx td span{display:inline-block;min-width:30px;padding:2px 6px}
+  .fn{font-size:12.5px;color:var(--sub);margin-top:10px;line-height:1.7}
+  .cmp td:first-child{font-weight:700;color:var(--sub);width:110px}
+  .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+  .rule{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px}
+  .rule b{display:block;margin-bottom:2px;font-size:14px}
+  .badge{white-space:nowrap;display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .b-prod{background:var(--prod-soft);color:var(--prod)} .b-mem{background:var(--mem-soft);color:var(--mem)}
+  .b-imp{background:var(--imp-soft);color:var(--imp)} .b-aud{background:var(--aud-soft);color:var(--aud)}
+  footer{margin-top:28px;color:var(--sub);font-size:12.5px;text-align:center}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .gap h3{margin:0 0 6px} .gap ol{margin:0;padding-left:20px;font-size:14px} .gap li{margin:3px 0}
+  .q td:first-child{font-weight:700;color:var(--sub);width:44px}
+  .rec{color:var(--mem);font-weight:700}
+  .dec{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:12px}
+  .dec .hd{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+  .dec .id{font-weight:800;color:var(--prod)} .dec .tt{font-weight:700;font-size:15.5px}
+  .dec ul{margin:8px 0 0;padding-left:18px;font-size:14px} .dec li{margin:3px 0}
+  .p1{background:var(--req-soft);color:var(--req)} .p3{background:var(--soft);color:var(--sub)}
+  .au{background:var(--aud-soft);color:var(--aud)} .or{background:var(--prod-soft);color:var(--prod)}
+  .big{font-size:30px;font-weight:800}
+</style></head><body><div class="wrap">
+<header><span class="tag">AU 감사</span><span class="tag">audit-design-001</span><span class="badge au">판정: 개편필요</span><span class="tag">결과: 채택 2 · 수정/부분 2 · 기각 3</span>
+<h1>설계 감사 #1 — 이 구분들이 정말 필요한가</h1>
+<p>AU의 R&amp;R을 "의심하고 단순화한다"로 바꾸고, 그 눈으로 1단계 설계 자체를 감사했어요. 공통 진단: 설계가 <b>필요가 증명되기 전에 구분을 너무 많이 만들었어요.</b> 구분 하나마다 규칙·스키마·프롬프트·검사가 한 벌씩 붙어서 비용이 곱으로 늘어요. 시작은 최소로 두고, 회고·감사 근거가 생기면 그때 나누는 게 원칙이어야 해요.</p></header>
+<section><h2>적용하면</h2><div class="rules"><div class="rule" style="text-align:center"><div class="ts" style="font-size:12.5px">코어 모듈</div><div><span class="big ts" style="text-decoration:line-through">8</span> <span class="ts">→</span> <span class="big" style="color:var(--mem)">6</span></div></div><div class="rule" style="text-align:center"><div class="ts" style="font-size:12.5px">티켓 종류</div><div><span class="big ts" style="text-decoration:line-through">8</span> <span class="ts">→</span> <span class="big" style="color:var(--mem)">3</span></div></div><div class="rule" style="text-align:center"><div class="ts" style="font-size:12.5px">모듈당 큐</div><div><span class="big ts" style="text-decoration:line-through">2</span> <span class="ts">→</span> <span class="big" style="color:var(--mem)">1</span></div></div><div class="rule" style="text-align:center"><div class="ts" style="font-size:12.5px">지식 층</div><div><span class="big ts" style="text-decoration:line-through">6</span> <span class="ts">→</span> <span class="big" style="color:var(--mem)">3</span></div></div><div class="rule" style="text-align:center"><div class="ts" style="font-size:12.5px">변경 등급</div><div><span class="big ts" style="text-decoration:line-through">6</span> <span class="ts">→</span> <span class="big" style="color:var(--mem)">2</span></div></div><div class="rule" style="text-align:center"><div class="ts" style="font-size:12.5px">모듈당 기본 에이전트</div><div><span class="big ts" style="text-decoration:line-through">2+</span> <span class="ts">→</span> <span class="big" style="color:var(--mem)">1</span></div></div></div><p class="fn">코어 모듈: ORCH · DV · QA · ST · LN · AU (IF는 엔진 기능, AR 없음)</p></section>
+<section><h2>제안 7건</h2><table><tr><th>#</th><th>지금</th><th>제안</th><th>줄어드는 것</th><th>깨지는 것 / 대응</th></tr><tr><td><b>A1</b></td><td>티켓 종류 8개</td><td><b>3개</b>: work(needs_reply) · self · reply + kind 태그</td><td>종류별 규칙·검사 8벌 → 3벌</td><td>없음</td></tr><tr><td><b>A2</b></td><td>모듈 큐 2개(inbox·backlog)</td><td><b>큐 1개</b> + origin(외부/자체)</td><td>큐 개념 1개</td><td>없음 — 같은 목록을 두 번 본 것</td></tr><tr><td><b>A3</b></td><td>IF를 LLM 모듈로, ST 저장·색인도 LLM 역할</td><td><b>엔진 기능으로</b> — 전달·알림·회수·HTML·저장·색인·캐시</td><td>모듈 1, 역할 2+, 실행 수</td><td>없음 — 판단이 필요 없는 일 (T-0001 IF 부분 대체)</td></tr><tr><td><b>A4</b></td><td>AR(설계) 모듈 신설</td><td><b>신설 안 함</b> — 구조 개선안은 AU, 승인 사람, 구현 DV</td><td>모듈 1</td><td>이해충돌 → 사람 승인 + 지난 제안 효과 추적 (T-0002 대체)</td></tr><tr><td><b>A5</b></td><td>모든 모듈이 리더 1 + 워커 N</td><td><b>기본 에이전트 1개</b>, 워커 분리는 회고 근거가 생길 때만</td><td>실행 수 약 절반</td><td>없음 — 1명이 곧 리더</td></tr><tr><td><b>A6</b></td><td>지식 6층(K0~K5)</td><td><b>3층으로 시작</b>: 원천 · 정리된 사실 · 원칙·규칙</td><td>스키마·승격 규칙 6벌 → 3벌</td><td>승격이 거칠어짐 → 필요 시 분리</td></tr><tr><td><b>A7</b></td><td>변경 등급 C1~C6</td><td><b>2단</b>: 자동 머지 / 사람 승인 + 경로 표</td><td>등급 6 → 2</td><td>없음 — 차이는 승인 여부 하나 (T-0007 대체)</td></tr></table>
+<p class="fn">제안마다 사람 inbox approval 티켓 T-0014~T-0020으로 올렸어요. 결정 대기 보드에서 확인할 수 있어요.</p></section>
+<section><h2>결과 — 사람 결정</h2><table><tr><th>#</th><th>결과</th><th>사람의 판단</th></tr><tr><td><b>A1</b></td><td>수정 채택</td><td>티켓 종류는 모듈마다 달라야 한다 — 플랫폼은 봉투와 최소 동작만</td></tr><tr><td><b>A2</b></td><td>기각</td><td>inbox·backlog는 필요, 내부 큐는 모듈이 자유롭게 추가</td></tr><tr><td><b>A3</b></td><td>채택 → 재해석</td><td>이후 T-0034로 ST 저장·색인은 ST 내부 코드로 — "기계적 일은 코드로"는 모듈 권유</td></tr><tr><td><b>A4</b></td><td>기각</td><td>AR은 있어야 한다 — 없으면 모듈이 줄기만 한다</td></tr><tr><td><b>A5</b></td><td>기각(플랫폼 규칙으로서)</td><td>모듈 내부에서 결정할 일, 감사는 권유만</td></tr><tr><td><b>A6</b></td><td>방향 채택, 주체 이관</td><td>ST가 결정할 일</td></tr><tr><td><b>A7</b></td><td>채택 → SDK 관례</td><td>이후 T-0034로 변경 관리 자체가 모듈 내부 — 2단은 SDK가 권하는 관례</td></tr></table></section>
+<section><h2>AU 회고 — 이 감사에서 배운 것</h2><div class="rules">
+<div class="rule"><b>범위를 넘었다</b>A1·A2·A5·A6은 모듈 내부 구조인데 플랫폼 규칙으로 정하려 했어요. 모듈 내부는 리더에게 권유로 보내야 해요.</div>
+<div class="rule"><b>축소만 보면 성장이 막힌다</b>A4는 단순화 논리로 확장 통로(AR)를 없애려 했어요. 단순화 대상은 근거 없는 구분이지 성장 통로가 아니에요.</div>
+<div class="rule"><b>유효했던 의심</b>기계적 일을 LLM에 맡긴 것(A3), 승인 여부 외에 차이가 없던 등급(A7).</div>
+<div class="rule"><b>다음 감사부터</b>제안마다 범위(모듈 사이 / 모듈 내부)를 먼저 표시하고, 성장 통로를 줄이는 제안은 하지 않아요. 판단 근거는 경계에서 관찰 가능한 것만.</div></div></section>
+<section><h2>의심했지만 유지</h2><div class="rules"><div class="rule"><b>조회도 티켓(비동기)</b>사람이 정한 원칙이라 유지해요. 대신 캐시 적중은 엔진이 즉시 회신해 비용을 줄여요(A3).</div>
+<div class="rule"><b>QA를 DV와 분리</b>만든 쪽과 검증하는 쪽을 나누는 이득이 구분의 비용보다 커요. 엔진 코드는 모든 권한을 집행하니까요.</div>
+<div class="rule"><b>단일 하트비트</b>이미 단순화됐어요.</div></div></section>
+<section><h2>AU가 묻는 질문 (R&amp;R 3-1)</h2><ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.9"><li>이 구분이 정말 필요한가? 두 개를 하나로 합치면 무엇이 깨지나?</li><li>이걸 없애면 무엇이 깨지나? 아무것도 안 깨지면 없앤다.</li><li>코드로 할 수 있는 일을 LLM이 하고 있지 않나?</li><li>이 규칙이 실제로 쓰이나? (전이 로그·티켓 근거)</li><li>같은 결과를 더 적은 실행·단계·파일로 낼 수 있나?</li></ol><p class="fn">추가보다 제거·병합 제안을 우선하고, 제안마다 줄어드는 것과 깨지는 것을 함께 적어요. 계약 위반·큐 지표 점검은 보조 근거로 남겨요.</p></section>
+<footer>AU · 설계 감사 #1 · 원본 docs/audits/design-audit-001.md</footer></div></body></html>

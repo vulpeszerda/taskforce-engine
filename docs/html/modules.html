@@ -1,0 +1,188 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>D3 코어 모듈 명세</title><style>
+  :root{
+    --bg:#f6f6f3; --card:#fff; --ink:#1d1d1f; --sub:#62666b; --line:#e2e2dd; --soft:#f0f0ec;
+    --prod:#2f6fed; --prod-soft:#e8f0ff;
+    --req:#d9731f;  --req-soft:#fdf0e4;
+    --mem:#1f8a5b;  --mem-soft:#e4f4ec;
+    --imp:#7b4fd6;  --imp-soft:#f0eafd;
+    --aud:#c23b52;  --aud-soft:#fbe9ec;
+    --know:#6b6f76; --know-soft:#eeeeea;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#131315; --card:#1c1c1f; --ink:#ececee; --sub:#a2a2aa; --line:#2f2f35; --soft:#25252a;
+      --prod:#7ea6ff; --prod-soft:#1c2740; --req:#f2a065; --req-soft:#3a2617;
+      --mem:#6fd3a0; --mem-soft:#16302a; --imp:#b597ff; --imp-soft:#2a2140;
+      --aud:#ff8597; --aud-soft:#3b1d24; --know:#a8acb3; --know-soft:#26262a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:40px 20px 80px}
+  header h1{font-size:28px;margin:8px 0 6px;letter-spacing:-.3px}
+  header p{margin:0;color:var(--sub)}
+  .tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--prod-soft);color:var(--prod);margin-right:6px;font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 26px;margin-top:22px}
+  h2{font-size:20px;margin:0 0 4px;letter-spacing:-.2px}
+  .lead{color:var(--sub);margin:0 0 16px;font-size:14px}
+  h3{font-size:15px;margin:18px 0 8px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--sub);font-weight:600;font-size:13px}
+  svg{width:100%;height:auto;display:block}
+  svg text{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  /* svg palette */
+  .s-know{fill:var(--know-soft);stroke:var(--know)}
+  .s-prod{fill:var(--prod-soft);stroke:var(--prod)}
+  .s-orch{fill:var(--card);stroke:var(--prod);stroke-dasharray:5 4}
+  .s-mem{fill:var(--mem-soft);stroke:var(--mem)}
+  .s-imp{fill:var(--imp-soft);stroke:var(--imp)}
+  .s-aud{fill:var(--aud-soft);stroke:var(--aud)}
+  .s-dim{fill:var(--soft);stroke:var(--line);stroke-dasharray:4 4}
+  .s-pill{fill:var(--card);stroke:var(--mem)}
+  .t{fill:var(--ink)} .ts{fill:var(--sub)} .tp{fill:var(--prod)} .tr{fill:var(--req)} .tm{fill:var(--mem)} .ti{fill:var(--imp)} .ta{fill:var(--aud)} .tk{fill:var(--know)}
+  .a-prod{stroke:var(--prod);fill:none;stroke-width:2.2}
+  .a-req{stroke:var(--req);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-mem{stroke:var(--mem);fill:none;stroke-width:1.8}
+  .a-imp{stroke:var(--imp);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-aud{stroke:var(--aud);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-sub{stroke:var(--sub);fill:none;stroke-width:1.6}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:13px;color:var(--sub)}
+  .legend i{display:inline-block;width:22px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
+  /* R&R cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-top:4px solid var(--prod)}
+  .card.mem{border-top-color:var(--mem)} .card.imp{border-top-color:var(--imp)} .card.aud{border-top-color:var(--aud)} .card.dim{border-top-color:var(--line);opacity:.7}
+  .card .hd{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+  .card .id{font-weight:800;font-size:13px;color:var(--prod)}
+  .card.mem .id{color:var(--mem)} .card.imp .id{color:var(--imp)} .card.aud .id{color:var(--aud)}
+  .card .nm{font-weight:700;font-size:16px}
+  .card .sk{margin-left:auto;font-size:12px}
+  .card .ms{font-size:14px;margin:4px 0 10px}
+  .card dl{margin:0;font-size:13.5px}
+  .card dt{font-weight:700;font-size:12px;color:var(--sub);margin-top:6px}
+  .card dd{margin:2px 0 0}
+  .card dd.no{color:var(--aud)}
+  /* matrix */
+  .mx td,.mx th{text-align:center;padding:7px 4px;font-size:13px}
+  .mx td:first-child,.mx th:first-child{text-align:left;padding-left:8px}
+  .W{background:var(--prod);color:#fff;font-weight:700;border-radius:6px}
+  .w{background:var(--prod-soft);color:var(--prod);font-weight:700;border-radius:6px}
+  .R{color:var(--sub)}
+  .H{background:var(--imp-soft);color:var(--imp);font-weight:700;border-radius:6px}
+  .mx td span{display:inline-block;min-width:30px;padding:2px 6px}
+  .fn{font-size:12.5px;color:var(--sub);margin-top:10px;line-height:1.7}
+  .cmp td:first-child{font-weight:700;color:var(--sub);width:110px}
+  .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+  .rule{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px}
+  .rule b{display:block;margin-bottom:2px;font-size:14px}
+  .badge{white-space:nowrap;display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .b-prod{background:var(--prod-soft);color:var(--prod)} .b-mem{background:var(--mem-soft);color:var(--mem)}
+  .b-imp{background:var(--imp-soft);color:var(--imp)} .b-aud{background:var(--aud-soft);color:var(--aud)}
+  footer{margin-top:28px;color:var(--sub);font-size:12.5px;text-align:center}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .gap h3{margin:0 0 6px} .gap ol{margin:0;padding-left:20px;font-size:14px} .gap li{margin:3px 0}
+  .q td:first-child{font-weight:700;color:var(--sub);width:44px}
+  .rec{color:var(--mem);font-weight:700}
+  pre{font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);border-radius:12px;padding:14px 16px;overflow:auto;margin:0}
+  .stack table{margin-bottom:18px} .stack td:first-child{width:260px}
+
+  .mcard{border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-top:4px solid var(--prod)}
+  .mcard h3{margin:0 0 4px;font-size:17px} .mcard .ms{font-size:14px;color:var(--sub);margin:0 0 10px}
+  .mcard pre{font-size:12px;padding:10px 12px;margin:8px 0}
+  .mcard table{font-size:13px} .mcard td,.mcard th{padding:6px 8px}
+  .mcard .rt{font-size:13px;margin-top:8px} .mcard .rt b{color:var(--sub)}
+  .mgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:14px}
+  .mcard pre{white-space:pre-wrap;word-break:break-all}
+  .mcard td code{white-space:normal}
+  .c-aud{border-top-color:var(--aud)} .c-imp{border-top-color:var(--imp)} .c-mem{border-top-color:var(--mem)}
+</style></head><body><div class="wrap">
+<header><span class="tag">D3</span><span class="tag">확정</span><span class="tag">T-0084 채택</span><span class="tag">2026-10-27</span>
+<h1>코어 모듈 명세 — 6개 모듈의 경계</h1>
+<p>층 0의 코어 모듈 <b>Leader · AU · AR · DV · ST · LN</b>을 인터페이스 <code>taskforce/1</code> 위에서 정의해요. 여기서 정하는 건 경계뿐이에요 — 받는 종류(매니페스트), 내보내는 티켓, 결정권, 금지. 안을 어떻게 만들지는 각 모듈의 몫이에요. 원문은 <code>docs/MODULES.md</code>예요.</p></header>
+<section><h2>1. 모듈 사이 흐름</h2><p class="lead">사람과 이야기하는 건 Leader뿐이고(Leader에 관한 감사만 AU 직통), 모든 제안은 Leader로 모여요. 화살표 이름은 받는 쪽이 선언한 종류예요.</p><svg viewBox="0 0 1000 480" role="img" aria-label="코어 모듈 사이 티켓 흐름">
+<defs><marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker>
+<marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--aud)"/></marker></defs>
+<g font-size="14" font-weight="800" text-anchor="middle">
+<rect x="400" y="14" width="200" height="46" rx="23" fill="var(--ink)"/><text x="500" y="43" fill="var(--bg)">사람 (층 0의 바깥)</text>
+<rect x="790" y="14" width="190" height="46" rx="10" class="s-dim"/><text x="885" y="35" class="ts" font-size="12.5">GitHub</text><text x="885" y="51" class="ts" font-size="11.5" font-weight="400">taskforce-engine</text>
+<rect x="400" y="170" width="200" height="72" rx="14" class="s-prod" stroke-width="2"/><text x="500" y="200" class="tp" font-size="17">Leader</text><text x="500" y="222" class="ts" font-size="12" font-weight="400">대리자 · 분배 · 결정 · 보고</text>
+<rect x="40" y="120" width="210" height="62" rx="12" class="s-aud"/><text x="145" y="146" class="ta">AU</text><text x="145" y="166" class="ts" font-size="12" font-weight="400">감사 — 의심·단순화</text>
+<rect x="40" y="262" width="210" height="62" rx="12" class="s-imp"/><text x="145" y="288" class="ti">AR</text><text x="145" y="308" class="ts" font-size="12" font-weight="400">설계 — 확장</text>
+<rect x="750" y="120" width="210" height="62" rx="12" class="s-imp"/><text x="855" y="146" class="ti">DV</text><text x="855" y="166" class="ts" font-size="12" font-weight="400">구축·운영</text>
+<rect x="750" y="262" width="210" height="62" rx="12" class="s-mem"/><text x="855" y="288" class="tm">ST</text><text x="855" y="308" class="ts" font-size="12" font-weight="400">지식 저장소</text>
+<rect x="400" y="370" width="200" height="62" rx="12" class="s-mem"/><text x="500" y="396" class="tm">LN</text><text x="500" y="416" class="ts" font-size="12" font-weight="400">학습</text>
+<rect x="250" y="412" width="140" height="40" rx="10" class="s-dim"/><text x="320" y="437" class="ts" font-size="12.5">@engine · @timer</text>
+</g>
+<g stroke="#888" stroke-width="1.8" fill="none">
+<path d="M470,62 L470,168" marker-end="url(#m1)"/><path d="M530,168 L530,62" marker-end="url(#m1)"/>
+<path d="M252,158 L398,192" marker-start="url(#m1)" marker-end="url(#m1)"/>
+<path d="M252,290 L398,226" marker-start="url(#m1)" marker-end="url(#m1)"/>
+<path d="M602,192 L748,158" marker-start="url(#m1)" marker-end="url(#m1)"/>
+<path d="M602,226 L748,290" marker-start="url(#m1)" marker-end="url(#m1)"/>
+<path d="M480,244 L480,368" marker-end="url(#m1)"/><path d="M520,368 L520,244" marker-end="url(#m1)"/>
+<path d="M602,392 L748,312" marker-start="url(#m1)" marker-end="url(#m1)"/>
+<path d="M855,118 L870,62" marker-end="url(#m1)"/>
+<path d="M602,37 L788,37" stroke-dasharray="5 4" marker-end="url(#m1)"/>
+<path d="M330,410 L425,246" marker-end="url(#m1)"/>
+</g>
+<path d="M120,118 C120,60 300,30 398,32" stroke="var(--aud)" stroke-width="2" stroke-dasharray="6 4" fill="none" marker-end="url(#m2)"/>
+<g font-size="12">
+<text x="462" y="110" text-anchor="end" class="t" font-weight="700">directive</text>
+<text x="538" y="110" class="t" font-weight="700">@up: decision · report</text>
+<text x="694" y="30" text-anchor="middle" class="ts">엔진 수정은 플랫폼 밖</text>
+<text x="215" y="58" class="ta" font-weight="700">@up:AU (Leader 감사)</text>
+<text x="325" y="150" text-anchor="middle" class="ts">audit-request ↔</text><text x="325" y="165" text-anchor="middle" class="ts">report · decision</text>
+<text x="325" y="276" text-anchor="middle" class="ts">design-request ↔</text><text x="325" y="291" text-anchor="middle" class="ts">decision(설계안)</text>
+<text x="675" y="150" text-anchor="middle" class="ts">build · engine-issue · ops</text><text x="675" y="165" text-anchor="middle" class="ts">↔ report</text>
+<text x="700" y="298" text-anchor="middle" class="ts">record · recall</text><text x="700" y="313" text-anchor="middle" class="ts">(누구든)</text>
+<text x="872" y="96" class="ts">issue 등록만</text>
+<text x="472" y="310" text-anchor="end" class="ts">signal</text>
+<text x="528" y="310" class="ts">decision(개정 제안)</text>
+<text x="690" y="372" text-anchor="middle" class="ts">recall · record</text>
+<text x="340" y="362" text-anchor="end" class="ts">incident</text>
+</g>
+<text x="700" y="472" text-anchor="middle" class="ts" font-size="12.5">improve(개선 제안)는 Leader · AU · LN이 어느 모듈에나 — 그냥 티켓, 처리는 주인이</text>
+</svg>
+</section>
+<section><h2>2. 공통 규약</h2><div class="rules">
+<div class="rule"><b>내부 의견은 그냥 티켓 — improve</b>모듈 내부에 관한 의견(감사 소견·플레이북 제안·운영 요청)은 그 모듈에 improve 티켓으로. 특별 규칙 없이 주인이 처리하거나 이유를 적어 drop해요. 리더 회고의 자기 개선점도 같은 improve(자기 backlog)예요.</div>
+<div class="rule"><b>제안은 모두 Leader로</b>AU·AR·LN의 구조·지식 변경 제안은 Leader에게 decision으로. Leader가 위임 범위로 걸러 구조·원칙이면 @up으로 올려요.</div>
+<div class="rule"><b>엔진이 보내는 티켓은 둘</b><code>@timer</code>의 정기 일정, <code>@engine</code>의 incident(→ Leader). 엔진은 그 밖에 아무것도 먼저 보내지 않아요.</div>
+<div class="rule"><b>사람이 보내는 종류는 하나</b>directive — 지시·질문·피드백 모두. 피드백은 refs로 원 결과를 가리켜요(T-0062).</div>
+</div>
+<h3>새 모듈은 어떻게 생기나 (모듈 생애주기 D13)</h3>
+<table><tr><th>단계</th><th>누가</th><th>티켓</th></tr>
+<tr><td>1. 필요 발견</td><td>누구든 (Leader·AU·LN·모듈·사람) — "이 일을 맡을 모듈이 없다"</td><td><code>design-request</code> → AR</td></tr>
+<tr><td>2. 설계</td><td>AR — 새 모듈의 미션·받는 종류</td><td><code>decision</code>(설계안) → Leader</td></tr>
+<tr><td>3. 승인</td><td>사람 — 모듈을 늘리는 건 구조 변경이라</td><td>Leader가 <code>@up</code></td></tr>
+<tr><td>4. 구축·등록</td><td>DV — 만들고 매니페스트 등록 → 가동</td><td><code>build</code> → <code>report</code></td></tr>
+<tr><td colspan="3" class="fn">없애거나 합치는 것도 같은 길이에요 — AU가 정기 감사에서 제안 → Leader → 사람 → DV가 등록을 내려요.</td></tr></table>
+</section>
+<section><h2>3. 모듈별 명세</h2><div class="mgrid"><div class="mcard "><h3>Leader <code style="font-size:13px">/Leader</code></h3><p class="ms">바깥(층 0이면 사람)의 지시를 계획·티켓으로 바꿔 나누고, 결정 요청을 처리하고, 층 전체를 보고해요.</p><pre>[[accepts]] kind = "directive"   # 사람의 지시·질문·피드백
+[[accepts]] kind = "decision"    # 결정 요청·제안
+[[accepts]] kind = "report"
+[[accepts]] kind = "incident"    # @engine
+[[timers]]  daily-report · sweep(낡은 티켓 쓸기)</pre><table><tr><th>내보내는 것</th><th>받는 곳</th><th>언제</th></tr><tr><td><code>모듈별 종류</code></td><td>해당 모듈</td><td>지시를 쪼개 배정 — 원 지시에 블로커로</td></tr><tr><td><code>decision</code></td><td>@up</td><td>위임 범위 밖</td></tr><tr><td><code>report</code></td><td>@up</td><td>매일 + 직접 결정 목록</td></tr><tr><td><code>signal</code></td><td>LN</td><td>배울 것</td></tr><tr><td><code>amend·cancel·supersede</code></td><td>층의 모든 티켓</td><td>낡은 티켓 정리</td></tr></table><div class="rt"><b>결정권</b> T-0045 위임 범위 · <b>금지</b> 범위 밖 단독 결정 · 자기 자신에 관한 결정 · 모듈 내부 간섭(improve로 제안만) · 엔진 코드 수정</div></div><div class="mcard c-aud"><h3>AU <code style="font-size:13px">/AU</code></h3><p class="ms">자기 층의 모듈 사이 구조를 의심하고 더 단순한 방법을 제안해요.</p><pre>[[accepts]] kind = "audit-request"
+[[timers]]  audit (7일)</pre><table><tr><th>내보내는 것</th><th>받는 곳</th><th>언제</th></tr><tr><td><code>report</code></td><td>Leader</td><td>감사마다</td></tr><tr><td><code>decision</code></td><td>Leader</td><td>제거·병합 제안(줄어드는 것·깨지는 것)</td></tr><tr><td><code>improve</code></td><td>해당 모듈</td><td>모듈 내부 소견</td></tr><tr><td><code>report · decision</code></td><td>@up:AU</td><td>Leader 자신에 관한 감사</td></tr></table><div class="rt"><b>결정권</b> 없음(제안만) · <b>금지</b> 모듈 내부 감사 · 성장 통로를 줄이는 제안</div></div><div class="mcard c-imp"><h3>AR <code style="font-size:13px">/AR</code></h3><p class="ms">새 모듈·기능, 인터페이스 변경을 설계해요. AU(축소)와 견제하는 확장 쪽이에요.</p><pre>[[accepts]] kind = "design-request"</pre><table><tr><th>내보내는 것</th><th>받는 곳</th><th>언제</th></tr><tr><td><code>decision</code></td><td>Leader</td><td>설계안 첨부(미션·매니페스트 초안·흐름)</td></tr><tr><td><code>audit-request</code></td><td>AU</td><td>설계안을 의심받고 싶을 때</td></tr></table><div class="rt"><b>결정권</b> 없음(설계만) · <b>금지</b> 구현 · 승인 없는 등록</div></div><div class="mcard c-imp"><h3>DV <code style="font-size:13px">/DV</code></h3><p class="ms">승인된 설계를 모듈로 만들어 등록하고, 엔진 문제는 GitHub issue로 올리고, 운영 이상에 대응해요.</p><pre>secrets = ["GITHUB_TOKEN"]
+[[accepts]] kind = "build"         # 승인된 설계 → 구현·등록
+[[accepts]] kind = "engine-issue"  # → GitHub issue 등록(그것뿐)
+[[accepts]] kind = "ops"</pre><table><tr><th>내보내는 것</th><th>받는 곳</th><th>언제</th></tr><tr><td><code>report</code></td><td>Leader</td><td>등록 완료·issue 링크·장애 원인</td></tr><tr><td><code>decision</code></td><td>Leader</td><td>승인 범위를 넘을 때</td></tr></table><div class="rt"><b>결정권</b> 구현 방법 · 자기 홈 변경 관리 · <b>금지</b> 엔진 코드 수정(플랫폼은 issue 등록뿐, 수정·PR·머지는 플랫폼 밖) · 승인 없는 등록 · 다른 모듈 홈 수정</div></div><div class="mcard c-mem"><h3>ST <code style="font-size:13px">/ST</code></h3><p class="ms">층이 공유하는 지식을 기록·조회·정리해요. 저장·색인·캐시도 ST 안의 코드예요.</p><pre>[[accepts]] kind = "record"   # 넘기고 끝
+[[accepts]] kind = "recall"   # 조회 팩 첨부 — 요청자가 블로커로 기다림
+[[timers]]  compact (7일)</pre><div class="rt"><b>결정권</b> 지식 층 구성(권고 3층) · 압축·만료 · <b>금지</b> 원칙(최상위 지식) 직접 수정</div></div><div class="mcard c-mem"><h3>LN <code style="font-size:13px">/LN</code></h3><p class="ms">결과·피드백에서 배울 것을 찾아 지식 상위층·플레이북 개선을 제안해요.</p><pre>[[accepts]] kind = "signal"   # 완료 결과·사람 피드백·회고
+[[timers]]  learn (30일)</pre><table><tr><th>내보내는 것</th><th>받는 곳</th><th>언제</th></tr><tr><td><code>recall · record</code></td><td>ST</td><td>근거 조회 · 승인된 개정 반영</td></tr><tr><td><code>decision</code></td><td>Leader</td><td>상위 지식·원칙 개정 제안</td></tr><tr><td><code>improve</code></td><td>모듈</td><td>플레이북 개선 제안</td></tr></table><div class="rt"><b>결정권</b> 없음(제안) · <b>금지</b> 승인 없는 상위 지식 반영</div></div></div></section>
+<section><h2>4. 종류 한눈에</h2><table><tr><th>종류</th><th>받는 모듈</th><th>주로 보내는 쪽</th></tr>
+<tr><td><code>directive</code></td><td>Leader</td><td>사람</td></tr>
+<tr><td><code>decision</code> · <code>report</code></td><td>Leader (·사람)</td><td>모든 모듈</td></tr>
+<tr><td><code>incident</code></td><td>Leader</td><td>@engine</td></tr>
+<tr><td><code>improve</code></td><td>모든 모듈</td><td>Leader · AU · LN · 자기 자신(회고)</td></tr>
+<tr><td><code>audit-request</code></td><td>AU</td><td>누구든</td></tr>
+<tr><td><code>design-request</code></td><td>AR</td><td>누구든</td></tr>
+<tr><td><code>build</code> · <code>engine-issue</code> · <code>ops</code></td><td>DV</td><td>Leader</td></tr>
+<tr><td><code>record</code> · <code>recall</code></td><td>ST</td><td>누구든</td></tr>
+<tr><td><code>signal</code></td><td>LN</td><td>Leader</td></tr></table>
+<p class="fn">정하지 않은 것: 종류별 body 스키마(D4) · 정기 일정 기본값(D12) · 각 모듈의 안쪽 구성(구현 때 각 모듈이).</p></section>
+<section><h2>5. 결정</h2><table class="q"><tr><th>티켓</th><th>결정</th><th>추천</th></tr>
+<tr><td>T-0084</td><td>D3 코어 모듈 명세 초안 승인 — 공통 규약 · 엔진은 issue 등록만 · 새 모듈 4단계 · 완료 기준 ④ 읽기 (T-0082 대체)</td><td><span class="rec">채택</span></td></tr></table></section>
+<footer>taskforce · docs/MODULES.md · D3 확정 · 2026-10-27</footer>
+</div></body></html>

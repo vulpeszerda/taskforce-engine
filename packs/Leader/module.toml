@@ -1,0 +1,37 @@
+interface = "taskforce/1"
+id = "Leader"
+version = "0.1.0"
+summary = "층의 리더이자 사람의 대리자 — 지시를 쪼개 배정하고, 결정 요청을 처리하고, 층 전체를 보고한다"
+
+[run]
+command = ["python3", "-m", "taskforce.sdk.agent_module"]
+mode = "oneshot"
+timeout = "30m"
+
+[[accepts]]
+kind = "directive"
+schema = "schemas/directive.json"
+
+[[accepts]]
+kind = "decision"
+schema = "schemas/decision.json"
+
+[[accepts]]
+kind = "report"
+schema = "schemas/report.json"
+
+[[accepts]]
+kind = "incident"
+schema = "schemas/incident.json"
+
+[[accepts]]
+kind = "improve"
+schema = "schemas/improve.json"
+
+[[timers]]
+name = "daily-report"
+every = "1d"
+
+[[timers]]
+name = "sweep"
+every = "1d"

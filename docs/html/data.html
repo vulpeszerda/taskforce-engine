@@ -1,0 +1,118 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>D4 데이터 계약</title><style>
+  :root{
+    --bg:#f6f6f3; --card:#fff; --ink:#1d1d1f; --sub:#62666b; --line:#e2e2dd; --soft:#f0f0ec;
+    --prod:#2f6fed; --prod-soft:#e8f0ff;
+    --req:#d9731f;  --req-soft:#fdf0e4;
+    --mem:#1f8a5b;  --mem-soft:#e4f4ec;
+    --imp:#7b4fd6;  --imp-soft:#f0eafd;
+    --aud:#c23b52;  --aud-soft:#fbe9ec;
+    --know:#6b6f76; --know-soft:#eeeeea;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#131315; --card:#1c1c1f; --ink:#ececee; --sub:#a2a2aa; --line:#2f2f35; --soft:#25252a;
+      --prod:#7ea6ff; --prod-soft:#1c2740; --req:#f2a065; --req-soft:#3a2617;
+      --mem:#6fd3a0; --mem-soft:#16302a; --imp:#b597ff; --imp-soft:#2a2140;
+      --aud:#ff8597; --aud-soft:#3b1d24; --know:#a8acb3; --know-soft:#26262a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:40px 20px 80px}
+  header h1{font-size:28px;margin:8px 0 6px;letter-spacing:-.3px}
+  header p{margin:0;color:var(--sub)}
+  .tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--prod-soft);color:var(--prod);margin-right:6px;font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 26px;margin-top:22px}
+  h2{font-size:20px;margin:0 0 4px;letter-spacing:-.2px}
+  .lead{color:var(--sub);margin:0 0 16px;font-size:14px}
+  h3{font-size:15px;margin:18px 0 8px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--sub);font-weight:600;font-size:13px}
+  svg{width:100%;height:auto;display:block}
+  svg text{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  /* svg palette */
+  .s-know{fill:var(--know-soft);stroke:var(--know)}
+  .s-prod{fill:var(--prod-soft);stroke:var(--prod)}
+  .s-orch{fill:var(--card);stroke:var(--prod);stroke-dasharray:5 4}
+  .s-mem{fill:var(--mem-soft);stroke:var(--mem)}
+  .s-imp{fill:var(--imp-soft);stroke:var(--imp)}
+  .s-aud{fill:var(--aud-soft);stroke:var(--aud)}
+  .s-dim{fill:var(--soft);stroke:var(--line);stroke-dasharray:4 4}
+  .s-pill{fill:var(--card);stroke:var(--mem)}
+  .t{fill:var(--ink)} .ts{fill:var(--sub)} .tp{fill:var(--prod)} .tr{fill:var(--req)} .tm{fill:var(--mem)} .ti{fill:var(--imp)} .ta{fill:var(--aud)} .tk{fill:var(--know)}
+  .a-prod{stroke:var(--prod);fill:none;stroke-width:2.2}
+  .a-req{stroke:var(--req);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-mem{stroke:var(--mem);fill:none;stroke-width:1.8}
+  .a-imp{stroke:var(--imp);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-aud{stroke:var(--aud);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-sub{stroke:var(--sub);fill:none;stroke-width:1.6}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:13px;color:var(--sub)}
+  .legend i{display:inline-block;width:22px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
+  /* R&R cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-top:4px solid var(--prod)}
+  .card.mem{border-top-color:var(--mem)} .card.imp{border-top-color:var(--imp)} .card.aud{border-top-color:var(--aud)} .card.dim{border-top-color:var(--line);opacity:.7}
+  .card .hd{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+  .card .id{font-weight:800;font-size:13px;color:var(--prod)}
+  .card.mem .id{color:var(--mem)} .card.imp .id{color:var(--imp)} .card.aud .id{color:var(--aud)}
+  .card .nm{font-weight:700;font-size:16px}
+  .card .sk{margin-left:auto;font-size:12px}
+  .card .ms{font-size:14px;margin:4px 0 10px}
+  .card dl{margin:0;font-size:13.5px}
+  .card dt{font-weight:700;font-size:12px;color:var(--sub);margin-top:6px}
+  .card dd{margin:2px 0 0}
+  .card dd.no{color:var(--aud)}
+  /* matrix */
+  .mx td,.mx th{text-align:center;padding:7px 4px;font-size:13px}
+  .mx td:first-child,.mx th:first-child{text-align:left;padding-left:8px}
+  .W{background:var(--prod);color:#fff;font-weight:700;border-radius:6px}
+  .w{background:var(--prod-soft);color:var(--prod);font-weight:700;border-radius:6px}
+  .R{color:var(--sub)}
+  .H{background:var(--imp-soft);color:var(--imp);font-weight:700;border-radius:6px}
+  .mx td span{display:inline-block;min-width:30px;padding:2px 6px}
+  .fn{font-size:12.5px;color:var(--sub);margin-top:10px;line-height:1.7}
+  .cmp td:first-child{font-weight:700;color:var(--sub);width:110px}
+  .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+  .rule{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px}
+  .rule b{display:block;margin-bottom:2px;font-size:14px}
+  .badge{white-space:nowrap;display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .b-prod{background:var(--prod-soft);color:var(--prod)} .b-mem{background:var(--mem-soft);color:var(--mem)}
+  .b-imp{background:var(--imp-soft);color:var(--imp)} .b-aud{background:var(--aud-soft);color:var(--aud)}
+  footer{margin-top:28px;color:var(--sub);font-size:12.5px;text-align:center}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .gap h3{margin:0 0 6px} .gap ol{margin:0;padding-left:20px;font-size:14px} .gap li{margin:3px 0}
+  .q td:first-child{font-weight:700;color:var(--sub);width:44px}
+  .rec{color:var(--mem);font-weight:700}
+  pre{font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);border-radius:12px;padding:14px 16px;overflow:auto;margin:0}
+  .stack table{margin-bottom:18px} .stack td:first-child{width:260px}
+</style></head><body><div class="wrap">
+<header><span class="tag">D4</span><span class="tag">초안</span><span class="tag">결정 대기 T-0089</span><span class="tag">2026-10-28</span>
+<h1>데이터 계약 — 엔진이 저장하고 주고받는 모양</h1>
+<p>인터페이스의 봉투와 엔진의 저장소를 필드 단위로 정해요. 범위는 <b>엔진의 데이터와 코어 종류의 body뿐</b>이에요. 지식 층 구성·운영 노트·감사 리포트 양식은 각 모듈 내부 일이라 여기서 정하지 않아요. 원문은 <code>docs/DATA.md</code>예요.</p></header>
+<section><h2>1. 식별자</h2><table><tr><th>무엇</th><th>형식</th><th>규칙</th></tr>
+<tr><td>티켓</td><td><code>T-000123</code></td><td>층마다 따로 세는 연번</td></tr>
+<tr><td>주소</td><td><code>/Leader</code> · <code>/M3</code></td><td>그 층 안에서만 뜻이 있어요</td></tr>
+<tr><td>실행</td><td><code>R-004512</code></td><td>층마다 연번. 토큰은 무작위, 해시만 저장하고 로그·티켓엔 안 남겨요</td></tr>
+<tr><td>trace</td><td><code>/M3/a:T-000017</code></td><td>처음 생긴 티켓 기준 — 거울·블로커·올리기를 거쳐도 그대로</td></tr>
+<tr><td>첨부</td><td><code>sha256:…</code></td><td>내용이 같으면 같은 참조</td></tr></table></section>
+<section><h2>2. 티켓 저장소</h2><p class="lead">봉투 그대로인 <code>tickets</code>를 가운데 두고, 블로커·전제·사건 기록·첨부가 붙어요. 실행·모듈·timer는 엔진 운영용이에요.</p><svg viewBox="0 0 1000 500" role="img" aria-label="티켓 저장소 테이블"><defs><marker id="d1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker></defs><rect x="10" y="8" width="980" height="420" rx="16" fill="none" stroke="var(--line)" stroke-dasharray="6 4"/><text x="28" y="32" class="ts" font-size="12.5" font-weight="700">.taskforce/tickets.db (SQLite)</text><rect x="370" y="48" width="260" height="148" rx="10" class="s-prod"/><text x="382" y="70" class="tp" font-size="13.5" font-weight="800">tickets</text><text x="382" y="90" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">id · from_addr · to_addr</text><text x="382" y="109" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">queue · kind · priority · status</text><text x="382" y="128" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">body · result · trace · deadline</text><text x="382" y="147" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">run_id · fail_count</text><text x="382" y="166" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">superseded_by · mirror_of</text><text x="382" y="185" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">created/started/updated_at</text><rect x="40" y="60" width="240" height="91" rx="10" class="s-mem"/><text x="52" y="82" class="tm" font-size="13.5" font-weight="800">blockers</text><text x="52" y="102" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">ticket_id → tickets</text><text x="52" y="121" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">blocker_id → tickets</text><text x="52" y="140" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">resolved_at · outcome</text><rect x="40" y="190" width="240" height="72" rx="10" class="s-mem"/><text x="52" y="212" class="tm" font-size="13.5" font-weight="800">refs</text><text x="52" y="232" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">ticket_id → tickets</text><text x="52" y="251" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">ref_id → tickets</text><rect x="720" y="60" width="250" height="72" rx="10" class="s-imp"/><text x="732" y="82" class="ti" font-size="13.5" font-weight="800">log</text><text x="732" y="102" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">ticket_id · seq · at</text><text x="732" y="121" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">type · data(JSON)</text><rect x="720" y="170" width="250" height="53" rx="10" class="s-know"/><text x="732" y="192" class="tk" font-size="13.5" font-weight="800">ticket_attachments</text><text x="732" y="212" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">ticket_id · hash · name</text><rect x="40" y="300" width="240" height="91" rx="10" class="s-aud"/><text x="52" y="322" class="ta" font-size="13.5" font-weight="800">runs</text><text x="52" y="342" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">id · module · mode · token_hash</text><text x="52" y="361" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">started/last_alive/ended_at</text><text x="52" y="380" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">exit_code · status · summary</text><rect x="370" y="300" width="260" height="72" rx="10" class="s-know"/><text x="382" y="322" class="tk" font-size="13.5" font-weight="800">modules</text><text x="382" y="342" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">id · version · manifest(JSON)</text><text x="382" y="361" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">registered_at · active</text><rect x="720" y="280" width="250" height="72" rx="10" class="s-know"/><text x="732" y="302" class="tk" font-size="13.5" font-weight="800">attachments</text><text x="732" y="322" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">hash · size · mime</text><text x="732" y="341" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">created_by · created_at</text><rect x="720" y="370" width="250" height="53" rx="10" class="s-know"/><text x="732" y="392" class="tk" font-size="13.5" font-weight="800">timers</text><text x="732" y="412" class="ts" font-size="11.5" font-family="ui-monospace,Menlo,monospace">module · name · schedule · next_at</text><g stroke="#888" stroke-width="1.6" fill="none"><path d="M282,100 L368,110" marker-end="url(#d1)"/><path d="M282,220 L368,170" marker-end="url(#d1)"/><path d="M718,90 L632,100" marker-end="url(#d1)"/><path d="M718,190 L632,160" marker-end="url(#d1)"/><path d="M282,330 L368,200" marker-end="url(#d1)" stroke-dasharray="4 4"/><path d="M845,212 L845,278" marker-end="url(#d1)" stroke-dasharray="4 4"/><path d="M500,298 L500,206" marker-end="url(#d1)" stroke-dasharray="4 4"/></g><g font-size="11" class="ts"><text x="300" y="276" class="ts">run_id</text><text x="852" y="250" class="ts">hash</text><text x="508" y="260" class="ts">to_addr</text></g><rect x="10" y="444" width="480" height="46" rx="12" class="s-dim"/><text x="28" y="472" class="t" font-size="13" font-weight="800">events.jsonl</text><text x="130" y="472" class="ts" font-size="12">한 줄 한 사건 · 덧붙이기만 · 내용은 안 남김</text><rect x="510" y="444" width="480" height="46" rx="12" class="s-dim"/><text x="528" y="472" class="t" font-size="13" font-weight="800">attachments/&lt;sha256&gt;</text><text x="700" y="472" class="ts" font-size="12">첨부 파일 · 변경 불가</text></svg>
+<h3>log 사건 종류 — 티켓에 붙는 기록</h3>
+<table><tr><th>type</th><th>언제</th></tr>
+<tr><td><code>blocker_resolved</code></td><td>블로커 하나가 끝남 — 그 결과·첨부 참조가 여기 복사돼요</td></tr>
+<tr><td><code>deadline_passed</code></td><td>이 티켓 또는 블로커의 기한이 지남</td></tr>
+<tr><td><code>premise_changed</code></td><td>refs가 가리키는 티켓이 취소·포기·대체됨</td></tr>
+<tr><td><code>change_request</code> · <code>cancel_request</code></td><td>doing 중에 amend · cancel</td></tr>
+<tr><td><code>run_failed</code></td><td>잡고 있던 실행이 비정상 종료·생존 끊김</td></tr></table></section>
+<section><h2>3. 관찰 기록 · 실행 요약</h2>
+<pre>{"at":"2026-10-28T09:00:00+09:00","type":"ticket.transition","ticket":"T-000123","from":"todo","to":"doing","by":"/ST","run":"R-004512"}</pre>
+<p class="fn">사건 종류: ticket.created · ticket.rejected(거절 이유) · ticket.transition · ticket.changed · blocker.resolved · run.started/ended/lost · timer.fired · deadline.passed · incident · module.registered/deactivated. 내용(body·result)은 남기지 않아요 — 크기와 비밀 노출을 피하려고요.</p>
+<h3>실행 요약 (모듈 → 엔진, 선택)</h3>
+<pre>{"handled":["T-000123"],"note":"한 줄 메모","usage":{"agent":"claude","input_tokens":12000,"output_tokens":3400}}</pre>
+<p class="fn">usage는 모으기만 하고 1단계는 막지 않아요(T-0061). SDK 러너가 채워요.</p></section>
+<section><h2>4. 코어 종류의 body</h2><p class="lead">스키마는 JSON Schema로 각 모듈이 관리해요(<code>schemas/&lt;kind&gt;.json</code>). 필수 필드만 적은 요약이에요.</p>
+<table><tr><th>종류</th><th>받는 곳</th><th>필수</th><th>선택</th></tr><tr><td><code>directive</code></td><td>Leader</td><td>text</td><td>refs</td></tr><tr><td><code>decision</code></td><td>Leader·사람</td><td>question · recommendation · reasons</td><td>options[] · attachments</td></tr><tr><td><code>report</code></td><td>Leader·사람</td><td>summary</td><td>period · items[] · direct_decisions[]</td></tr><tr><td><code>incident</code></td><td>Leader</td><td>module · reason</td><td>run · ticket</td></tr><tr><td><code>improve</code></td><td>모든 모듈</td><td>observation · suggestion</td><td>evidence[]</td></tr><tr><td><code>audit-request</code></td><td>AU</td><td>target · suspicion</td><td>—</td></tr><tr><td><code>design-request</code></td><td>AR</td><td>need</td><td>evidence[]</td></tr><tr><td><code>build</code></td><td>DV</td><td>approval(승인 티켓) · design(첨부)</td><td>—</td></tr><tr><td><code>engine-issue</code></td><td>DV</td><td>title · problem</td><td>evidence[]</td></tr><tr><td><code>ops</code></td><td>DV</td><td>action · target</td><td>—</td></tr><tr><td><code>record</code></td><td>ST</td><td>facts[] · source</td><td>tags[]</td></tr><tr><td><code>recall</code></td><td>ST</td><td>query</td><td>scope — 결과는 조회 팩 첨부</td></tr><tr><td><code>signal</code></td><td>LN</td><td>subject · type(result/feedback/retro)</td><td>note</td></tr><tr><td><code>(구독 이름)</code></td><td>구독한 모듈</td><td>—</td><td>scheduled_at(엔진이 채움)</td></tr></table></section>
+<section><h2>5. 결정</h2><table class="q"><tr><th>티켓</th><th>결정</th><th>추천</th></tr>
+<tr><td>T-0089</td><td>D4 데이터 계약 초안 — 범위 · 식별자 · 테이블 · 관찰 기록 · 실행 요약 · 코어 종류 body</td><td><span class="rec">승인</span> — 결정 보드에서 답할 수 있어요. 보존 기간은 D12</td></tr></table></section>
+<footer>taskforce · docs/DATA.md · D4 초안 · 2026-10-28</footer>
+</div></body></html>

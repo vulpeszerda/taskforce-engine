@@ -1,0 +1,167 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>D5 엔진 설계</title><style>
+  :root{
+    --bg:#f6f6f3; --card:#fff; --ink:#1d1d1f; --sub:#62666b; --line:#e2e2dd; --soft:#f0f0ec;
+    --prod:#2f6fed; --prod-soft:#e8f0ff;
+    --req:#d9731f;  --req-soft:#fdf0e4;
+    --mem:#1f8a5b;  --mem-soft:#e4f4ec;
+    --imp:#7b4fd6;  --imp-soft:#f0eafd;
+    --aud:#c23b52;  --aud-soft:#fbe9ec;
+    --know:#6b6f76; --know-soft:#eeeeea;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#131315; --card:#1c1c1f; --ink:#ececee; --sub:#a2a2aa; --line:#2f2f35; --soft:#25252a;
+      --prod:#7ea6ff; --prod-soft:#1c2740; --req:#f2a065; --req-soft:#3a2617;
+      --mem:#6fd3a0; --mem-soft:#16302a; --imp:#b597ff; --imp-soft:#2a2140;
+      --aud:#ff8597; --aud-soft:#3b1d24; --know:#a8acb3; --know-soft:#26262a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:40px 20px 80px}
+  header h1{font-size:28px;margin:8px 0 6px;letter-spacing:-.3px}
+  header p{margin:0;color:var(--sub)}
+  .tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--prod-soft);color:var(--prod);margin-right:6px;font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 26px;margin-top:22px}
+  h2{font-size:20px;margin:0 0 4px;letter-spacing:-.2px}
+  .lead{color:var(--sub);margin:0 0 16px;font-size:14px}
+  h3{font-size:15px;margin:18px 0 8px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--sub);font-weight:600;font-size:13px}
+  svg{width:100%;height:auto;display:block}
+  svg text{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  /* svg palette */
+  .s-know{fill:var(--know-soft);stroke:var(--know)}
+  .s-prod{fill:var(--prod-soft);stroke:var(--prod)}
+  .s-orch{fill:var(--card);stroke:var(--prod);stroke-dasharray:5 4}
+  .s-mem{fill:var(--mem-soft);stroke:var(--mem)}
+  .s-imp{fill:var(--imp-soft);stroke:var(--imp)}
+  .s-aud{fill:var(--aud-soft);stroke:var(--aud)}
+  .s-dim{fill:var(--soft);stroke:var(--line);stroke-dasharray:4 4}
+  .s-pill{fill:var(--card);stroke:var(--mem)}
+  .t{fill:var(--ink)} .ts{fill:var(--sub)} .tp{fill:var(--prod)} .tr{fill:var(--req)} .tm{fill:var(--mem)} .ti{fill:var(--imp)} .ta{fill:var(--aud)} .tk{fill:var(--know)}
+  .a-prod{stroke:var(--prod);fill:none;stroke-width:2.2}
+  .a-req{stroke:var(--req);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-mem{stroke:var(--mem);fill:none;stroke-width:1.8}
+  .a-imp{stroke:var(--imp);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-aud{stroke:var(--aud);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-sub{stroke:var(--sub);fill:none;stroke-width:1.6}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:13px;color:var(--sub)}
+  .legend i{display:inline-block;width:22px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
+  /* R&R cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-top:4px solid var(--prod)}
+  .card.mem{border-top-color:var(--mem)} .card.imp{border-top-color:var(--imp)} .card.aud{border-top-color:var(--aud)} .card.dim{border-top-color:var(--line);opacity:.7}
+  .card .hd{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+  .card .id{font-weight:800;font-size:13px;color:var(--prod)}
+  .card.mem .id{color:var(--mem)} .card.imp .id{color:var(--imp)} .card.aud .id{color:var(--aud)}
+  .card .nm{font-weight:700;font-size:16px}
+  .card .sk{margin-left:auto;font-size:12px}
+  .card .ms{font-size:14px;margin:4px 0 10px}
+  .card dl{margin:0;font-size:13.5px}
+  .card dt{font-weight:700;font-size:12px;color:var(--sub);margin-top:6px}
+  .card dd{margin:2px 0 0}
+  .card dd.no{color:var(--aud)}
+  /* matrix */
+  .mx td,.mx th{text-align:center;padding:7px 4px;font-size:13px}
+  .mx td:first-child,.mx th:first-child{text-align:left;padding-left:8px}
+  .W{background:var(--prod);color:#fff;font-weight:700;border-radius:6px}
+  .w{background:var(--prod-soft);color:var(--prod);font-weight:700;border-radius:6px}
+  .R{color:var(--sub)}
+  .H{background:var(--imp-soft);color:var(--imp);font-weight:700;border-radius:6px}
+  .mx td span{display:inline-block;min-width:30px;padding:2px 6px}
+  .fn{font-size:12.5px;color:var(--sub);margin-top:10px;line-height:1.7}
+  .cmp td:first-child{font-weight:700;color:var(--sub);width:110px}
+  .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+  .rule{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px}
+  .rule b{display:block;margin-bottom:2px;font-size:14px}
+  .badge{white-space:nowrap;display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .b-prod{background:var(--prod-soft);color:var(--prod)} .b-mem{background:var(--mem-soft);color:var(--mem)}
+  .b-imp{background:var(--imp-soft);color:var(--imp)} .b-aud{background:var(--aud-soft);color:var(--aud)}
+  footer{margin-top:28px;color:var(--sub);font-size:12.5px;text-align:center}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .gap h3{margin:0 0 6px} .gap ol{margin:0;padding-left:20px;font-size:14px} .gap li{margin:3px 0}
+  .q td:first-child{font-weight:700;color:var(--sub);width:44px}
+  .rec{color:var(--mem);font-weight:700}
+  pre{font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);border-radius:12px;padding:14px 16px;overflow:auto;margin:0}
+  .stack table{margin-bottom:18px} .stack td:first-child{width:260px}
+</style></head><body><div class="wrap">
+<header><span class="tag">D5</span><span class="tag">확정</span><span class="tag">T-0087 채택</span><span class="tag">2026-10-27</span>
+<h1>엔진 설계 — 인터페이스를 집행하는 코드</h1>
+<p>엔진은 <code>taskforce/1</code>을 그대로 집행하는 코드예요. 판단하지 않고(T-0069) 봉투 검사 · 상태 전이 · 전달 · 실행 · 기록만 해요. 한 층의 티켓 프로젝트 하나를 엔진 프로세스 하나가 맡고, 안쪽 층은 모듈이 같은 엔진을 자기 홈에서 띄워요. 원문은 <code>docs/ENGINE.md</code>예요.</p></header>
+<section><h2>1. 구성요소</h2><p class="lead">9개가 전부예요. 어느 것도 LLM을 부르지 않아요.</p><svg viewBox="0 0 1000 440" role="img" aria-label="엔진 구성요소">
+<defs><marker id="e1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker></defs>
+<rect x="20" y="10" width="960" height="34" rx="10" class="s-dim"/><text x="500" y="32" text-anchor="middle" class="ts" font-size="13">바깥 — 층 0이면 사람(결정 보드·CLI), 안쪽 층이면 바깥 엔진 ⇄ 연결부</text>
+<rect x="20" y="64" width="960" height="270" rx="16" class="s-prod" stroke-width="1.6"/>
+<text x="40" y="90" class="tp" font-size="15" font-weight="800">엔진 — 한 층의 티켓 프로젝트 하나 (LLM 없음)</text>
+<g font-size="13" text-anchor="middle">
+<rect x="40" y="108" width="170" height="58" rx="10" fill="var(--card)" stroke="var(--prod)"/><text x="125" y="132" class="t" font-weight="800">② 티켓 API</text><text x="125" y="152" class="ts" font-size="11.5">HTTP(소켓) + CLI tf</text>
+<rect x="250" y="108" width="170" height="58" rx="10" fill="var(--card)" stroke="var(--aud)"/><text x="335" y="132" class="ta" font-weight="800">③ 검사기</text><text x="335" y="152" class="ts" font-size="11.5">봉투·스키마·주소·권한</text>
+<rect x="460" y="108" width="170" height="58" rx="10" fill="var(--card)" stroke="var(--prod)"/><text x="545" y="132" class="t" font-weight="800">④ 전이기</text><text x="545" y="152" class="ts" font-size="11.5">상태·블로커·refs·대체</text>
+<rect x="670" y="108" width="290" height="58" rx="10" class="s-mem"/><text x="815" y="132" class="tm" font-weight="800">① 티켓 저장소</text><text x="815" y="152" class="ts" font-size="11.5">SQLite · 전이는 트랜잭션 하나</text>
+<rect x="40" y="190" width="170" height="58" rx="10" fill="var(--card)" stroke="var(--imp)"/><text x="125" y="214" class="ti" font-weight="800">⑦ 하트비트</text><text x="125" y="234" class="ts" font-size="11.5">시계 하나 · 30초</text>
+<rect x="250" y="190" width="170" height="58" rx="10" fill="var(--card)" stroke="var(--imp)"/><text x="335" y="214" class="ti" font-weight="800">⑥ 실행기</text><text x="335" y="234" class="ts" font-size="11.5">깨우기·토큰·생존</text>
+<rect x="460" y="190" width="170" height="58" rx="10" fill="var(--card)" stroke="var(--prod)"/><text x="545" y="214" class="t" font-weight="800">⑤ 레지스트리</text><text x="545" y="234" class="ts" font-size="11.5">매니페스트·디렉터리</text>
+<rect x="670" y="190" width="140" height="58" rx="10" class="s-mem"/><text x="740" y="214" class="tm" font-weight="800">⑧ 첨부</text><text x="740" y="234" class="ts" font-size="11.5">해시·변경 불가</text>
+<rect x="820" y="190" width="140" height="58" rx="10" class="s-mem"/><text x="890" y="214" class="tm" font-weight="800">⑨ 관찰 기록</text><text x="890" y="234" class="ts" font-size="11.5">JSONL 덧붙이기</text>
+</g>
+<g stroke="#888" stroke-width="1.6" fill="none">
+<path d="M212,137 L248,137" marker-end="url(#e1)"/><path d="M422,137 L458,137" marker-end="url(#e1)"/><path d="M632,137 L668,137" marker-end="url(#e1)"/>
+<path d="M212,219 L248,219" marker-end="url(#e1)"/>
+<path d="M125,188 L125,168" marker-end="url(#e1)" stroke-dasharray="4 4"/>
+<path d="M545,168 L545,188" marker-start="url(#e1)" stroke-dasharray="4 4"/>
+<path d="M815,168 L890,188" marker-end="url(#e1)" stroke-dasharray="4 4"/>
+<path d="M500,44 L500,62" marker-start="url(#e1)" marker-end="url(#e1)"/>
+</g>
+<text x="40" y="276" class="ts" font-size="12">API 호출로 생긴 전이는 즉시 처리 · 하트비트는 "시간이 지나서 생기는 일"(timer·기한·에이징·생존)만 맡아요</text>
+<text x="40" y="298" class="ts" font-size="12">상태는 모두 그 층 홈의 <tspan font-family="ui-monospace,Menlo,monospace">.taskforce/</tspan> 안 — tickets.db · events.jsonl · attachments/ · registry/ · homes/</text>
+<text x="40" y="320" class="ts" font-size="12">검사기는 보내는 순간 거절하고 이유를 돌려줘요 — 틀린 종류·형식·주소·권한은 큐에 들어가지 않아요</text>
+<g font-size="13" text-anchor="middle">
+<rect x="40" y="356" width="280" height="66" rx="12" fill="var(--card)" stroke="var(--ink)"/><text x="180" y="384" class="t" font-weight="800">모듈 (oneshot)</text><text x="180" y="404" class="ts" font-size="11.5">깨울 때 프로세스 실행 · 종료 코드</text>
+<rect x="360" y="356" width="280" height="66" rx="12" fill="var(--card)" stroke="var(--ink)"/><text x="500" y="384" class="t" font-weight="800">모듈 (daemon)</text><text x="500" y="404" class="ts" font-size="11.5">상주 · 이벤트 대기 · 생존 신호</text>
+<rect x="680" y="356" width="280" height="66" rx="12" class="s-imp" stroke-dasharray="6 4"/><text x="820" y="384" class="ti" font-weight="800">모듈 + 안쪽 엔진</text><text x="820" y="404" class="ts" font-size="11.5">같은 엔진 · 연결부로 바깥과</text>
+</g>
+<g stroke="#888" stroke-width="1.6" fill="none"><path d="M180,354 L180,336" marker-start="url(#e1)" marker-end="url(#e1)"/><path d="M500,354 L500,336" marker-start="url(#e1)" marker-end="url(#e1)"/><path d="M820,354 L820,336" marker-start="url(#e1)" marker-end="url(#e1)"/></g>
+</svg>
+<table style="margin-top:12px"><tr><th>#</th><th>구성요소</th><th>책임</th></tr>
+<tr><td>①</td><td>티켓 저장소</td><td>티켓·블로커·refs·log의 단일 원천. 모든 변경은 트랜잭션 하나로 — 엔진이 중간에 죽어도 반쯤 바뀐 티켓이 없어요</td></tr>
+<tr><td>②</td><td>티켓 API</td><td>모듈이 부르는 유일한 통로. 로컬 HTTP(유닉스 소켓) + 같은 API를 감싼 CLI <code>tf</code>. 서버를 두는 이유는 모든 변경이 검사를 거치는 통로를 하나로 모으고, 나중에 여러 기계·샌드박스로 가도 모듈 사용법이 안 바뀌게 하려는 거예요(1단계 보호는 실수 방지 수준)</td></tr>
+<tr><td>③</td><td>검사기</td><td>토큰 → 신원, 도달 규칙(@up은 Leader만 · @up:AU는 AU만), 받는 쪽이 선언한 종류인가, 스키마, 권한(주인·보낸 쪽·Leader)</td></tr>
+<tr><td>④</td><td>전이기</td><td>상태 전이 · 블로커 해소와 결과 복사 · refs 전제 변경 알림 · supersede</td></tr>
+<tr><td>⑤</td><td>레지스트리</td><td>매니페스트 등록·검증, 디렉터리</td></tr>
+<tr><td>⑥</td><td>실행기</td><td>모듈 깨우기(oneshot은 프로세스, daemon은 이벤트), 실행마다 새 토큰과 환경변수, 종료 코드·요약 수집, 동시 실행 상한</td></tr>
+<tr><td>⑦</td><td>하트비트</td><td>시계 하나. 시간이 지나서 생기는 일만(아래 2절)</td></tr>
+<tr><td>⑧</td><td>첨부 저장소</td><td>내용 해시 이름, 변경 불가, 받은 상대만 읽기</td></tr>
+<tr><td>⑨</td><td>관찰 기록</td><td>모든 전이·실행·이상을 덧붙이기만 하는 JSONL — 보드·보고·AU 감사의 근거</td></tr></table></section>
+<section><h2>2. 하트비트 — 한 박자에 하는 일</h2><p class="lead">순서는 고정이에요. API 호출로 생긴 전이는 박자를 기다리지 않고 즉시 처리해요.</p><svg viewBox="0 0 1000 150" role="img" aria-label="하트비트 한 박자">
+<defs><marker id="e2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker></defs>
+<g font-size="13" text-anchor="middle">
+<rect x="10" y="20" width="176" height="96" rx="12" class="s-imp"/><text x="98" y="48" class="ti" font-weight="800">1. timer</text><text x="98" y="72" class="ts" font-size="11.5">때가 된 구독마다</text><text x="98" y="90" class="ts" font-size="11.5">@timer 티켓 → backlog</text>
+<rect x="206" y="20" width="176" height="96" rx="12" class="s-mem"/><text x="294" y="48" class="tm" font-weight="800">2. 시간 사건</text><text x="294" y="72" class="ts" font-size="11.5">deadline 지남 → 기록·깨움</text><text x="294" y="90" class="ts" font-size="11.5">오래 대기 → 에이징</text>
+<rect x="402" y="20" width="176" height="96" rx="12" class="s-aud"/><text x="490" y="48" class="ta" font-weight="800">3. 생존 확인</text><text x="490" y="72" class="ts" font-size="11.5">신호 3번 끊김 → 실패 1회</text><text x="490" y="90" class="ts" font-size="11.5">2회째 → incident</text>
+<rect x="598" y="20" width="176" height="96" rx="12" class="s-prod"/><text x="686" y="48" class="tp" font-weight="800">4. 디스패치</text><text x="686" y="72" class="ts" font-size="11.5">꺼낼 티켓 있는 모듈을</text><text x="686" y="90" class="ts" font-size="11.5">실행기가 깨움(상한 안)</text>
+<rect x="794" y="20" width="196" height="96" rx="12" class="s-know"/><text x="892" y="48" class="tk" font-weight="800">5. 기록</text><text x="892" y="72" class="ts" font-size="11.5">이번 박자 사건을</text><text x="892" y="90" class="ts" font-size="11.5">관찰 기록에</text>
+</g>
+<g stroke="#888" stroke-width="1.8"><path d="M188,68 L204,68" marker-end="url(#e2)"/><path d="M384,68 L400,68" marker-end="url(#e2)"/><path d="M580,68 L596,68" marker-end="url(#e2)"/><path d="M776,68 L792,68" marker-end="url(#e2)"/></g>
+<text x="500" y="140" text-anchor="middle" class="ts" font-size="12">박자 간격 기본 30초(D12) · 정기 일정은 벽시계, 에이징·생존 확인은 엔진 가동 시간</text>
+</svg></section>
+<section><h2>3. 실행기 — 모듈을 깨우는 법</h2><table><tr><th></th><th>oneshot</th><th>daemon</th></tr>
+<tr><td>깨우기</td><td><code>command</code>를 새 프로세스로(작업 디렉터리 = 모듈 홈)</td><td>떠 있는 프로세스에 "꺼낼 티켓 있음" 이벤트</td></tr>
+<tr><td>죽음 판단</td><td>프로세스 종료</td><td>생존 신호 3번 끊김</td></tr>
+<tr><td>정상 종료</td><td>아직 doing인 티켓은 내려놓음</td><td>—</td></tr>
+<tr><td>비정상 종료</td><td colspan="2">잡은 티켓 실패 1회, 2회째 dropped + @engine이 Leader에 incident</td></tr>
+<tr><td>주입</td><td colspan="2"><code>TF_ADDR · TF_TOKEN · TF_API · TF_HOME · TF_RUN</code> + 선언한 비밀 · 엔진 재시작은 모듈 실패로 세지 않아요</td></tr></table></section>
+<section><h2>4. 사람 창구와 연결부 — 같은 모양</h2><div class="grid2">
+<div class="rule"><b>사람 창구 (층 0의 바깥)</b>층 0의 <code>@up</code>·<code>@up:AU</code> → 결정 보드로. 사람이 답하면 그 티켓이 done되고 기다리던 층 0 티켓의 블로커가 풀려요. 사람이 새로 주는 <code>directive</code>는 Leader inbox로. 1단계는 CLI + HTML 보드.</div>
+<div class="rule"><b>연결부 (안쪽 층의 바깥)</b>안쪽 엔진이 모듈 토큰으로 바깥 API를 불러요. 아래로 T → 거울 T′, 위로 U → 바깥 decision D, 안쪽 하트비트마다 생존 신호. 바깥 엔진은 안쪽이 있는지 몰라요.</div>
+</div><p class="fn">둘 다 "반대편과 티켓을 거울로 주고받는 어댑터"예요 — 반대편이 사람이냐 엔진이냐만 달라요.</p></section>
+<section><h2>5. 구현 언어와 범위</h2><div class="rules">
+<div class="rule"><b>Python</b>표준 라이브러리 + SQLite. 판단 없는 작은 코드라 성능보다 고치기 쉬움이 중요하고, 시제품과도 이어져요.</div>
+<div class="rule"><b>1단계에서 안 하는 것</b>네트워크 차단·샌드박스, 여러 기계 분산, 사용량 제한(T-0061).</div>
+<div class="rule"><b>정하지 않은 것</b>박자·에이징 간격·동시 실행 상한 기본값(D12), 테이블·이벤트 스키마(D4), 사람 창구 화면·Discord(D10).</div>
+</div></section>
+<section><h2>6. 결정</h2><table class="q"><tr><th>티켓</th><th>결정</th><th>추천</th></tr>
+<tr><td>T-0087</td><td>D5 엔진 설계 초안 — 한 층 한 프로세스 · 구성요소 9개 · SQLite + JSONL · 로컬 HTTP + CLI tf · 하트비트 순서 · 사람 창구 = 최상위 연결부 · Python</td><td><span class="rec">채택</span></td></tr></table></section>
+<footer>taskforce · docs/ENGINE.md · D5 확정 · 2026-10-28</footer>
+</div></body></html>

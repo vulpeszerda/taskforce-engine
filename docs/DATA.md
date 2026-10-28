@@ -1,0 +1,135 @@
+# D4 데이터 계약 (초안)
+
+> 엔진이 저장하고 주고받는 데이터의 모양. 인터페이스(INTERFACE.md)의 봉투와 엔진(ENGINE.md)의 저장소를 필드 단위로 정한다.
+> **범위는 엔진의 데이터와 코어 모듈 종류의 body뿐이다.** 지식 층 구성·모듈 운영 노트·감사 리포트 양식은 각 모듈 내부 일이라 여기서 정하지 않는다(T-0019·T-0034).
+> 승인: **T-0089 결정 대기**. 공유본: `docs/html/data.html`
+
+## 1. 식별자
+
+| 무엇 | 형식 | 예 | 규칙 |
+|---|---|---|---|
+| 티켓 ID | `T-` + 6자리 연번 | `T-000123` | 층마다 따로 센다(층별 독립 프로젝트) |
+| 주소 | `/` + 모듈 ID | `/Leader`, `/M3` | 그 층 안에서만 뜻이 있다 |
+| 실행 ID | `R-` + 연번 | `R-004512` | 층마다 따로 |
+| 실행 토큰 | 무작위 32바이트(hex) | — | 실행마다 새로, 끝나면 무효. 로그·티켓에 남기지 않는다 |
+| trace | `<층 경로>:<티켓 ID>` — 처음 생긴 티켓 기준 | `/M3/a:T-000017` | 거울·블로커·올리기를 거쳐도 그대로 이어진다 |
+| 첨부 | `sha256:` + 해시 | `sha256:9f2c…` | 내용이 같으면 같은 참조 |
+
+## 2. 티켓 저장소 (`.taskforce/tickets.db`, SQLite)
+
+### tickets — 봉투(INTERFACE 3절) 그대로
+
+| 열 | 타입 | 설명 |
+|---|---|---|
+| `id` | TEXT PK | `T-000123` |
+| `from_addr` · `to_addr` | TEXT | 보낸 주소(엔진이 기입, `@timer`·`@engine`·`@self` 포함) · 받는 주소(주인) |
+| `queue` | TEXT | `inbox` / `backlog` — 보낸 주소에서 엔진이 정함(남 → inbox, `@self`·`@timer` → backlog) |
+| `kind` | TEXT | 받는 쪽이 선언한 종류 |
+| `priority` | TEXT | `P0`~`P3` |
+| `status` | TEXT | `todo` · `doing` · `done` · `dropped` · `cancelled` |
+| `body` | JSON | 받는 쪽 스키마로 검증된 내용 |
+| `result` | TEXT | 완료·포기 요약(주인이 적음) |
+| `trace` | TEXT | 1절 형식 |
+| `deadline` | 시각 | 선택 |
+| `run_id` | TEXT | doing일 때 잡고 있는 실행 |
+| `fail_count` | INT | 실행 실패 횟수(2면 dropped) |
+| `superseded_by` | TEXT | 대체된 경우 새 티켓 ID |
+| `mirror_of` | TEXT | 연결부가 만든 거울이면 반대편 티켓(바깥 층 경로 포함) |
+| `created_at` · `started_at` · `updated_at` | 시각 | `started_at`은 처음 doing이 된 때(꺼내는 순서에 씀) |
+
+### 관계 테이블
+
+| 테이블 | 열 | 뜻 |
+|---|---|---|
+| `blockers` | `ticket_id` · `blocker_id` · `resolved_at` · `outcome` | 티켓이 기다리는 티켓들. `outcome` = 블로커가 끝난 상태(done/dropped/cancelled) |
+| `refs` | `ticket_id` · `ref_id` | 전제 티켓(4-2절) |
+| `ticket_attachments` | `ticket_id` · `hash` · `name` | 티켓에 붙은 첨부 |
+| `log` | `ticket_id` · `seq` · `at` · `type` · `data`(JSON) | 티켓에 붙는 사건 — 아래 표 |
+
+**log 사건 종류**
+
+| type | 언제 | data |
+|---|---|---|
+| `blocker_resolved` | 블로커 하나가 끝남 | 블로커 ID · outcome · result · 첨부 참조 |
+| `deadline_passed` | 이 티켓 또는 블로커의 기한이 지남 | 대상 ID |
+| `premise_changed` | refs가 가리키는 티켓이 취소·포기·대체됨 | 대상 ID · 무엇이 바뀌었나 |
+| `change_request` | doing 중에 보낸 쪽·Leader가 `amend` | 바뀐 필드 |
+| `cancel_request` | doing 중에 `cancel` | 이유 |
+| `run_failed` | 잡고 있던 실행이 비정상 종료·생존 끊김 | 실행 ID · 종료 코드 |
+
+### 실행·모듈
+
+| 테이블 | 열 |
+|---|---|
+| `runs` | `id` · `module` · `mode` · `token_hash` · `started_at` · `last_alive_at` · `ended_at` · `exit_code` · `status`(running/ok/failed/lost) · `summary`(JSON) |
+| `modules` | `id` · `version` · `manifest`(JSON) · `registered_at` · `active` |
+| `timers` | `module` · `name` · `schedule` · `next_at` |
+| `attachments` | `hash` · `size` · `mime` · `created_by` · `created_at` — 파일은 `attachments/<hash>` |
+
+- 토큰은 해시만 저장한다(원문은 실행 환경변수에만).
+
+## 3. 관찰 기록 (`.taskforce/events.jsonl`)
+
+한 줄에 사건 하나, 덧붙이기만 한다. 보드·보고·AU 감사는 여기서 읽는다.
+
+```json
+{"at":"2026-10-28T09:00:00+09:00","type":"ticket.transition","ticket":"T-000123","from":"todo","to":"doing","by":"/ST","run":"R-004512"}
+```
+
+| type | 추가 필드 |
+|---|---|
+| `ticket.created` | ticket · from · to · kind · priority · trace |
+| `ticket.rejected` | from · to · kind · reason(검사기가 거절한 이유) |
+| `ticket.transition` | ticket · from · to(상태) · by · run |
+| `ticket.changed` | ticket · by · fields(amend·supersede·에이징) |
+| `blocker.resolved` | ticket · blocker · outcome |
+| `run.started` · `run.ended` · `run.lost` | run · module · (exit_code · duration · summary) |
+| `timer.fired` | module · name |
+| `deadline.passed` | ticket |
+| `incident` | module · run · reason |
+| `module.registered` · `module.deactivated` | module · version |
+
+- 내용(body·result)은 기록하지 않는다 — 크기·비밀 노출을 피하고, 필요하면 티켓 ID로 저장소에서 읽는다.
+
+## 4. 실행 요약 (모듈 → 엔진, stdout 마지막 줄, 선택)
+
+```json
+{"handled":["T-000123"],"note":"한 줄 메모","usage":{"agent":"claude","input_tokens":12000,"output_tokens":3400}}
+```
+- `usage`는 선택이다. 1단계는 모으기만 하고 막지 않는다(T-0061) — SDK 러너가 채운다.
+
+## 5. 코어 종류의 body (D3 MODULES 기준)
+
+스키마는 JSON Schema로 모듈이 관리한다(`schemas/<kind>.json`). 아래는 필수 필드만 적은 요약이다.
+
+| 종류 | 받는 곳 | 필수 | 선택 |
+|---|---|---|---|
+| `directive` | Leader | `text` | `refs` |
+| `decision` | Leader·사람 | `question` · `recommendation` · `reasons` | `options[]` · `attachments` |
+| `report` | Leader·사람 | `summary` | `period` · `items[]` · `direct_decisions[]`(Leader 정기 보고) |
+| `incident` | Leader | `module` · `reason` | `run` · `ticket` |
+| `improve` | 모든 모듈 | `observation` · `suggestion` | `evidence[]`(티켓·사건 참조) |
+| `audit-request` | AU | `target` · `suspicion` | — |
+| `design-request` | AR | `need` | `evidence[]` |
+| `build` | DV | `approval`(승인 결정 티켓 ID) · `design`(첨부) | — |
+| `engine-issue` | DV | `title` · `problem` | `evidence[]` |
+| `ops` | DV | `action` · `target` | — |
+| `record` | ST | `facts[]` · `source` | `tags[]` |
+| `recall` | ST | `query` | `scope` — 결과는 조회 팩 첨부 |
+| `signal` | LN | `subject`(티켓 참조) · `type`(result/feedback/retro) | `note` |
+| (구독 이름) | 구독한 모듈 | — | `scheduled_at`(엔진이 채움) |
+
+## 6. 사람 창구의 답변 형식 (1단계)
+
+결정 보드의 "답변 모아 복사"가 만드는 텍스트 — Leader가 받아 해당 티켓을 처리한다.
+```
+결정 보드 답변
+- T-000123 | 채택 | 코멘트
+- T-000124 | 수정 채택 | 어떻게 고칠지
+```
+선택값: `채택` · `수정 채택` · `기각` · `보류` · `번복`(Leader 결정에만).
+
+## 7. 열린 점
+
+- 보존 기간(관찰 기록·첨부를 언제 지우나) — D12.
+- 지식·감사 리포트 양식 — 각 모듈 내부.
