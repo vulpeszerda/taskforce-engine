@@ -27,7 +27,7 @@
 |---|---|
 | **`tf` 클라이언트** | 티켓 API 호출(Python 패키지 + CLI). `TF_*` 환경변수를 읽어 자동 설정 |
 | **headless claude 러너** | 이크란 방식: `claude -p --output-format stream-json --input-format stream-json --permission-mode acceptEdits --append-system-prompt <역할 프롬프트>`. 구독 인증을 위해 `CLAUDE*`·`ANTHROPIC*` 환경변수를 지우고, 작업 디렉터리는 모듈 홈. **멈춤 감지**(출력이 N분 없으면 끊음), **사용량 수집**(실행 요약 `usage`에 기록, T-0061) |
-| **모듈 홈 템플릿** | `MODULE.md`(역할 프롬프트) · `playbooks/` · `schemas/<kind>.json` · `module.toml` · `notes/`(운영 노트) |
+| **모듈 홈 템플릿** | `CHARTER.md`(R&R — 등록본, 모듈이 못 고침) · `RULES.md`(모듈 규칙) · `GOALS.md`(목표) · `MODULE.md`(플레이북) · `playbooks/` · `schemas/<kind>.json` · `module.toml` · `notes/`(운영 노트) — INTERFACE 2-2절 |
 | **리더 템플릿** | 꺼내기 → 직접 처리 또는 내부 워커에 분배 → 블로커 걸기 → 완료 보고. 회고 timer → `improve` |
 | **변경 관리 관례** | 홈을 git으로 관리하고, 자동 커밋 / 사람 승인 2단(T-0020)을 모듈이 골라 씀 |
 | **안쪽 층 키트** | 모듈 안에서 같은 엔진을 띄우는 설정 + 연결부 |
@@ -35,7 +35,7 @@
 
 ## D8. 첨부 · 모듈 홈
 
-- **모듈 홈 = 모듈 디렉터리**. 팩(원본 틀)을 `taskforce install`(또는 승인 후 DV의 `install`)로 `.taskforce/homes/<ID>/`에 복사해 만든다. 매니페스트·코드·역할·노트·작업 파일·안쪽 층(`inner/`)이 한곳에 있고, **프로젝트 버전 관리 밖**이다 — 모듈 내부의 변화는 홈 안에만, 이력이 필요하면 모듈이 홈에서 자기 git(T-0094). 내부(`run`·`timers`)는 모듈이 스스로 바꾸고, 계약은 추가=Leader 승인·빼기·변경·secrets=사람 승인 후 DV가 반영. 스스로 코드를 못 고치는 스크립트 모듈은 DV가 승인을 근거로 `tf install --upgrade <팩> --approval <티켓>`으로 팩의 코드를 홈에 넣는다(issue #26 — 코드만이면 Leader 승인, 계약이 바뀌면 위 규칙. 팩에 있는 파일만 덮어쓰고 상태·노트는 남김. daemon은 다시 켜질 때 반영). 다른 모듈 홈은 읽지도 쓰지도 않는다(1단계는 약속, 샌드박스는 나중).
+- **모듈 홈 = 모듈 디렉터리**. 팩(원본 틀)을 `taskforce install`(또는 승인 후 DV의 `install`)로 `.taskforce/homes/<ID>/`에 복사해 만든다. 매니페스트·코드·역할·노트·작업 파일·안쪽 층(`inner/`)이 한곳에 있고, **프로젝트 버전 관리 밖**이다 — 모듈 내부의 변화는 홈 안에만, 이력이 필요하면 모듈이 홈에서 자기 git(T-0094). 내부(`run`·`timers`)는 모듈이 스스로 바꾸고, 계약은 추가=Leader 승인·빼기·변경·secrets=사람 승인 후 DV가 반영. 스스로 코드를 못 고치는 스크립트 모듈은 DV가 승인을 근거로 `tf install --upgrade <팩> --approval <티켓>`으로 팩의 코드를 홈에 넣는다(issue #26 — 코드만이면 Leader 승인, 계약이 바뀌면 위 규칙. 팩에 있는 파일만 덮어쓰고 상태·노트는 남김. daemon은 다시 켜질 때 반영). **R&R(`CHARTER.md`)은 계약처럼 등록본을 쓴다**(issue #54) — 그 층 Leader가 승인(`body.module`·`body.charter`, Leader 자신은 사람)하면 DV가 `tf update-charter <모듈> --approval <티켓>`으로 반영하고, Leader는 사건 `module.charter_updated`를 사람 보고에 넣는다. `CHARTER.md` 없이 설치된 모듈의 첫 등록도 같은 길(또는 팩에 넣고 `install --upgrade`). 규칙(`RULES.md`)·목표(`GOALS.md`)는 모듈이 직접 고치고 바뀌면 `module.rules_changed`·`module.goals_changed`가 남는다. 다른 모듈 홈은 읽지도 쓰지도 않는다(1단계는 약속, 샌드박스는 나중).
 - **첨부**: 티켓 API로 올리면 내용 해시로 저장(변경 불가). 그 첨부가 실린 티켓의 보낸 쪽·받는 쪽만 읽을 수 있고, 블로커 해소로 결과가 복사되면 기다리던 티켓 주인도 읽는다.
 - **보존**: D12.
 
@@ -68,7 +68,7 @@
 ## D11. 확장 · 셀프 호스팅
 
 - **프로젝트 = 층 0 하나**: `projects/<이름>/`에 자기 `.taskforce/`(티켓·홈·기록)를 두고 `taskforce run --project projects/<이름>`으로 띄운다. 프로젝트마다 Leader·AU 등 코어 모듈을 **같은 프로그램으로 따로 등록**한다. 사람은 각 프로젝트 층 0의 바깥이다.
-- **모듈 팩**: `taskforce/packs/<ID>/` 디렉터리 하나(tf 패키지에 함께 설치됨, 이름만으로 설치 가능) = 모듈의 원본 틀(`module.toml` + `MODULE.md` + 코드 + `schemas/`). 팩은 배포물이라 버전 관리되고, 프로젝트는 팩을 골라 **설치**한다(홈으로 복사) — 설치는 생애주기(D13)대로 사람 승인. 설치 뒤의 변화는 홈 안에만 있다.
+- **모듈 팩**: `taskforce/packs/<ID>/` 디렉터리 하나(tf 패키지에 함께 설치됨, 이름만으로 설치 가능) = 모듈의 원본 틀(`module.toml` + `CHARTER.md` + `RULES.md` + `GOALS.md` + `MODULE.md` + 코드 + `schemas/`). 팩은 배포물이라 버전 관리되고, 프로젝트는 팩을 골라 **설치**한다(홈으로 복사) — 설치는 생애주기(D13)대로 사람 승인. 설치 뒤의 변화는 홈 안에만 있다.
 - **플랫폼 = 프로젝트 #0 = tftf**: tf를 개선하기 위한 tf 인스턴스를 `~/workspace/tftf`에 띄운다(2026-10-28 분리 — tf 실행본은 그 안의 클론, main만). 모듈 추가·개선·문서는 자기 티켓으로 처리하고, 엔진 문제는 `taskforce-engine` issue로 올리고 DV가 PR·자동 머지로 처리한다(T-0101 — 5분 감시 모듈이 넘김).
 - biz-wiz는 2단계 **프로젝트 #1** — 1단계 완료 후 시작.
 

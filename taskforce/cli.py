@@ -18,9 +18,12 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce housekeep <project>                                     # 보존 정리·tickets.db 사본을 지금 바로
   taskforce pause <project> <module> [--reason ..] · taskforce resume <project> <module>   # 모듈 멈추기·다시 켜기
   taskforce restart <project> [--reason ..]                             # 도는 실행이 끝나면 엔진이 스스로 다시 뜸
+  taskforce rules <project> [module]                                    # 그 모듈 기준으로 쌓은 규칙(위가 우선)
+  taskforce charter <project> <module> [--apply]                        # R&R 등록본·홈 비교 / 사람 권한으로 반영
 
 tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
-  tf next | inbox | backlog | dir | alive | rules
+  tf next | inbox | backlog | dir | alive
+  tf rules [module]                                                     # 나에게 쌓인 규칙(위가 우선) — 다른 모듈 기준은 Leader·AU만
   tf subscribe [--since-seq N] [--on 접두어 …] [--timeout 20]           # Leader·AU — seq N 다음 사건(없으면 기다림)
   tf take <id> · tf done <id> [result] · tf drop <id> [reason] · tf show <id>
   tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(스레드에도 쌓임)
@@ -32,6 +35,8 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf attach <file> · tf fetch <ref> <out>
   tf pause <module> [--reason ..] · tf resume <module> [--reason ..]   # Leader만
   tf restart [reason]                                                  # 등록 담당·Leader만 — 엔진 재시작 요청
+  tf charter [module]                                                  # R&R(CHARTER.md) 등록본·홈 비교와 sha256
+  tf update-charter <module> --approval <T-…>                          # 등록 담당만 — Leader 승인(body.charter) 뒤 R&R 반영
 """
 import argparse
 import base64
@@ -76,6 +81,9 @@ def engine_main(argv=None):
     for n in ("pause", "resume"):
         p = sub.add_parser(n); p.add_argument("project"); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("restart"); p.add_argument("project"); p.add_argument("--reason", default="")
+    p = sub.add_parser("rules"); p.add_argument("project"); p.add_argument("module", nargs="?")
+    p = sub.add_parser("charter"); p.add_argument("project"); p.add_argument("module")
+    p.add_argument("--apply", action="store_true")  # 홈의 CHARTER.md를 사람 권한으로 등록본에 반영
     p = sub.add_parser("dashboard"); p.add_argument("project"); p.add_argument("--port", type=int, default=8787)
     p.add_argument("--base-path", default=""); p.add_argument("--allow-host", action="append", default=[])
     p = sub.add_parser("hub"); p.add_argument("--config", default=None)
@@ -118,6 +126,11 @@ def engine_main(argv=None):
             _print(getattr(Engine(a.project), a.cmd)("@outer", a.module, a.reason))
         elif a.cmd == "restart":
             _print(Engine(a.project).request_restart("@outer", a.reason))
+        elif a.cmd == "rules":
+            print(Engine(a.project).rules("/" + a.module.lstrip("/") if a.module else None)["text"] or "(규칙 없음)")
+        elif a.cmd == "charter":
+            e = Engine(a.project)
+            _print(e.update_charter("@outer", a.module, None) if a.apply else e.charter(a.module))
         elif a.cmd == "run":
             from .server import Service
             if Service(Engine(a.project)).serve(beat=a.beat):
@@ -215,8 +228,9 @@ def hub_main(a):
 def tf_main(argv=None):
     ap = argparse.ArgumentParser(prog="tf", description="taskforce 티켓 API(모듈용)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for n in ("next", "claim", "inbox", "backlog", "dir", "alive", "rules"):
+    for n in ("next", "claim", "inbox", "backlog", "dir", "alive"):
         sub.add_parser(n)
+    sub.add_parser("rules").add_argument("module", nargs="?")  # 다른 모듈 기준은 Leader·AU만
     sub.add_parser("wait").add_argument("--timeout", type=float, default=20)
     for n in ("take", "show"):
         sub.add_parser(n).add_argument("id")
@@ -238,6 +252,8 @@ def tf_main(argv=None):
     p = sub.add_parser("subscribe"); p.add_argument("--since-seq", type=int); p.add_argument("--on", nargs="+")
     p.add_argument("--timeout", type=float, default=20)
     p = sub.add_parser("update-contract"); p.add_argument("module"); p.add_argument("--approval", required=True)
+    sub.add_parser("charter").add_argument("module", nargs="?")
+    p = sub.add_parser("update-charter"); p.add_argument("module"); p.add_argument("--approval", required=True)
     p = sub.add_parser("install"); p.add_argument("pack"); p.add_argument("--approval", required=True)
     p.add_argument("--upgrade", action="store_true")  # 이미 설치된 모듈의 코드를 팩으로 갱신(issue #26)
     for n in ("pause", "resume"):
@@ -256,7 +272,7 @@ def tf_main(argv=None):
         elif a.cmd == "dir":
             r = c.call("directory")
         elif a.cmd == "rules":
-            print(c.call("rules")["text"] or "(층 규칙 없음)")
+            print((c.call("rules", module=a.module) if a.module else c.call("rules"))["text"] or "(규칙 없음)")
             return 0
         elif a.cmd == "take":
             r = c.call("take", id=a.id)
@@ -289,6 +305,10 @@ def tf_main(argv=None):
             r = c.call("subscribe", since_seq=a.since_seq, on=a.on, timeout=a.timeout)
         elif a.cmd == "update-contract":
             r = c.call("update_contract", module=a.module, approval=a.approval)
+        elif a.cmd == "charter":
+            r = c.call("charter", module=a.module)
+        elif a.cmd == "update-charter":
+            r = c.call("update_charter", module=a.module, approval=a.approval)
         elif a.cmd == "install":
             r = c.call("upgrade" if a.upgrade else "install", pack=os.path.abspath(a.pack) if os.path.exists(a.pack) else a.pack, approval=a.approval)
         elif a.cmd in ("pause", "resume"):

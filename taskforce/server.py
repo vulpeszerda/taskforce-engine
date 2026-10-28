@@ -74,7 +74,11 @@ class Service:
         if op == "directory":
             return self.e.directory()
         if op == "rules":
-            return self.e.rules()
+            return self.e.rules_for(actor, args.get("module"))  # 부른 모듈 기준으로 쌓은 규칙(issue #54)
+        if op == "charter":
+            return self.e.charter(args.get("module") or actor.lstrip("/"))
+        if op == "update_charter":
+            return self.e.update_charter(actor, args["module"], args.get("approval"))
         if op == "observe":
             return self.e.observe(actor, args.get("since"), args.get("limit", 200), args.get("type"))
         if op == "subscribe":  # 실시간 구독(issue #45) — 순번 since_seq 다음 사건을 롱 폴링으로

@@ -187,7 +187,10 @@ flowchart LR
 - 위로: 안쪽 `escalate`는 안쪽 거울 U + 바깥 decision D. D가 끝나면 U가 끝난다.
 - 생존: 안쪽 하트비트가 돌 때마다 바깥에 생존 신호. 끊기면 바깥 규칙대로.
 - 사람 창구(7절)는 연결부와 같은 모양 — 반대편이 엔진이 아니라 사람일 뿐이다.
-- 층 규칙: 연결부가 바깥의 `rules`(이어받은 것 + 바깥 자신의 것)를 안쪽 `.taskforce/rules.inherited.md`로 내려 준다(10초 간격, 바뀔 때만). 안쪽 `rules`는 이어받은 것 → 자기 것 순서로 합쳐 준다(T-0099, 엔진 #21).
+- 규칙(엔진 #21·#54): 연결부가 바깥에 이 모듈(M3) 이름으로 `rules`를 불러, 쌓인 것 중 `inheritable`(바깥 층 규칙 + M3의 R&R 등록본 + M3의 `RULES.md`)을
+  안쪽 `.taskforce/rules.inherited.md`로, `goals`(M3의 `GOALS.md`)를 안쪽 `.taskforce/goals.inherited.md`로 내려 준다(10초 간격, 바뀔 때만).
+  안쪽 `rules`는 이어받은 것 → 안쪽 층 규칙 → 안쪽 모듈의 R&R → 규칙 → 목표 순서로 쌓는다(안쪽 Leader는 자기 `GOALS.md`가 없으면 이어받은 목표).
+  옛 바깥 엔진(`inheritable` 없음)이면 `text` 전체를 이어받는다(INTERFACE 2-2절).
 
 ## 10. 구현 언어와 범위
 

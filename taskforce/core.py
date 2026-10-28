@@ -110,7 +110,7 @@ class Engine:
         gi = os.path.join(d, ".gitignore")
         if not os.path.exists(gi):
             with open(gi, "w") as f:
-                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nbackups/\nhomes/\napi.sock\nrules.inherited.md\n")
+                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nbackups/\nhomes/\napi.sock\nrules.inherited.md\ngoals.inherited.md\n")
         return Engine(project)
 
     # ------------------------------------------------------------------ 관찰 기록
@@ -271,39 +271,175 @@ class Engine:
     def _hook_resumed(self, hook, skipped):
         self.event("hook.resumed", hook=hook["index"], skipped=skipped)
 
-    # ------------------------------------------------------------------ 층 규칙 (issue #21)
-    def rules(self):
-        """그 층의 모든 모듈이 따르는 규칙 — 사람이 쓰는 rules.md와 바깥 층에서 이어받은 rules.inherited.md.
-        엔진은 전달만 한다(지켰는지 판단하지 않는다). 모듈은 읽기만 할 수 있다."""
-        def read(name):
-            p = os.path.join(self.dir, name)
-            if not os.path.exists(p):
-                return ""
-            with open(p, encoding="utf-8") as f:
-                return f.read().strip()
-        inherited, local = read("rules.inherited.md"), read("rules.md")
-        parts = []
-        if inherited:
-            parts.append("# 바깥 층에서 이어받은 규칙 (이 층에서 바꿀 수 없음)\n\n" + inherited)
-        if local:
-            parts.append("# 이 층의 규칙\n\n" + local)
-        return {"inherited": inherited, "local": local, "text": "\n\n".join(parts)}
+    # ------------------------------------------------------------------ 규칙 체계 (issue #21·#54)
+    # 위에서부터 겹쳐 쌓는다(위가 우선, 아래는 더 엄격하게만): 이어받은 규칙 → 이 층 규칙 → 모듈 R&R(등록본)
+    # → 모듈 규칙 → 모듈 목표. 엔진은 쌓아서 전달만 한다 — 지켰는지·부딪히는지 판단하지 않는다(충돌은 AU가 감사에서).
+    CHARTER, MOD_RULES, GOALS = "CHARTER.md", "RULES.md", "GOALS.md"
+    INHERITED_RULES, INHERITED_GOALS = "rules.inherited.md", "goals.inherited.md"
 
-    def set_inherited_rules(self, text):
-        """연결부가 바깥 층의 규칙(합친 text)을 안쪽 층에 내려 준다. 바뀌었을 때만 쓴다."""
-        p = os.path.join(self.dir, "rules.inherited.md")
+    @staticmethod
+    def _read(path):
+        if not path or not os.path.exists(path):
+            return ""
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+
+    @staticmethod
+    def _hash(text):
+        return hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None
+
+    @staticmethod
+    def _first_line(text):
+        for line in (text or "").splitlines():
+            if line.strip():
+                return line.strip()[:200]
+        return ""
+
+    def rules(self, actor=None):
+        """actor 기준으로 쌓은 규칙. 모듈이 아니면(사람·엔진) 층의 규칙(이어받은 것 + rules.md)만.
+        items: [{priority(1이 가장 우선), kind, source, editable, text}] · text: 쌓은 전문 ·
+        inheritable: 안쪽 층에 이어 줄 몫(목표 뺀 전부) · goals: 이 모듈의 목표(안쪽 Leader의 기본 목표가 됨)."""
+        inherited = self._read(os.path.join(self.dir, self.INHERITED_RULES))
+        local = self._read(os.path.join(self.dir, "rules.md"))
+        items = []
+        if inherited:
+            items.append({"kind": "inherited", "source": "바깥 층에서 이어받은 규칙 (이 층에서 바꿀 수 없음)",
+                          "editable": False, "text": inherited})
+        if local:
+            items.append({"kind": "layer", "source": "이 층의 규칙 (rules.md — 이 층의 바깥이 정함)",
+                          "editable": False, "text": local})
+        m = self.store.module(actor[1:]) if actor and actor.startswith("/") else None
+        goals = ""
+        if m:
+            mid, root = m["id"], m["root"]
+            charter = (self.store.meta_get(f"charter:{mid}") or {}).get("text", "")
+            if charter:
+                items.append({"kind": "charter", "editable": False, "text": charter,
+                              "source": f"/{mid}의 R&R (CHARTER.md 등록본 — 모듈이 못 고침, 바꾸려면 Leader에 decision)"})
+            own = self._read(os.path.join(root, self.MOD_RULES))
+            if own:
+                items.append({"kind": "rules", "editable": True, "text": own,
+                              "source": f"/{mid}의 규칙 (RULES.md — 모듈이 직접 고침)"})
+            goals, src = self._read(os.path.join(root, self.GOALS)), "GOALS.md"
+            if not goals and actor == self.cfg["leader"]:
+                goals, src = self._read(os.path.join(self.dir, self.INHERITED_GOALS)), "바깥 모듈이 넘겨준 기본값"
+            if goals:
+                items.append({"kind": "goals", "editable": True, "text": goals,
+                              "source": f"/{mid}의 목표 ({src} — 모듈이 R&R 범위 안에서 직접 고침)"})
+        for i, it in enumerate(items, 1):
+            it["priority"] = i
+
+        def join(xs):
+            return "\n\n".join(f"# [{x['priority']}] {x['source']}\n\n{x['text']}" for x in xs)
+        return {"inherited": inherited, "local": local, "items": items, "text": join(items),
+                "inheritable": join([x for x in items if x["kind"] != "goals"]), "goals": goals}
+
+    def rules_for(self, actor, module=None):
+        """API용 — 기본은 부른 모듈 기준. 다른 모듈 기준(module)은 그 층 Leader·AU만(감사·R&R 승인에 쓴다)."""
+        if module and "/" + module.lstrip("/") != actor:
+            if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
+                raise TFError("다른 모듈의 규칙은 Leader·AU만 볼 수 있어요")
+            if not self.store.module(module.lstrip("/")):
+                raise TFError(f"{module} 모듈이 없어요")
+            return self.rules("/" + module.lstrip("/"))
+        return self.rules(actor)
+
+    def _set_inherited(self, name, text, event):
+        p = os.path.join(self.dir, name)
         text = (text or "").strip()
-        old = None
-        if os.path.exists(p):
-            with open(p, encoding="utf-8") as f:
-                old = f.read().strip()
+        old = self._read(p) if os.path.exists(p) else None
         if old == text:
             return False
         with open(p + ".tmp", "w", encoding="utf-8") as f:
             f.write(text + "\n" if text else "")
         os.replace(p + ".tmp", p)
-        self.event("rules.inherited", chars=len(text))
+        self.event(event, chars=len(text))
         return True
+
+    def set_inherited_rules(self, text):
+        """연결부가 바깥에서 쌓인 규칙(바깥 규칙 + 이 모듈의 R&R·규칙)을 안쪽 층에 내려 준다. 바뀌었을 때만 쓴다."""
+        return self._set_inherited(self.INHERITED_RULES, text, "rules.inherited")
+
+    def set_inherited_goals(self, text):
+        """연결부가 바깥 모듈의 목표를 안쪽 Leader의 기본 목표로 내려 준다(안쪽 Leader에 GOALS.md가 있으면 그것이 먼저)."""
+        return self._set_inherited(self.INHERITED_GOALS, text, "goals.inherited")
+
+    # --- 모듈 R&R(CHARTER.md): 등록본만 쓴다. 홈에서 고쳐도 반영되지 않고, Leader 승인 뒤 등록 담당이 update_charter ---
+    def charter(self, mid):
+        """등록본과 홈의 CHARTER.md — Leader가 승인 decision의 body.charter(sha256 앞 12자)를 쓸 때 본다."""
+        m = self.store.module(mid)
+        if not m:
+            raise TFError(f"{mid} 모듈이 없어요")
+        reg = self.store.meta_get(f"charter:{mid}") or {}
+        home = self._read(os.path.join(m["root"], self.CHARTER))
+        return {"module": mid, "registered": reg.get("text", ""), "registered_hash": reg.get("hash"),
+                "registered_at": reg.get("at"), "approval": reg.get("approval"),
+                "home": home, "home_hash": self._hash(home), "differs": home != reg.get("text", "")}
+
+    def _set_charter(self, mid, text, by, approval=None, event="module.charter_updated"):
+        old = self.store.meta_get(f"charter:{mid}")
+        with self.lock, self.store.tx():
+            self.store.meta_set(f"charter:{mid}", {"text": text, "hash": self._hash(text), "by": by,
+                                                   "approval": approval, "at": _now_iso(self.clock())} if text else None)
+            self.store.meta_set(f"charter_warned:{mid}", None)
+        self.event(event, module=mid, by=by, approval=approval, first=not (old or {}).get("text"),
+                   hash=(self._hash(text) or "")[:12] or None, summary=self._first_line(text) or "(R&R 지움)")
+
+    def _check_charter_approval(self, approval, mid, text):
+        """R&R 변경 승인: 그 층 Leader가 done 한 decision(body.module, body.charter). Leader 자신의 R&R은 사람 승인.
+        body.charter는 승인한 CHARTER.md 전문 또는 sha256 앞 12자 이상 — 승인한 것과 다른 내용이 반영되지 않게."""
+        t = self._check_approval(approval, mid, "human" if "/" + mid == self.cfg["leader"] else "leader")
+        want = (t["body"] or {}).get("charter")
+        if not isinstance(want, str) or not want.strip():
+            raise TFError("승인 티켓에 body.charter(승인한 CHARTER.md 전문 또는 sha256 앞 12자 이상)가 있어야 해요")
+        want, h = want.strip(), self._hash(text) or ""
+        if not (want == text or (len(want) >= 12 and h.startswith(want.lower()))):
+            raise TFError(f"승인한 R&R(body.charter)이 반영할 CHARTER.md와 달라요(지금 sha256 {h[:12] or '없음'})")
+
+    def update_charter(self, actor, mid, approval):
+        """홈의 CHARTER.md를 등록본으로 — 등록 담당(DV) 또는 바깥(사람)만. 처음 등록(옛 설치본 옮기기)도 같은 길.
+        반영되면 module.charter_updated — Leader는 이것을 사람에게 가는 보고에 반드시 넣는다."""
+        if actor not in (self.cfg["registrar"], "@outer"):
+            raise TFError(f"R&R 반영은 등록 담당({self.cfg['registrar']})만 해요")
+        c = self.charter(mid)
+        if not c["differs"]:
+            raise TFError("바뀐 R&R이 없어요(홈의 CHARTER.md가 등록본과 같아요)")
+        if actor != "@outer":
+            self._check_charter_approval(approval, mid, c["home"])
+        self._set_charter(mid, c["home"], actor, approval)
+        self._changed()
+        return {"module": mid, "first": not c["registered"], "hash": (c["home_hash"] or "")[:12] or None}
+
+    def _watch_home_docs(self, mid, root):
+        """깨울 때마다: R&R이 등록본과 다르면 Leader에 incident(내용마다 한 번), 규칙·목표가 바뀌면 사건을 남긴다."""
+        reg = (self.store.meta_get(f"charter:{mid}") or {}).get("text", "")
+        home = self._read(os.path.join(root, self.CHARTER))
+        if home != reg:
+            sig = self._hash(home) or "-"
+            if self.store.meta_get(f"charter_warned:{mid}") != sig:
+                with self.store.tx():
+                    self.store.meta_set(f"charter_warned:{mid}", sig)
+                first = not reg
+                self.event("module.charter_drift", module=mid, by="@engine", first=first,
+                           reason="홈의 CHARTER.md가 등록본과 달라요(반영 전까지 등록본으로 동작)")
+                self.incident(mid, ("홈에 CHARTER.md(R&R)가 생겼는데 아직 등록되지 않았어요" if first else
+                                    "홈의 CHARTER.md(R&R)가 등록본과 달라요") +
+                              f" — 반영 전까지 {'R&R 없이' if first else '등록본으로'} 동작해요. R&R은 모듈이 못 고쳐요. "
+                              "바꾸려면 Leader가 승인 decision(body.module, body.charter = 승인한 내용의 sha256 앞 12자)을 "
+                              "남기고 등록 담당이 update_charter로 반영해요")
+        elif self.store.meta_get(f"charter_warned:{mid}"):
+            with self.store.tx():
+                self.store.meta_set(f"charter_warned:{mid}", None)
+        for name, key in ((self.MOD_RULES, "rules"), (self.GOALS, "goals")):
+            text = self._read(os.path.join(root, name))
+            h, old = self._hash(text) or "-", self.store.meta_get(f"{key}_hash:{mid}")
+            if old == h:
+                continue
+            with self.store.tx():
+                self.store.meta_set(f"{key}_hash:{mid}", h)
+            if old is not None:  # 처음 본 것(등록 전부터 있던 것)은 기록만
+                self.event(f"module.{key}_changed", module=mid, chars=len(text),
+                           summary=self._first_line(text) or "(지움)")
 
     # ------------------------------------------------------------------ 레지스트리
     def register(self, manifest_path):
@@ -318,6 +454,15 @@ class Engine:
             self.store.meta_set(f"pause_info:{m['id']}", None)
             self._set_timers(db, m["id"], m["timers"])
         self.event("module.registered", module=m["id"], version=m["version"])
+        # R&R은 처음 등록할 때만 등록본으로 저장한다 — 다시 등록해도(연결부가 안쪽 모듈을 매번 등록) 덮어쓰지 않는다
+        charter = self._read(os.path.join(m["root"], self.CHARTER))
+        if charter and not self.store.meta_get(f"charter:{m['id']}"):
+            self._set_charter(m["id"], charter, "@engine", event="module.charter_registered")
+        with self.store.tx():
+            for name, key in ((self.MOD_RULES, "rules"), (self.GOALS, "goals")):
+                if self.store.meta_get(f"{key}_hash:{m['id']}") is None:
+                    self.store.meta_set(f"{key}_hash:{m['id']}",
+                                        self._hash(self._read(os.path.join(m["root"], name))) or "-")
         if was_paused:
             self.event("module.resumed", module=m["id"], by="@engine", reason="재등록")
         return m["id"]
@@ -412,6 +557,8 @@ class Engine:
             if not force:
                 raise TFError(f"{m['id']}는 이미 설치돼 있어요(홈: {home})")
             shutil.rmtree(home)
+            with self.store.tx():  # 새로 설치 = 팩의 R&R을 새 등록본으로
+                self.store.meta_set(f"charter:{m['id']}", None)
         shutil.copytree(src, home, ignore=shutil.ignore_patterns(".git", "__pycache__", ".taskforce", "inner"))
         mid = self.register(os.path.join(home, "module.toml"))
         self.event("module.installed", module=mid, pack=src, replaced=force)
@@ -447,6 +594,7 @@ class Engine:
             raise TFError("이 변경은 사람 승인(@up으로 올라간 decision)이 필요해요")
         if need == "leader" and not (by_up or by_leader):
             raise TFError("이 변경은 Leader 승인(Leader가 done 한 decision)이 필요해요")
+        return t
 
     def update_contract(self, actor, mid, approval):
         """다시 등록 — 등록 담당(DV) 또는 바깥(사람)만. 무엇이 바뀌었는지로 필요한 승인 수준을 기계적으로 정한다."""
@@ -501,6 +649,11 @@ class Engine:
         need = "human" if (d["removed"] or d["changed"] or d["secrets_changed"]) else "leader"
         if actor != "@outer":
             self._check_approval(approval, mid, need)
+        # 팩에 CHARTER.md가 있고 등록본과 다르면 R&R 변경(처음 등록 포함, issue #54) — R&R 승인(body.charter)이 따로 필요
+        charter = self._read(os.path.join(src, self.CHARTER))
+        charter_changed = bool(charter) and charter != (self.store.meta_get(f"charter:{mid}") or {}).get("text", "")
+        if charter_changed and actor != "@outer":
+            self._check_charter_approval(approval, mid, charter)
         files = []
         for root, dirs, names in os.walk(src):
             dirs[:] = sorted(x for x in dirs if x not in self.UPGRADE_SKIP)
@@ -517,8 +670,10 @@ class Engine:
                 os.makedirs(os.path.dirname(t), exist_ok=True)
                 shutil.copy2(s, t)
                 files.append(rel)
-        if not files:
+        if not files and not charter_changed:
             raise TFError("팩과 홈의 코드가 같아요 — 바꿀 것이 없어요")
+        if charter_changed:
+            self._set_charter(mid, charter, actor, approval)
         reg = mf.load(os.path.join(home, "module.toml"))
         with self.lock, self.store.tx() as db:
             db.execute("UPDATE modules SET manifest=?, version=? WHERE id=?",
@@ -530,7 +685,7 @@ class Engine:
                    added=d["added"], removed=d["removed"], changed=d["changed"], secrets_changed=d["secrets_changed"])
         self._changed()
         return {"module": mid, "version": reg["version"], "files": files, "contract_changed": contract,
-                "restart_needed": reg["run"]["mode"] == "daemon"}
+                "charter_changed": charter_changed, "restart_needed": reg["run"]["mode"] == "daemon"}
 
     def deactivate(self, mid):
         with self.lock, self.store.tx() as db:
@@ -549,6 +704,7 @@ class Engine:
         계약(accepts·secrets)은 등록값 유지 — 바꾸려면 다시 등록(사람 승인). 달라졌으면 Leader에 알린다."""
         m = self.store.module(mid)
         snap = m["manifest"]
+        self._watch_home_docs(mid, m["root"])  # R&R 등록본과 다른지, 규칙·목표가 바뀌었는지(issue #54)
         try:
             live = mf.load(os.path.join(m["root"], "module.toml"))
         except (OSError, mf.ManifestError) as ex:

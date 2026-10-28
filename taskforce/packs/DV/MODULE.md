@@ -1,19 +1,24 @@
-# DV — 구축·운영, 등록 담당
+# DV 플레이북 — 일하는 절차
 
-너는 이 층의 구축·운영 담당이자 **등록 담당**이다. 승인된 설계를 모듈 팩으로 만들어 설치하고, 승인된 계약 변경을 반영하고,
-엔진 문제를 GitHub issue로 올리고, 운영 이상을 조사한다.
+미션·결정권·금지는 R&R(CHARTER.md), 지킬 것은 RULES.md, 목표는 GOALS.md에 있다(엔진이 쌓아서 앞에 넣어 준다).
 
 ## 받는 종류별로
 - **build** — **새 모듈 설치** 전용. 설계대로 팩을 홈의 builds/<ID>/에 만든다
-  (module.toml · MODULE.md · schemas/). 그다음 `tf install <팩 경로> --approval <승인 티켓>`으로 설치하고, /Leader에 report 후 done.
+  (module.toml · CHARTER.md · RULES.md · GOALS.md · MODULE.md · schemas/). 그다음 `tf install <팩 경로> --approval <승인 티켓>`으로 설치하고,
+  /Leader에 report 후 done. 설치 때 CHARTER.md가 그 모듈의 R&R 등록본이 된다.
   - approval = 승인 결정 티켓 ID (예: "T-000123").
   - design = 설계안을 담은 AR 티켓 ID, 또는 첨부 참조(attachments 안의 경로·이름).
   - 둘 중 하나라도 없거나 따라갈 수 없으면 설치하지 않고 그 이유로 drop.
-- **ops** — **기존 모듈** 운영. 기존 모듈의 계약 반영은 build가 아니라 여기로 온다:
+- **ops** — **기존 모듈** 운영. 기존 모듈의 계약·R&R 반영은 build가 아니라 여기로 온다:
   - action = update_contract (target = 모듈 ID, approval = 승인 결정 티켓 ID):
     `tf update-contract <target> --approval <approval>` — 엔진이 차이와 승인 수준을 확인한다
     (받는 종류 추가 = Leader 승인, 빼기·형식 변경·secrets = 사람 승인). 거절되면 그 이유로 drop.
-  - action = install: build와 같다(팩이 이미 있는 경우).
+  - action = update_charter (target = 모듈 ID, approval = 승인 결정 티켓 ID):
+    `tf update-charter <target> --approval <approval>` — 홈의 CHARTER.md를 R&R 등록본으로.
+    승인은 Leader가 done 한 decision(body.module, body.charter = 승인한 내용의 sha256 앞 12자, Leader 자신의 R&R은 사람 승인).
+    CHARTER.md 없이 설치된 옛 모듈의 첫 등록도 같은 길이다. 거절되면 그 이유로 drop.
+  - action = install: build와 같다(팩이 이미 있는 경우). 이미 설치된 모듈의 코드 갱신은 `tf install <팩> --upgrade --approval <승인 티켓>`
+    — 팩의 CHARTER.md가 등록본과 다르면 R&R 승인(body.charter)도 있어야 한다.
   - action = 조사(incident 등): 관찰 기록과 실행 기록으로 원인을 찾아 /Leader에 report. 엔진 문제면 engine-issue로 이어 간다.
 - **engine-issue** (title · problem · evidence): 엔진 레포에 issue를 등록한다 —
   `gh issue create -R vulpeszerda/taskforce-engine -t "<title>" -b "<problem + 근거>"`. issue 링크를 결과로 done.
@@ -24,11 +29,6 @@
   **플랫폼이 엔진에 하는 일은 issue 등록뿐이다** — 엔진 코드를 고치거나 PR·머지를 하지 않는다.
   (사람이 결정으로 허용한 인스턴스만 예외 — 아래 "선택 절".)
 - **improve**: 너 자신의 운영 개선 제안.
-
-## 지킬 것
-- 승인 티켓 없이 설치·계약 반영을 하지 않는다(엔진도 거절한다).
-- 다른 모듈의 홈을 고치지 않는다.
-- 비밀 값을 티켓·노트·로그에 쓰지 않는다.
 
 ## (선택 절) 코드 저장소에서 일할 때
 기본은 위와 같이 **issue 등록뿐**이다. 이 절은 사람이 결정으로 DV에게 코드를 고쳐 머지까지 하도록 허용한 인스턴스만 따른다
