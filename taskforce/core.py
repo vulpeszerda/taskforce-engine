@@ -29,7 +29,7 @@ NOTE_MAX = 4000  # 진행 스레드 항목 하나의 최대 길이(issue #46)
 ERROR_MAX = 2000  # 실행 실패 때 스레드에 싣는 에러 메시지 최대 길이
 LOG_MAX = 200_000  # 실행 로그 열람(run_logs) 때 stdout·stderr를 끝에서 이만큼(바이트)까지
 UP_KINDS = ("decision", "report")  # 바깥(사람)이 받는 종류(DATA 5절)
-UPGRADE_CRON = "17 4,16 * * *"  # 자동 업그레이드 기본 주기 — 하루 두 번(issue #122)
+UPGRADE_CRON = "*/5 * * * *"  # 자동 업그레이드 기본 주기 — 5분(확인은 git ls-remote 한 번, issue #122·#130)
 
 DEFAULT_CONFIG = """# taskforce 층 설정 (OPERATIONS D12 기본값)
 layer = "/"
@@ -51,9 +51,9 @@ backup_keep = 7           # 남길 사본 수
 # 있으면 `tf share <파일>`이 첨부하고 링크를 돌려준다(없으면 첨부만 하고 링크는 없다).
 # share = ["share-file"]
 
-# 자동 업그레이드(issue #122) — 이 주기로 새 tf를 확인해 올리고, 새 버전이 안 뜨면 되돌린다. 없으면 하루 두 번.
+# 자동 업그레이드(issue #122) — 이 주기로 새 tf를 확인해 올리고, 새 버전이 안 뜨면 되돌린다. 없으면 5분마다.
 # [upgrade]
-# cron = "17 4,16 * * *"
+# cron = "*/5 * * * *"
 
 # 훅 — 관찰 기록 사건을 바깥 프로그램에 전달(docs/ENGINE.md 5-1절). 사람만 바꾼다.
 # [[hooks]]
@@ -715,10 +715,14 @@ class Engine:
         if not self.auto_upgrade or (self._upgrading and self._upgrading.is_alive()) or self.restart_request():
             return
         due = self.store.meta_get("upgrade:next_at")
+        nxt = cron.next_after(self.cfg["upgrade_cron"], now)
         if due is not None and now < due:
+            if due > nxt:  # 주기가 짧아졌다(옛 설정·옛 기본값으로 잡은 시각) — 지금 주기로 다시(issue #130)
+                with self.store.tx():
+                    self.store.meta_set("upgrade:next_at", nxt)
             return
         with self.store.tx():
-            self.store.meta_set("upgrade:next_at", cron.next_after(self.cfg["upgrade_cron"], now))
+            self.store.meta_set("upgrade:next_at", nxt)
         if due is None:  # 처음 — 다음 주기부터
             return
         self._upgrading = threading.Thread(target=self._auto_upgrade, daemon=True)
