@@ -76,4 +76,8 @@ cron은 **엔진이 도는 머신의 지역 시각** 기준이고, 범위·목�
 
 ## 1단계에서 아직 안 한 것
 
-- 연결부의 첨부 전달(결과 텍스트만 넘김)
+- 연결부의 첨부 전달 — 안쪽·바깥 층 사이에 결과 텍스트만 넘기고 첨부는 넘기지 않는다(`bridge.py`)
+- 샌드박스·네트워크 차단 — 다른 모듈 홈·DB 파일 보호는 "실수 방지" 수준의 약속(ENGINE.md 4·10절, OPERATIONS D8)
+- 여러 기계에 나눠 돌리기, 사용량 제한(ENGINE.md 10절, T-0061)
+- 사람 창구의 Discord 연동 — 지금은 CLI + HTML 결정 보드(OPERATIONS D10, ENGINE.md 7절)
+- SDK의 codex·grok 어댑터 — 지금은 headless claude 러너만(OPERATIONS D7)
