@@ -5,6 +5,7 @@
 """
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -28,9 +29,24 @@ class AgentResult:
     usage: dict = field(default_factory=dict)
     error: str = ""
     failure: str | None = None  # 실패 종류(issue #46): quota·auth·network·stall·crash·other, 성공이면 None
+    retry_after: float | None = None  # 한도가 풀릴 때까지 남은 초 — 메시지에서 알 수 있을 때만(issue #48)
 
 
 FAILURE_KINDS = ("quota", "auth", "network", "stall", "crash", "other")
+TEMPFAIL_KINDS = ("quota", "auth", "network")  # 일 자체가 아니라 환경 문제 — 모듈은 종료 코드 75로 끝낸다(issue #48)
+_RESET_EPOCH = re.compile(r"limit reached\|(\d{9,11})")  # claude CLI: "Claude AI usage limit reached|<풀리는 epoch초>"
+_RETRY_SECS = re.compile(r"retry[- _]after[\"':= ]+(\d+(?:\.\d+)?)")
+
+
+def retry_after(text, now=None):
+    """에러 글에 한도가 풀리는 때가 있으면 남은 초, 없으면 None. 모르면 엔진이 1분부터 두 배씩 쉰다."""
+    text = (text or "").lower()
+    if m := _RESET_EPOCH.search(text):
+        left = int(m.group(1)) - (time.time() if now is None else now)
+        return float(max(1, int(left))) if left > 0 else None
+    if m := _RETRY_SECS.search(text):
+        return float(m.group(1)) or None
+    return None
 _PATTERNS = (  # 에러 글에서 찾는 말(소문자) — 앞에서부터 처음 맞는 종류
     ("quota", ("usage limit", "rate limit", "rate_limit", "quota", "credit balance", "limit reached", "429",
                "overloaded", "too many requests")),
@@ -114,6 +130,8 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
             if res.stalled:
                 res.error = (f"{stall_timeout:g}초 동안 출력이 없어 멈춘 것으로 보고 끊었어요\n" + res.error).strip()[:2000]
         res.failure = classify(res)
+        if res.failure == "quota":
+            res.retry_after = retry_after(res.error or res.text)
     finally:
         if proc.poll() is None:
             _kill_group(proc)

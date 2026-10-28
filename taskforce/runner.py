@@ -9,7 +9,10 @@ import sys
 import time
 import tomllib
 
-from .core import ERROR_MAX, TFError
+from .core import ERROR_MAX, TFError, _now_iso
+
+TEMPFAIL = 75  # EX_TEMPFAIL — 일시적인 환경 실패(사용량 한도·인증·네트워크). 실패로 세지 않고 쉬었다 다시(issue #48)
+BACKOFF_BASE = 60  # 첫 쉼(초) — 75로 끝날 때마다 두 배, 층 설정 tempfail_backoff_max까지
 
 
 class Runner:
@@ -154,9 +157,26 @@ class Runner:
             msg = "…" + msg[-(ERROR_MAX - 1):]
         return (kind[:40] if kind else None), msg
 
+    def _backoff(self, mid, summary):
+        """75로 끝난 모듈을 쉬게 한다 — 1분 → 2분 → 4분 … 최대 tempfail_backoff_max. 요약에 retry_after(초)가 있으면 그 값.
+        정상(0)으로 한 번 끝나면 처음부터 센다. 엔진 재시작에도 이어지게 meta에 둔다."""
+        e = self.e
+        prev = e.store.meta_get(f"backoff:{mid}") or {}
+        n = int(prev.get("attempt", 0)) + 1
+        ra = summary.get("retry_after") if isinstance(summary, dict) else None
+        if isinstance(ra, (int, float)) and not isinstance(ra, bool) and ra > 0:
+            secs = float(ra)
+        else:
+            secs = min(BACKOFF_BASE * 2 ** min(n - 1, 30), e.cfg["tempfail_backoff_max"])
+        info = {"attempt": n, "seconds": secs, "until": e.clock() + secs, "ended": False}
+        e.store.meta_set(f"backoff:{mid}", info)
+        return info
+
     def _end(self, rid, mid, code, summary, reason=None):
         e = self.e
         failure, msg = self._failure(rid, summary, reason) if code != 0 else (None, "")
+        if code == TEMPFAIL:
+            return self._end_tempfail(rid, mid, code, summary, failure, msg)
         with e.lock:
             held = [r["id"] for r in e.store.db.execute(
                 "SELECT id FROM tickets WHERE run_id=? AND status='doing'", (rid,))]
@@ -193,6 +213,8 @@ class Runner:
                 e.refresh(mid)  # 실행 중 모듈이 홈에서 바꾼 내부(run·timers)를 바로 반영 — 다음 깨울 때까지 미루지 않는다
             # 티켓을 잡기도 전에 죽는 모듈은 티켓 규칙으로 안 잡힌다 — 연속 2회 실패면 멈추고 Leader에 알린다(D12)
             self.fail_streak[mid] = 0 if code == 0 else self.fail_streak.get(mid, 0) + 1
+            if code == 0 and e.store.meta_get(f"backoff:{mid}"):
+                e.store.meta_set(f"backoff:{mid}", None)  # 정상으로 끝남 — 쉼 길이를 처음부터(issue #48)
             if code != 0 and not held and self.fail_streak[mid] >= 2:
                 e.set_paused(mid, "@engine", f"연속 {self.fail_streak[mid]}회 실패")
                 self.fail_streak[mid] = 0  # 다시 켜면 처음부터 센다
@@ -200,6 +222,47 @@ class Runner:
             for tid in held:
                 if code != 0 and e.store.ticket(tid)["status"] == "dropped":
                     e.incident(mid, f"실행 2회 실패로 {tid}를 포기 처리", run=rid, ticket=tid)
+
+    def _end_tempfail(self, rid, mid, code, summary, failure, msg):
+        """종료 코드 75 — 환경 때문에 못 한 것. 잡고 있던 티켓은 실패로 세지 않고 todo로, 모듈은 잠시 쉰다(issue #48).
+        엔진은 이유를 판단하지 않고 종료 코드만 본다(T-0069). 연속 실패 멈춤(fail_streak)에도 세지 않는다."""
+        e = self.e
+        with e.lock:
+            held = [r["id"] for r in e.store.db.execute(
+                "SELECT id FROM tickets WHERE run_id=? AND status='doing'", (rid,))]
+            with e.store.tx() as db:
+                db.execute("UPDATE runs SET ended_at=?, exit_code=?, status=?, summary=? WHERE id=?",
+                           (e.clock(), code, "failed",
+                            json.dumps(summary, ensure_ascii=False) if summary is not None else None, rid))
+                b = self._backoff(mid, summary)
+                at = _now_iso(b["until"])
+                for tid in held:
+                    e.store.add_log(tid, "run_tempfail", {"run": rid, "exit_code": code, "failure": failure,
+                                                          "retry_at": at})
+                    e.error_note(tid, f"실행 {rid} 일시 실패 — 종료 코드 {code} · 종류 {failure or '알 수 없음'}"
+                                      + (f"\n{msg}" if msg else "")
+                                      + f"\n실패로 세지 않아요. {mid}는 {b['seconds']:g}초 쉬고 {at}에 다시 시도해요"
+                                      + f"\n(전문: taskforce logs · API logs {rid})")
+                    db.execute("UPDATE tickets SET status='todo', run_id=NULL, updated_at=? WHERE id=?", (e.clock(), tid))
+                    e.event("ticket.transition", ticket=tid, **{"from": "doing", "to": "todo"}, by="@engine",
+                            reason="run tempfail")
+            e.event("run.ended", run=rid, module=mid, exit_code=code, summary=summary, failure=failure, error=msg[:200])
+            e.event("module.backoff", module=mid, attempt=b["attempt"], seconds=b["seconds"], until=at,
+                    failure=failure, run=rid)
+            if e.store.module(mid):
+                e.refresh(mid)
+
+    def backing_off(self, mid):
+        """쉬는 중이면 True. 쉼이 끝났으면 처음 한 번 module.backoff_ended를 남긴다(쉼 횟수는 정상 종료 때 초기화)."""
+        b = self.e.store.meta_get(f"backoff:{mid}")
+        if not b or b.get("ended"):
+            return False
+        if self.e.clock() < b["until"]:
+            return True
+        with self.e.lock, self.e.store.tx():
+            self.e.store.meta_set(f"backoff:{mid}", dict(b, ended=True))
+        self.e.event("module.backoff_ended", module=mid, attempt=b["attempt"])
+        return False
 
     def recover(self):
         """엔진 재시작 — 이 프로세스가 모르는 running 실행은 lost, 잡은 티켓은 todo로(실패로 세지 않음)."""
@@ -229,6 +292,8 @@ class Runner:
         for m in self.e.store.modules():
             mid = m["id"]
             if self.e.store.meta_get(f"paused:{mid}", False):
+                continue
+            if self.backing_off(mid):  # 환경 실패(75)로 쉬는 중 — 티켓은 쌓이기만 한다(issue #48)
                 continue
             run = m["manifest"]["run"]
             limit = 1 if run["mode"] == "daemon" else max(1, int(run.get("concurrency", 1)))

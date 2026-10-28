@@ -15,7 +15,9 @@ import sys
 import tomllib
 
 from ..client import APIError, Client
-from .claude import run_agent
+from .claude import TEMPFAIL_KINDS, run_agent
+
+TEMPFAIL = 75  # EX_TEMPFAIL — 엔진 runner.TEMPFAIL과 같은 값(INTERFACE 7절)
 
 TF_GUIDE = """
 ## 일하는 법 (taskforce 모듈)
@@ -107,8 +109,17 @@ def main():
     summary = {"handled": [t["id"]], "note": (res.text or res.error)[:200], "usage": res.usage, "stalled": res.stalled}
     if not res.ok:  # 엔진이 이 두 값을 잡고 있던 티켓의 스레드(error)와 run.ended에 옮긴다(issue #46)
         summary.update(failure=res.failure or "other", error=res.error[-2000:])
+        if res.retry_after:
+            summary["retry_after"] = res.retry_after
     print(json.dumps(summary, ensure_ascii=False))
-    return 0 if res.ok else 1
+    return exit_code(res)
+
+
+def exit_code(res):
+    """0 = 정상, 75 = 환경 실패(사용량 한도·인증·네트워크 — 엔진이 실패로 세지 않고 쉬었다 다시), 1 = 그 밖 실패(issue #48)."""
+    if res.ok:
+        return 0
+    return TEMPFAIL if res.failure in TEMPFAIL_KINDS else 1
 
 
 if __name__ == "__main__":

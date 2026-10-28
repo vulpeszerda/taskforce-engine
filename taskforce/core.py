@@ -37,6 +37,7 @@ aging = "24h"
 alive_interval = "60s"
 alive_misses = 3
 max_concurrency = 4
+tempfail_backoff_max = "30m"  # 환경 실패(종료 코드 75)로 쉬는 시간의 최대 — 1분부터 두 배씩(issue #48)
 events_keep = "90d"       # 관찰 기록 보존
 attach_keep = "30d"       # 닫힌 티켓의 첨부 보존(참조가 남아 있으면 유지)
 backup_every = "1d"       # tickets.db 사본 주기
@@ -75,6 +76,7 @@ class Engine:
             "alive_interval": mf.parse_duration(c.get("alive_interval", "60s")),
             "alive_misses": int(c.get("alive_misses", 3)),
             "max_concurrency": int(c.get("max_concurrency", 4)),
+            "tempfail_backoff_max": mf.parse_duration(c.get("tempfail_backoff_max", "30m")),
             "events_keep": mf.parse_duration(c.get("events_keep", "90d")),
             "attach_keep": mf.parse_duration(c.get("attach_keep", "30d")),
             "backup_every": mf.parse_duration(c.get("backup_every", "1d")),
@@ -599,6 +601,9 @@ class Engine:
             p = self.paused(m["id"])
             if p:
                 d.update(paused=True, paused_by=p["by"], paused_reason=p["reason"], paused_at=p["at"])
+            b = self.store.meta_get(f"backoff:{m['id']}")
+            if b and not b.get("ended") and b["until"] > self.clock():  # 환경 실패로 쉬는 중(issue #48)
+                d.update(backoff_until=_now_iso(b["until"]), backoff_attempt=b["attempt"])
             out.append(d)
         return out
 

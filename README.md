@@ -82,11 +82,15 @@ taskforce logs . R-000120                                 # 실행 로그 전문
 ```
 #1 @engine  system    /DV가 꺼냄(todo → doing) — 실행 R-000120 시작
 #2 /DV      note      테스트 3개 실패 — 원인: 순번 초기화 누락 …
-#3 @engine  error     실행 R-000120 실패 — 종료 코드 1 · 종류 quota
-                      Claude usage limit reached …
+#3 @engine  error     실행 R-000120 실패 — 종료 코드 1 · 종류 other
+                      AssertionError …
 #4 @engine  system    실패 1회째 — 다시 todo로(2회 실패하면 포기 처리)
 ```
 - 엔진이 실행 시작·끝, 상태 전이, 블로커, 기한, 실패를 자동으로 붙인다. 실패 종류(`quota`·`auth`·`network`·`stall`·`crash`·`other`)는 SDK가 나눈 것을 그대로 옮긴다.
+- **환경 실패는 세지 않는다(issue #48)**: 사용량 한도·인증·네트워크(`quota`·`auth`·`network`)면 SDK가 종료 코드 **75**로 끝낸다.
+  엔진은 티켓을 실패로 세지 않고 todo로 돌린 뒤, 그 모듈을 1분 → 2분 → 4분 … 최대 30분(`tempfail_backoff_max`) 쉬게 했다가 다시 깨운다.
+  한도가 풀리는 시각을 알면(`retry_after`) 그때까지. 사건 `module.backoff`·`module.backoff_ended`를 훅에 걸면 한도 상황을 바로 알 수 있다.
+  직접 만든 모듈도 같은 규칙 — "잠깐 뒤 다시 하면 될 실패"는 `exit 75`.
 - 이어 쓰기만 된다(고치기·지우기 없음). `note`·`error`는 `ticket.note` 사건으로 훅·`watch`에 나간다(작성자·종류·첫 줄만).
 - claude 모듈은 다음 실행 때 스레드를 함께 받아 앞선 실패와 메모를 이어 본다(tests/test_thread.py).
 

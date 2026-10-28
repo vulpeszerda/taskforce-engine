@@ -112,6 +112,7 @@ timeout = "5s"                    # 선택, 기본 5초
 | 죽음 판단 | 프로세스 종료 | 생존 신호 3번 끊김 |
 | 정상 종료 | 잡은 티켓 중 아직 doing인 것은 내려놓음(todo) | — |
 | 비정상 종료 | 잡은 티켓 실패 1회, 2회째 dropped + incident | 같음 |
+| 종료 코드 75 | 잡은 티켓을 todo로(실패로 세지 않음) + 모듈 쉼(6-2절) | 같음 |
 
 - 주입: `TF_ADDR · TF_TOKEN · TF_API · TF_HOME · TF_RUN` + 매니페스트 `secrets`에 선언한 비밀(엔진 비밀 저장소에서).
 - 실행 로그: stdout·stderr는 `.taskforce/runs/<실행 ID>.out|.err`. `taskforce logs <project> <R-…>`·API `logs`로 본다(그 실행의 모듈·Leader·AU·사람).
@@ -136,6 +137,25 @@ sequenceDiagram
 - **메시지**: 요약의 `error`, 없으면 stderr 끝부분. 최대 2000자. 엔진이 끊었으면 그 이유를 앞에 붙인다.
 - 같은 값(failure·error 앞 200자)을 `run.ended` 사건에도 싣는다. 전문은 실행 로그에서.
 - 다음 실행은 티켓의 `thread`에서 앞선 실패를 읽고 이어 간다(SDK가 프롬프트에 함께 준다).
+
+### 6-2. 환경 실패는 쉬었다 다시 (issue #48)
+
+사용량 한도·인증·네트워크 때문에 실패하면 모든 claude 모듈이 일과 상관없이 실패한다. 이걸 티켓 실패로 세면 대기 중인 티켓이 두 번씩 실패해 줄줄이 포기된다.
+그래서 모듈(SDK)은 이런 실패를 **종료 코드 75**로 알리고, 엔진은 실패로 세지 않고 그 모듈을 잠시 쉬게 한다.
+
+```mermaid
+flowchart LR
+  A[실행 종료] -->|0| B[정상 · 쉼 횟수 초기화]
+  A -->|75| C[티켓 todo · 실패 횟수 그대로]
+  C --> D["모듈 쉼: retry_after 또는 1분·2분·4분… 최대 tempfail_backoff_max"]
+  D -->|시간 지남| E[module.backoff_ended · 다시 깨움]
+  A -->|그 밖| F[실패 1회 · 2회째 dropped + incident]
+```
+
+- 쉼 상태는 tickets.db `meta`(`backoff:<모듈>`)에 둔다 — 엔진이 다시 떠도 이어진다.
+- 쉬는 동안 디스패치는 그 모듈을 건너뛴다. 멈춤(pause)과 달리 시간이 지나면 저절로 풀린다.
+- 사건: `module.backoff`(module·attempt·seconds·until·failure·run), `module.backoff_ended`(module·attempt). 훅·`watch`로 사람에게 알릴 수 있다.
+- SDK(`taskforce.sdk.agent_module`): 실패 종류가 `quota`·`auth`·`network`면 75, `stall`·`crash`·`other`면 1. claude 한도 메시지에 풀리는 시각(`…limit reached|<epoch>`)이 있으면 `retry_after`로 싣는다.
 - 동시 실행: 모듈당 기본 1(매니페스트로 늘림), 층 전체 상한은 D12.
 - `timeout`을 선언한 모듈만 시간 초과로 끊는다(4-1절).
 
