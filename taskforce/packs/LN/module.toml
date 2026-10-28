@@ -1,6 +1,7 @@
 interface = "taskforce/1"
 id = "LN"
 version = "0.1.0"
+prefix = "LN"  # 티켓 번호 접두어(LN-12) — 내부 항목, 바꾸면 새 티켓부터
 summary = "학습 — 결과·피드백에서 배울 것을 찾아 개정을 제안한다"
 
 [run]

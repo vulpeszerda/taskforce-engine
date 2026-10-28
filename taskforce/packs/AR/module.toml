@@ -1,6 +1,7 @@
 interface = "taskforce/1"
 id = "AR"
 version = "0.1.0"
+prefix = "AR"  # 티켓 번호 접두어(AR-12) — 내부 항목, 바꾸면 새 티켓부터
 summary = "설계 — 새 모듈·기능·인터페이스 변경을 설계한다"
 
 [run]

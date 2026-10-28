@@ -1,6 +1,7 @@
 interface = "taskforce/1"
 id = "ST"
 version = "0.1.0"
+prefix = "ST"  # 티켓 번호 접두어(ST-12) — 내부 항목, 바꾸면 새 티켓부터
 summary = "지식 저장소 — 층이 공유하는 지식을 기록·조회·정리한다"
 
 [run]

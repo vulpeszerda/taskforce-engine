@@ -140,6 +140,13 @@ class Store:
         self.meta_set(f"seq:{prefix}", n)
         return f"{prefix}-{n:06d}"
 
+    def next_ticket_id(self, prefix):
+        """티켓 번호(issue #36) — 접두어마다 따로 세고 0을 채우지 않는다(AU-1, AU-2 …).
+        옛 티켓(T-000123)의 순번 seq:T와 실행 번호 seq:R과 섞이지 않게 키를 따로 둔다."""
+        n = self.meta_get(f"tseq:{prefix}", 0) + 1
+        self.meta_set(f"tseq:{prefix}", n)
+        return f"{prefix}-{n}"
+
     def active_seconds(self):
         """엔진 가동 시간 — 에이징·생존 확인의 기준(정지 시간 제외)."""
         return self.meta_get("active_seconds", 0.0)

@@ -9,6 +9,7 @@ from . import cron
 INTERFACE = "taskforce/1"
 _ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
 _DUR = re.compile(r"^(\d+(?:\.\d+)?)(s|m|h|d)$")
+_PREFIX = re.compile(r"^[A-Z0-9]{2,8}$")
 
 
 class ManifestError(ValueError):
@@ -21,6 +22,11 @@ def parse_duration(text):
         raise ManifestError(f"기간 형식이 아니에요: {text!r} (예: 30s, 5m, 2h, 1d)")
     n, unit = float(m.group(1)), m.group(2)
     return n * {"s": 1, "m": 60, "h": 3600, "d": 86400}[unit]
+
+
+def default_prefix(mid):
+    """티켓 번호 접두어 기본값(issue #36) — 모듈 ID를 대문자로(영문·숫자만 남긴다)."""
+    return re.sub(r"[^A-Z0-9]", "", mid.upper()) or "T"
 
 
 def load(path):
@@ -36,6 +42,11 @@ def load(path):
     mid = raw.get("id", "")
     if not _ID.match(mid):
         raise ManifestError(f"id가 올바르지 않아요: {mid!r}")
+    prefix = raw.get("prefix")  # 티켓 번호 접두어 — 계약이 아니라 내부 항목. 없으면 모듈 ID 대문자
+    if prefix is None:
+        prefix = default_prefix(mid)
+    elif not (isinstance(prefix, str) and _PREFIX.match(prefix)):
+        raise ManifestError(f"prefix는 영문 대문자·숫자 2~8자여야 해요: {prefix!r}")
     run = raw.get("run") or {}
     command = run.get("command")
     if not (isinstance(command, list) and command and all(isinstance(c, str) for c in command)):
@@ -79,7 +90,7 @@ def load(path):
         accepts.setdefault(t["name"], None)  # @timer 티켓의 종류 = 구독 이름
     return {
         "interface": INTERFACE, "id": mid, "version": str(raw.get("version", "0")),
-        "summary": raw.get("summary", ""), "root": root,
+        "summary": raw.get("summary", ""), "root": root, "prefix": prefix,
         "run": {"command": command, "mode": mode, "timeout": timeout, "secrets": secrets},
         "accepts": accepts, "timers": timers,
     }

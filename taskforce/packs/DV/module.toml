@@ -1,6 +1,7 @@
 interface = "taskforce/1"
 id = "DV"
 version = "0.1.0"
+prefix = "DV"  # 티켓 번호 접두어(DV-12) — 내부 항목, 바꾸면 새 티켓부터
 summary = "구축·운영 — 승인된 모듈을 설치·반영하고, 엔진 문제를 GitHub issue로 올린다"
 
 [run]

@@ -2,7 +2,7 @@
 
 보드는 정적 HTML이다. 사람이 카드마다 답을 고르고 '답변 모아 복사'를 누르면 이 형식의 텍스트가 나온다:
     결정 보드 답변
-    - T-000012 | 채택 | 코멘트
+    - UP-12 | 채택 | 코멘트        (옛 번호 T-000012도 그대로 받는다)
 apply()가 그 텍스트를 받아 해당 티켓을 사람(@outer) 이름으로 처리한다 → 기다리던 블로커가 풀린다.
 """
 import html
@@ -97,7 +97,7 @@ def render(engine, title="taskforce 결정 보드"):
 <textarea id="out" readonly></textarea></div></div><script>{JS}</script></body></html>"""
 
 
-_LINE = re.compile(r"^\s*-\s*(T-\d+)\s*\|\s*([^|]*?)\s*\|\s*(.*)$")
+_LINE = re.compile(r"^\s*-\s*([A-Z][A-Z0-9]*-\d+)\s*\|\s*([^|]*?)\s*\|\s*(.*)$")
 
 
 def apply(engine, text):
