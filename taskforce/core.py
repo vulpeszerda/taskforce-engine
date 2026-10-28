@@ -19,6 +19,7 @@ from .store import Store
 
 PRIORITIES = ("P0", "P1", "P2", "P3")
 TERMINAL = ("done", "dropped", "cancelled")
+PROGRESS_MAX = 200  # progress 한 줄 최대 길이(issue #37)
 UP_KINDS = ("decision", "report")  # 바깥(사람)이 받는 종류(DATA 5절)
 
 DEFAULT_CONFIG = """# taskforce 층 설정 (OPERATIONS D12 기본값)
@@ -585,6 +586,26 @@ class Engine:
             self.event("ticket.transition", ticket=tid, **{"from": "todo", "to": "doing"}, by=actor, run=run_id)
         return self.store.ticket_full(tid)
 
+    def progress(self, actor, tid, text):
+        """지금 하는 일 한 줄(issue #37) — 주인만, doing일 때만. 값마다 log에 progress로 쌓아 이력을 남긴다.
+        끝나면(_close) 비운다 — 마지막 값은 log에 남아 있다."""
+        text = (text or "").strip()
+        if not text or "\n" in text or "\r" in text:
+            raise TFError("progress는 줄바꿈 없는 한 줄이어야 해요")
+        if len(text) > PROGRESS_MAX:
+            raise TFError(f"progress는 {PROGRESS_MAX}자까지예요({len(text)}자)")
+        with self.lock:
+            t = self._need_ticket(tid)
+            self._check_owner(actor, t)
+            if t["status"] != "doing":
+                raise TFError(f"{tid}는 {t['status']} 상태라 progress를 쓸 수 없어요(doing일 때만)")
+            now = self.clock()
+            with self.store.tx() as db:
+                db.execute("UPDATE tickets SET progress=?, progress_at=? WHERE id=?", (text, now, tid))
+                self.store.add_log(tid, "progress", {"text": text})
+            self.event("ticket.progress", ticket=tid, by=actor)  # 내용은 싣지 않는다(DATA 3절) — 저장소에서 읽는다
+        return {"id": tid, "progress": text, "progress_at": now}
+
     def done(self, actor, tid, result="", attachments=None):
         return self._finish(actor, tid, "done", result, attachments)
 
@@ -609,8 +630,8 @@ class Engine:
     def _close(self, db, t, status, result, by, superseded_by=None):
         """끝난 티켓 처리 — 기다리던 티켓의 블로커 해소 + 결과 복사, refs 전제 변경 알림(INTERFACE 4·4-2절)."""
         now = self.clock()
-        db.execute("UPDATE tickets SET status=?, result=?, run_id=NULL, superseded_by=?, updated_at=? WHERE id=?",
-                   (status, result, superseded_by, now, t["id"]))
+        db.execute("UPDATE tickets SET status=?, result=?, run_id=NULL, superseded_by=?, progress=NULL, progress_at=NULL, "
+                   "updated_at=? WHERE id=?", (status, result, superseded_by, now, t["id"]))
         self.event("ticket.transition", ticket=t["id"], **{"from": t["status"], "to": status}, by=by)
         atts = [r["hash"] for r in db.execute("SELECT hash FROM ticket_attachments WHERE ticket_id=?", (t["id"],))]
         waiters = [r["ticket_id"] for r in db.execute(

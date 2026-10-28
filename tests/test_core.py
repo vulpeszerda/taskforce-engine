@@ -139,6 +139,70 @@ class StaleTickets(Base):
         self.assertEqual(self.e.store.ticket(t)["priority"], "P1")
 
 
+class Progress(Base):
+    """issue #37 — doing 중 '지금 하는 일' 한 줄, 이력은 log."""
+
+    def test_owner_only_and_doing_only(self):
+        t = self.e.send("/Leader", "/ST", "record", {})
+        with self.assertRaisesRegex(TFError, "doing일 때만"):
+            self.e.progress("/ST", t, "아직 안 꺼냄")
+        self.e.take("/ST", t)
+        with self.assertRaisesRegex(TFError, "주인"):
+            self.e.progress("/Leader", t, "남의 티켓")
+        r = self.e.progress("/ST", t, "자료 찾는 중")
+        self.assertEqual(r["progress"], "자료 찾는 중")
+        self.assertEqual(self.e.store.ticket(t)["progress"], "자료 찾는 중")
+        self.assertIsNotNone(self.e.store.ticket(t)["progress_at"])
+
+    def test_one_line_and_length(self):
+        t = self.e.send("/Leader", "/ST", "record", {})
+        self.e.take("/ST", t)
+        for bad in ("", "  ", "두\n줄", "x" * 201):
+            with self.assertRaises(TFError):
+                self.e.progress("/ST", t, bad)
+        self.e.progress("/ST", t, "x" * 200)
+
+    def test_history_in_log_and_cleared_on_finish(self):
+        t = self.e.send("/Leader", "/ST", "record", {})
+        self.e.take("/ST", t)
+        self.e.progress("/ST", t, "1단계")
+        self.e.progress("/ST", t, "2단계")
+        self.e.done("/ST", t, "끝")
+        full = self.e.store.ticket_full(t)
+        self.assertIsNone(full["progress"])
+        self.assertIsNone(full["progress_at"])
+        self.assertEqual([l["data"]["text"] for l in full["log"] if l["type"] == "progress"], ["1단계", "2단계"])
+        with self.assertRaisesRegex(TFError, "doing일 때만"):
+            self.e.progress("/ST", t, "끝난 뒤")
+        with open(self.e.events_path) as f:
+            self.assertNotIn("2단계", f.read())  # 관찰 기록엔 내용을 싣지 않는다
+
+    def test_cleared_on_drop(self):
+        t = self.e.send("/Leader", "/ST", "record", {})
+        self.e.take("/ST", t)
+        self.e.progress("/ST", t, "하는 중")
+        self.e.drop("/ST", t, "못 함")
+        self.assertIsNone(self.e.store.ticket(t)["progress"])
+
+    def test_old_db_gets_columns(self):
+        import os
+        import sqlite3
+        from taskforce.store import Store
+        p = os.path.join(self.dir, "old.db")
+        c = sqlite3.connect(p)
+        c.execute("CREATE TABLE tickets (id TEXT PRIMARY KEY, from_addr TEXT NOT NULL, to_addr TEXT NOT NULL, "
+                  "queue TEXT NOT NULL, kind TEXT NOT NULL, priority TEXT NOT NULL, status TEXT NOT NULL, "
+                  "body TEXT NOT NULL, result TEXT, trace TEXT NOT NULL, deadline REAL, run_id TEXT, "
+                  "fail_count INTEGER NOT NULL DEFAULT 0, superseded_by TEXT, mirror_of TEXT, "
+                  "wake_once INTEGER NOT NULL DEFAULT 0, deadline_noted INTEGER NOT NULL DEFAULT 0, "
+                  "waiting_since_active REAL NOT NULL DEFAULT 0, created_at REAL NOT NULL, started_at REAL, "
+                  "updated_at REAL NOT NULL)")
+        c.commit(); c.close()
+        cols = {r["name"] for r in Store(p).db.execute("PRAGMA table_info(tickets)")}  # issue #37 이전 DB
+        self.assertTrue({"progress", "progress_at"} <= cols)
+        Store(p)  # 다시 열어도 문제없다
+
+
 class Time(Base):
     def test_deadline_wakes_waiter_once(self):
         a = self.e.send("@outer", "/Leader", "directive", {"text": "x"})

@@ -95,6 +95,7 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
 | `body` | 내용 — 받는 쪽 스키마로 검증, 의미는 받는 쪽이 해석 | 보낸 쪽 |
 | `attachments` | 첨부 참조 목록 | 보낸 쪽 |
 | `result` | 완료·포기 결과 요약 — 받는 쪽은 항상 적는다 | 받는 쪽 |
+| `progress` · `progress_at` | doing 중 "지금 하는 일" 한 줄(최대 200자, 줄바꿈 없음)과 갱신 시각. 갱신할 때마다 log에 `progress`로 쌓여 이력이 되고, 끝나면(done·dropped·cancelled) 비운다(issue #37) | 받는 쪽(주인) |
 | `log` | 이 티켓에 붙는 사건 기록 — **블로커가 해소되면 그 티켓의 결과·첨부가 여기 복사된다** | 플랫폼 |
 | `trace` | 층을 넘나드는 추적 ID(올리기·블로커 해소에 그대로 이어짐) | 플랫폼 |
 | `run` | 이 티켓을 잡고 있는 실행 ID(doing일 때) | 플랫폼 |
@@ -181,6 +182,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `next()` | 다음에 할 티켓 하나(3-1의 순서) |
 | `take(id)` | 꺼내기 — 이번 실행에 묶임 |
 | `alive()` | 생존 신호(daemon용, SDK가 자동 송신) |
+| `progress(id, text)` | 진행 상태 한 줄 갱신 — 주인만, doing일 때만. 이전 값들은 log에 남는다(`tf progress <id> "<한 줄>"`) |
 | `done(id, result, attachments?)` · `drop(id, reason)` | 끝내기 · 포기 |
 | `block(id, ticket)` · `unblock(id, ticket)` | 이미 있는 티켓을 블로커로 걸기 · 풀기 |
 | `send(to, kind, body, blocks?, priority?, attachments?, deadline?)` | 보내기(`to`의 매니페스트로 kind·schema 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에 |
