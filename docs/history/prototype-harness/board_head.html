@@ -1,0 +1,103 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>결정 대기 — 사람 inbox</title><style>
+  :root{
+    --bg:#f6f6f3; --card:#fff; --ink:#1d1d1f; --sub:#62666b; --line:#e2e2dd; --soft:#f0f0ec;
+    --prod:#2f6fed; --prod-soft:#e8f0ff;
+    --req:#d9731f;  --req-soft:#fdf0e4;
+    --mem:#1f8a5b;  --mem-soft:#e4f4ec;
+    --imp:#7b4fd6;  --imp-soft:#f0eafd;
+    --aud:#c23b52;  --aud-soft:#fbe9ec;
+    --know:#6b6f76; --know-soft:#eeeeea;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#131315; --card:#1c1c1f; --ink:#ececee; --sub:#a2a2aa; --line:#2f2f35; --soft:#25252a;
+      --prod:#7ea6ff; --prod-soft:#1c2740; --req:#f2a065; --req-soft:#3a2617;
+      --mem:#6fd3a0; --mem-soft:#16302a; --imp:#b597ff; --imp-soft:#2a2140;
+      --aud:#ff8597; --aud-soft:#3b1d24; --know:#a8acb3; --know-soft:#26262a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:40px 20px 80px}
+  header h1{font-size:28px;margin:8px 0 6px;letter-spacing:-.3px}
+  header p{margin:0;color:var(--sub)}
+  .tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--prod-soft);color:var(--prod);margin-right:6px;font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 26px;margin-top:22px}
+  h2{font-size:20px;margin:0 0 4px;letter-spacing:-.2px}
+  .lead{color:var(--sub);margin:0 0 16px;font-size:14px}
+  h3{font-size:15px;margin:18px 0 8px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--sub);font-weight:600;font-size:13px}
+  svg{width:100%;height:auto;display:block}
+  svg text{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  /* svg palette */
+  .s-know{fill:var(--know-soft);stroke:var(--know)}
+  .s-prod{fill:var(--prod-soft);stroke:var(--prod)}
+  .s-orch{fill:var(--card);stroke:var(--prod);stroke-dasharray:5 4}
+  .s-mem{fill:var(--mem-soft);stroke:var(--mem)}
+  .s-imp{fill:var(--imp-soft);stroke:var(--imp)}
+  .s-aud{fill:var(--aud-soft);stroke:var(--aud)}
+  .s-dim{fill:var(--soft);stroke:var(--line);stroke-dasharray:4 4}
+  .s-pill{fill:var(--card);stroke:var(--mem)}
+  .t{fill:var(--ink)} .ts{fill:var(--sub)} .tp{fill:var(--prod)} .tr{fill:var(--req)} .tm{fill:var(--mem)} .ti{fill:var(--imp)} .ta{fill:var(--aud)} .tk{fill:var(--know)}
+  .a-prod{stroke:var(--prod);fill:none;stroke-width:2.2}
+  .a-req{stroke:var(--req);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-mem{stroke:var(--mem);fill:none;stroke-width:1.8}
+  .a-imp{stroke:var(--imp);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-aud{stroke:var(--aud);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-sub{stroke:var(--sub);fill:none;stroke-width:1.6}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:13px;color:var(--sub)}
+  .legend i{display:inline-block;width:22px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
+  /* R&R cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-top:4px solid var(--prod)}
+  .card.mem{border-top-color:var(--mem)} .card.imp{border-top-color:var(--imp)} .card.aud{border-top-color:var(--aud)} .card.dim{border-top-color:var(--line);opacity:.7}
+  .card .hd{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+  .card .id{font-weight:800;font-size:13px;color:var(--prod)}
+  .card.mem .id{color:var(--mem)} .card.imp .id{color:var(--imp)} .card.aud .id{color:var(--aud)}
+  .card .nm{font-weight:700;font-size:16px}
+  .card .sk{margin-left:auto;font-size:12px}
+  .card .ms{font-size:14px;margin:4px 0 10px}
+  .card dl{margin:0;font-size:13.5px}
+  .card dt{font-weight:700;font-size:12px;color:var(--sub);margin-top:6px}
+  .card dd{margin:2px 0 0}
+  .card dd.no{color:var(--aud)}
+  /* matrix */
+  .mx td,.mx th{text-align:center;padding:7px 4px;font-size:13px}
+  .mx td:first-child,.mx th:first-child{text-align:left;padding-left:8px}
+  .W{background:var(--prod);color:#fff;font-weight:700;border-radius:6px}
+  .w{background:var(--prod-soft);color:var(--prod);font-weight:700;border-radius:6px}
+  .R{color:var(--sub)}
+  .H{background:var(--imp-soft);color:var(--imp);font-weight:700;border-radius:6px}
+  .mx td span{display:inline-block;min-width:30px;padding:2px 6px}
+  .fn{font-size:12.5px;color:var(--sub);margin-top:10px;line-height:1.7}
+  .cmp td:first-child{font-weight:700;color:var(--sub);width:110px}
+  .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+  .rule{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px}
+  .rule b{display:block;margin-bottom:2px;font-size:14px}
+  .badge{white-space:nowrap;display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .b-prod{background:var(--prod-soft);color:var(--prod)} .b-mem{background:var(--mem-soft);color:var(--mem)}
+  .b-imp{background:var(--imp-soft);color:var(--imp)} .b-aud{background:var(--aud-soft);color:var(--aud)}
+  footer{margin-top:28px;color:var(--sub);font-size:12.5px;text-align:center}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .gap h3{margin:0 0 6px} .gap ol{margin:0;padding-left:20px;font-size:14px} .gap li{margin:3px 0}
+  .q td:first-child{font-weight:700;color:var(--sub);width:44px}
+  .rec{color:var(--mem);font-weight:700}
+  .dec{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:12px}
+  .dec .hd{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+  .dec .id{font-weight:800;color:var(--prod)} .dec .tt{font-weight:700;font-size:15.5px}
+  .dec ul{margin:8px 0 0;padding-left:18px;font-size:14px} .dec li{margin:3px 0}
+  .p1{background:var(--req-soft);color:var(--req)} .p3{background:var(--soft);color:var(--sub)}
+
+
+
+
+
+
+
+
+
+
+
+

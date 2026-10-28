@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "required": [
+    "question",
+    "recommendation",
+    "reasons"
+  ],
+  "properties": {
+    "question": {
+      "type": "string"
+    },
+    "recommendation": {
+      "type": "string"
+    },
+    "reasons": {
+      "type": "string"
+    },
+    "options": {
+      "type": "array"
+    },
+    "module": {
+      "type": "string"
+    }
+  }
+}

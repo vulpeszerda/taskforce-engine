@@ -1,0 +1,21 @@
+interface = "taskforce/1"
+id = "LN"
+version = "0.1.0"
+summary = "학습 — 결과·피드백에서 배울 것을 찾아 개정을 제안한다"
+
+[run]
+command = ["python3", "-m", "taskforce.sdk.agent_module"]
+mode = "oneshot"
+timeout = "30m"
+
+[[accepts]]
+kind = "signal"
+schema = "schemas/signal.json"
+
+[[accepts]]
+kind = "improve"
+schema = "schemas/improve.json"
+
+[[timers]]
+name = "learn"
+every = "30d"

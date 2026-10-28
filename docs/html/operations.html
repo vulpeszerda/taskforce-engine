@@ -1,0 +1,144 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>운영 설계 · 설계 완료 점검</title><style>
+  :root{
+    --bg:#f6f6f3; --card:#fff; --ink:#1d1d1f; --sub:#62666b; --line:#e2e2dd; --soft:#f0f0ec;
+    --prod:#2f6fed; --prod-soft:#e8f0ff;
+    --req:#d9731f;  --req-soft:#fdf0e4;
+    --mem:#1f8a5b;  --mem-soft:#e4f4ec;
+    --imp:#7b4fd6;  --imp-soft:#f0eafd;
+    --aud:#c23b52;  --aud-soft:#fbe9ec;
+    --know:#6b6f76; --know-soft:#eeeeea;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#131315; --card:#1c1c1f; --ink:#ececee; --sub:#a2a2aa; --line:#2f2f35; --soft:#25252a;
+      --prod:#7ea6ff; --prod-soft:#1c2740; --req:#f2a065; --req-soft:#3a2617;
+      --mem:#6fd3a0; --mem-soft:#16302a; --imp:#b597ff; --imp-soft:#2a2140;
+      --aud:#ff8597; --aud-soft:#3b1d24; --know:#a8acb3; --know-soft:#26262a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:40px 20px 80px}
+  header h1{font-size:28px;margin:8px 0 6px;letter-spacing:-.3px}
+  header p{margin:0;color:var(--sub)}
+  .tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--prod-soft);color:var(--prod);margin-right:6px;font-weight:600}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 26px;margin-top:22px}
+  h2{font-size:20px;margin:0 0 4px;letter-spacing:-.2px}
+  .lead{color:var(--sub);margin:0 0 16px;font-size:14px}
+  h3{font-size:15px;margin:18px 0 8px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--sub);font-weight:600;font-size:13px}
+  svg{width:100%;height:auto;display:block}
+  svg text{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+  /* svg palette */
+  .s-know{fill:var(--know-soft);stroke:var(--know)}
+  .s-prod{fill:var(--prod-soft);stroke:var(--prod)}
+  .s-orch{fill:var(--card);stroke:var(--prod);stroke-dasharray:5 4}
+  .s-mem{fill:var(--mem-soft);stroke:var(--mem)}
+  .s-imp{fill:var(--imp-soft);stroke:var(--imp)}
+  .s-aud{fill:var(--aud-soft);stroke:var(--aud)}
+  .s-dim{fill:var(--soft);stroke:var(--line);stroke-dasharray:4 4}
+  .s-pill{fill:var(--card);stroke:var(--mem)}
+  .t{fill:var(--ink)} .ts{fill:var(--sub)} .tp{fill:var(--prod)} .tr{fill:var(--req)} .tm{fill:var(--mem)} .ti{fill:var(--imp)} .ta{fill:var(--aud)} .tk{fill:var(--know)}
+  .a-prod{stroke:var(--prod);fill:none;stroke-width:2.2}
+  .a-req{stroke:var(--req);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-mem{stroke:var(--mem);fill:none;stroke-width:1.8}
+  .a-imp{stroke:var(--imp);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-aud{stroke:var(--aud);fill:none;stroke-width:2;stroke-dasharray:6 4}
+  .a-sub{stroke:var(--sub);fill:none;stroke-width:1.6}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:13px;color:var(--sub)}
+  .legend i{display:inline-block;width:22px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
+  /* R&R cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;border-top:4px solid var(--prod)}
+  .card.mem{border-top-color:var(--mem)} .card.imp{border-top-color:var(--imp)} .card.aud{border-top-color:var(--aud)} .card.dim{border-top-color:var(--line);opacity:.7}
+  .card .hd{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+  .card .id{font-weight:800;font-size:13px;color:var(--prod)}
+  .card.mem .id{color:var(--mem)} .card.imp .id{color:var(--imp)} .card.aud .id{color:var(--aud)}
+  .card .nm{font-weight:700;font-size:16px}
+  .card .sk{margin-left:auto;font-size:12px}
+  .card .ms{font-size:14px;margin:4px 0 10px}
+  .card dl{margin:0;font-size:13.5px}
+  .card dt{font-weight:700;font-size:12px;color:var(--sub);margin-top:6px}
+  .card dd{margin:2px 0 0}
+  .card dd.no{color:var(--aud)}
+  /* matrix */
+  .mx td,.mx th{text-align:center;padding:7px 4px;font-size:13px}
+  .mx td:first-child,.mx th:first-child{text-align:left;padding-left:8px}
+  .W{background:var(--prod);color:#fff;font-weight:700;border-radius:6px}
+  .w{background:var(--prod-soft);color:var(--prod);font-weight:700;border-radius:6px}
+  .R{color:var(--sub)}
+  .H{background:var(--imp-soft);color:var(--imp);font-weight:700;border-radius:6px}
+  .mx td span{display:inline-block;min-width:30px;padding:2px 6px}
+  .fn{font-size:12.5px;color:var(--sub);margin-top:10px;line-height:1.7}
+  .cmp td:first-child{font-weight:700;color:var(--sub);width:110px}
+  .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+  .rule{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px}
+  .rule b{display:block;margin-bottom:2px;font-size:14px}
+  .badge{white-space:nowrap;display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .b-prod{background:var(--prod-soft);color:var(--prod)} .b-mem{background:var(--mem-soft);color:var(--mem)}
+  .b-imp{background:var(--imp-soft);color:var(--imp)} .b-aud{background:var(--aud-soft);color:var(--aud)}
+  footer{margin-top:28px;color:var(--sub);font-size:12.5px;text-align:center}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .gap h3{margin:0 0 6px} .gap ol{margin:0;padding-left:20px;font-size:14px} .gap li{margin:3px 0}
+  .q td:first-child{font-weight:700;color:var(--sub);width:44px}
+  .rec{color:var(--mem);font-weight:700}
+  pre{font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);border-radius:12px;padding:14px 16px;overflow:auto;margin:0}
+  .stack table{margin-bottom:18px} .stack td:first-child{width:260px}
+</style></head><body><div class="wrap">
+<header><span class="tag">D2 · D7~D12</span><span class="tag">확정(Leader 결정)</span><span class="tag">설계 완료 승인 대기 T-0091</span><span class="tag">2026-10-28</span>
+<h1>운영 설계와 설계 완료 점검</h1>
+<p>확정된 인터페이스·코어 모듈·엔진에서 따라 나오는 운영 세부를 한곳에 정리했어요. 새 원칙은 없어서 Leader 직접 결정(번복 가능)으로 확정했고, 마지막에 설계 완료 기준을 점검했어요. 원문은 <code>docs/OPERATIONS.md</code>, 점검은 <code>docs/audits/design-audit-002.md</code>예요.</p></header>
+<section><h2>D2. 운영 모델 — 일이 도는 방식</h2><table><tr><th>무엇</th><th>규칙</th></tr>
+<tr><td>일의 단위 · 큐</td><td>모든 일은 티켓. 주소 하나에 inbox(남이 보낸 것) · backlog(@self·@timer) · 내부 큐</td></tr>
+<tr><td>꺼내는 순서</td><td>블로커 남은 건 건너뜀 → 우선순위 → 이미 시작한 일 → inbox → backlog → 오래된 것</td></tr>
+<tr><td>남에게 맡기기</td><td>별도 티켓을 던지고 내 티켓의 블로커로. 결과는 내 티켓 log로</td></tr>
+<tr><td>시간 · 낡은 티켓</td><td>엔진은 "죽었나"만, 늦음은 deadline으로 기다리는 쪽이 · amend·cancel·supersede·refs</td></tr>
+<tr><td>분배 · 보고 · 회고</td><td>Leader가 쪼개 배정, 위임 밖은 @up · 매일 층 보고 · 모듈 리더 회고 → improve</td></tr>
+<tr><td>사람의 결정</td><td>최상위 @up의 decision 티켓 — 사람은 층 0의 바깥</td></tr></table></section>
+<section><h2>D9. 자가개선 — 세 루프와 성장</h2><svg viewBox="0 0 1000 300" role="img" aria-label="자가개선 세 루프와 성장">
+<defs><marker id="o1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker></defs>
+<g font-size="13">
+<rect x="20" y="20" width="225" height="190" rx="14" class="s-prod"/><text x="40" y="48" class="tp" font-size="15" font-weight="800">① 모듈 내부</text>
+<text x="40" y="76" class="t">입력: 리더 회고 timer · improve</text><text x="40" y="100" class="t">판단: 그 모듈 리더</text><text x="40" y="124" class="t">산출: 플레이북·프롬프트·내부 구조</text><text x="40" y="148" class="t" font-weight="700">승인: 모듈 스스로</text>
+<rect x="265" y="20" width="225" height="190" rx="14" class="s-mem"/><text x="285" y="48" class="tm" font-size="15" font-weight="800">② 지식</text>
+<text x="285" y="76" class="t">입력: learn timer · signal</text><text x="285" y="100" class="t">판단: LN</text><text x="285" y="124" class="t">산출: 상위 지식·원칙 개정 제안</text><text x="285" y="148" class="t" font-weight="700">승인: 상위 지식 Leader</text><text x="285" y="168" class="t" font-weight="700">         원칙은 사람</text>
+<rect x="510" y="20" width="225" height="190" rx="14" class="s-aud"/><text x="530" y="48" class="ta" font-size="15" font-weight="800">③ 구조</text>
+<text x="530" y="76" class="t">입력: audit timer · 관찰 기록</text><text x="530" y="100" class="t">판단: AU (의심·단순화)</text><text x="530" y="124" class="t">산출: 제거·병합 제안</text><text x="530" y="148" class="t" font-weight="700">승인: 사람</text>
+<rect x="755" y="20" width="225" height="190" rx="14" class="s-imp"/><text x="775" y="48" class="ti" font-size="15" font-weight="800">성장</text>
+<text x="775" y="76" class="t">입력: design-request(누구든)</text><text x="775" y="100" class="t">판단: AR (확장)</text><text x="775" y="124" class="t">산출: 새 모듈·기능 설계</text><text x="775" y="148" class="t" font-weight="700">승인: 사람 → DV 구축</text>
+</g>
+<rect x="20" y="232" width="960" height="52" rx="12" class="s-dim"/>
+<text x="40" y="256" class="t" font-size="13" font-weight="800">지표 (관찰 기록에서)</text>
+<text x="40" y="275" class="ts" font-size="12">처리 시간 · 블로커 대기 · drop 비율 · incident · 기한 초과 · <tspan font-weight="700">사람 번복 비율</tspan>(Leader 직접 결정이 뒤집힌 비율 → 위임 범위 조정의 근거)</text>
+</svg></section>
+<section><h2>D7. 모듈 SDK (선택)</h2><table><tr><th>구성</th><th>내용</th></tr>
+<tr><td>tf 클라이언트</td><td>티켓 API 호출(Python 패키지 + CLI), TF_* 환경변수 자동 설정</td></tr>
+<tr><td>headless claude 러너</td><td>이크란 방식(stream-json, acceptEdits, 역할 프롬프트), CLAUDE*·ANTHROPIC* 환경변수 제거로 구독 인증, 작업 디렉터리 = 모듈 홈, <b>멈춤 감지</b>, <b>사용량 수집</b>(T-0061)</td></tr>
+<tr><td>홈 · 리더 템플릿</td><td>MODULE.md(역할) · playbooks/ · schemas/ · module.toml · notes/ · 꺼내기→처리/분배→블로커→보고, 회고 timer→improve</td></tr>
+<tr><td>변경 관리 관례</td><td>홈을 git으로, 자동 커밋 / 사람 승인 2단(T-0020) — 모듈이 골라 씀</td></tr>
+<tr><td>안쪽 층 키트</td><td>모듈 안에서 같은 엔진 + 연결부</td></tr></table></section>
+<section><h2>D8 · D10 · D11</h2><div class="rules">
+<div class="rule"><b>D8 첨부·홈</b>등록 때 .taskforce/homes/&lt;모듈&gt;/ 할당(영속, 안은 모듈 몫). 첨부는 해시로 변경 불가, 실린 티켓의 양쪽과 결과를 받은 쪽만 읽어요.</div>
+<div class="rule"><b>D10 사람 창구</b>지시는 tf send /Leader directive, 결정 요청은 결정 보드 HTML(답변 모아 복사), 보고는 HTML 보고서. Discord는 이후.</div>
+<div class="rule"><b>D11 확장</b>프로젝트 = 층 0 하나(projects/&lt;이름&gt;/에 자기 .taskforce/). 모듈 팩 = modules/&lt;ID&gt;/. 플랫폼 = 프로젝트 #0, 엔진은 issue만.</div>
+</div></section>
+<section><h2>D12. 운영 정책 — 기본값</h2><table><tr><th>항목</th><th>기본값</th></tr>
+<tr><td>하트비트 · 에이징</td><td>30초 · 가동 24시간마다 한 단계(최대 P1)</td></tr>
+<tr><td>생존 · 실패</td><td>60초마다 신호, 3번 끊기면 죽음 · 2회 실패면 dropped + incident</td></tr>
+<tr><td>동시 실행</td><td>모듈당 1, 층 전체 4</td></tr>
+<tr><td>정기 일정</td><td>Leader 보고 매일 09:00 · sweep 매일 · AU 7일 · ST compact 7일 · LN 30일</td></tr>
+<tr><td>보존 · 백업</td><td>관찰 기록 90일 · 닫힌 티켓 첨부 30일 후 정리 · tickets.db 매일 사본</td></tr>
+<tr><td>비밀</td><td>.taskforce/secrets(0600, git 제외) → 선언한 모듈 실행에만 주입, 로그·티켓·첨부에 쓰지 않음</td></tr></table></section>
+<section><h2>설계 완료 점검 (감사 #2)</h2><table><tr><th>점검</th><th>결과</th></tr>
+<tr><td>D1~D13 모두 쓰였나</td><td><span class="rec">예</span></td></tr>
+<tr><td>용어 일치</td><td>폐기 용어(ORCH·CEO·IF·QA·advice·intent·reply·lease·브레이크·@human)가 현행 규칙에 남은 곳 없음</td></tr>
+<tr><td>스키마 · 주체 일치</td><td>봉투 = 저장소 열 = 검사 순서 · 코어 14종 일치 · 사람에게 닿는 길·엔진 변경 경로 일치</td></tr>
+<tr><td>도메인 혼입</td><td>없음 — 비즈니스 재료는 projects/biz-wiz/에만</td></tr>
+<tr><td>완료 기준 추적</td><td>①~⑥ 모두 근거 문서 연결(STAGE1 6-1)</td></tr>
+<tr><td>남은 위험</td><td>1단계는 샌드박스가 없어 "남의 홈·DB를 안 건드림"이 약속 수준 — 구현 후 AU 정기 감사로 확인</td></tr></table></section>
+<section><h2>결정</h2><table class="q"><tr><th>티켓</th><th>결정</th><th>추천</th></tr>
+<tr><td>T-0091</td><td>1단계 설계 완료 승인 — 구현 시작(S1-0 엔진 레포 생성 → S1-1 엔진 골격)</td><td><span class="rec">승인</span></td></tr></table></section>
+<footer>taskforce · docs/OPERATIONS.md · 2026-10-28</footer>
+</div></body></html>

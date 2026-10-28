@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "required": [
+    "module",
+    "reason"
+  ],
+  "properties": {
+    "module": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "run": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ticket": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

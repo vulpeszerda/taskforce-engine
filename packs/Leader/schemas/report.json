@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "required": [
+    "summary"
+  ],
+  "properties": {
+    "summary": {
+      "type": "string"
+    },
+    "period": {
+      "type": "string"
+    },
+    "items": {
+      "type": "array"
+    },
+    "direct_decisions": {
+      "type": "array"
+    }
+  }
+}

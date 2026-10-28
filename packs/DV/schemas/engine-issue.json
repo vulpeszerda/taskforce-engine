@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "required": [
+    "title",
+    "problem"
+  ],
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "problem": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "array"
+    }
+  }
+}

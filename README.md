@@ -1,8 +1,7 @@
-# taskforce-engine
+# tf (taskforce)
 
-taskforce 플랫폼의 **엔진** — 모듈 인터페이스 `taskforce/1`을 집행하는 코드. 판단하지 않는다(LLM 없음).
-설계 문서는 `taskforce` 레포의 `docs/`(INTERFACE · ENGINE · DATA · OPERATIONS)에 있고, 이 레포는 그 구현이다.
-엔진 변경은 이 레포의 issue → PR → 사람 리뷰·머지로만 한다(T-0072). 플랫폼은 issue 등록까지만 한다.
+범용 자가개선 멀티에이전트 **라이브러리** — 엔진(모듈 인터페이스 `taskforce/1`을 집행, 판단하지 않음) · SDK · 코어 모듈 팩(`packs/`) · 설계 문서(`docs/`).
+tf를 개선하는 인스턴스 **tftf**(`~/workspace/tftf`)가 이 레포의 issue를 5분마다 감시해 PR·자동 머지로 고친다(T-0101). 레포 지도와 일하는 법은 `CLAUDE.md`.
 
 ## 구성 (ENGINE.md 2절)
 

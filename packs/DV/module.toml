@@ -1,0 +1,25 @@
+interface = "taskforce/1"
+id = "DV"
+version = "0.1.0"
+summary = "구축·운영 — 승인된 모듈을 설치·반영하고, 엔진 문제를 GitHub issue로 올린다"
+
+[run]
+command = ["python3", "-m", "taskforce.sdk.agent_module"]
+mode = "oneshot"
+timeout = "30m"
+
+[[accepts]]
+kind = "build"
+schema = "schemas/build.json"
+
+[[accepts]]
+kind = "engine-issue"
+schema = "schemas/engine-issue.json"
+
+[[accepts]]
+kind = "ops"
+schema = "schemas/ops.json"
+
+[[accepts]]
+kind = "improve"
+schema = "schemas/improve.json"

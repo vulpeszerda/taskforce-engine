@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "required": [
+    "action",
+    "target"
+  ],
+  "properties": {
+    "action": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string"
+    },
+    "approval": {
+      "type": "string"
+    }
+  }
+}
