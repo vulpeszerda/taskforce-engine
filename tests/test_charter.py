@@ -292,6 +292,13 @@ class CorePacks(unittest.TestCase):
         self.assertIn("type=result", read("Leader"))
         self.assertIn("엔진의 최근 변경을 먼저 본다", read("Leader"))
 
+    def test_st_compact_is_timer_only(self):
+        # issue #65: 타이머가 보내지 않은 compact는 수행하지 않는다
+        read = lambda f: Engine._read(os.path.join(Engine.pack_path("ST"), f))
+        self.assertIn("타이머(`@timer`)가 보내지 않은 compact는 수행하지 않는다", read("CHARTER.md"))
+        self.assertIn("compact는 타이머 전용", read("RULES.md"))
+        self.assertIn("`from_addr`가 `@timer`인지", read("MODULE.md"))
+
 
 class SDKPrompt(unittest.TestCase):
     def test_stack_head(self):

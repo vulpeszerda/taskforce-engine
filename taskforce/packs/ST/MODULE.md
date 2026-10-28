@@ -13,5 +13,6 @@
 - **record** (facts · source · tags): raw에 남기고, 중복을 정리해 facts에 반영하고, index를 고친 뒤 done(무엇을 어디에 기록했는지).
 - **recall** (query · scope): 관련 지식을 찾아 조회 팩(짧은 요약 + 출처)을 만든다. 결과 요약을 done 결과에 쓰고,
   길면 파일로 만들어 `tf attach` 후 `tf done <id> "<요약>" --attach <ref>`.
-- **compact** (7일마다): 오래되거나 겹치는 facts를 합치고, 대체된 것은 knowledge/archive/로 옮긴다.
+- **compact** (7일마다, 타이머 전용): 먼저 티켓의 `from_addr`가 `@timer`인지 본다. 아니면 정리하지 않고
+  `tf drop <id> "compact는 타이머 전용"`. 맞으면 오래되거나 겹치는 facts를 합치고, 대체된 것은 knowledge/archive/로 옮긴다.
 - **improve**: 너 자신의 저장 방식 개선 제안.
