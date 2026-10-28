@@ -1028,7 +1028,9 @@ class Engine:
             t = self._need_ticket(tid)
             self._check_owner(actor, t)
             if t["status"] != "doing":
-                raise TFError(f"{tid}는 {t['status']} 상태라 progress를 쓸 수 없어요(doing일 때만)")
+                hint = (" — 블로커를 걸면 todo로 내려가요. 기다리는 이유는 블로커를 걸기 전에 progress로 쓰거나 note로 남기세요"
+                        if t["status"] == "todo" and self.store.open_blockers(tid) else "")  # issue #95
+                raise TFError(f"{tid}는 {t['status']} 상태라 progress를 쓸 수 없어요(doing일 때만){hint}")
             now = self.clock()
             with self.store.tx() as db:
                 db.execute("UPDATE tickets SET progress=?, progress_at=? WHERE id=?", (text, now, tid))
