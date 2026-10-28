@@ -307,6 +307,13 @@ class CorePacks(unittest.TestCase):
         self.assertIn("type=result", read("Leader"))
         self.assertIn("엔진의 최근 변경을 먼저 본다", read("Leader"))
 
+    def test_packs_carry_improvement_verdict_gate(self):
+        # issue #73: 개선 제안은 진행 / 보류(다시 볼 조건) / 거절(이유)로 판정한 뒤 구현한다
+        read = lambda n: Engine._read(os.path.join(Engine.pack_path(n), "MODULE.md"))
+        self.assertIn("개선 제안 판정", read("Leader"))
+        self.assertIn("notes/on-hold.md", read("LN"))
+        self.assertIn("판정 전에는 구현하지 않는다", read("DV"))
+
     def test_st_compact_is_timer_only(self):
         # issue #65: 타이머가 보내지 않은 compact는 수행하지 않는다
         read = lambda f: Engine._read(os.path.join(Engine.pack_path("ST"), f))
