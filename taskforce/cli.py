@@ -8,6 +8,8 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce human <project> inbox                                       # 최상위 @up이 사람에게 온 것
   taskforce human <project> answer <id> <result> [--drop]               # 결정·보고 처리 → 기다리던 블로커가 풀림
   taskforce human <project> show <id>
+  taskforce human <project> apply [file]                                # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
+  taskforce dashboard <project> [--port 8787]                           # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
   taskforce status <project>
   taskforce housekeep <project>                                         # 보존 정리·tickets.db 사본을 지금 바로
   taskforce pause <project> <module> [--reason ..] · taskforce resume <project> <module>   # 모듈 멈추기·다시 켜기
@@ -50,13 +52,13 @@ def engine_main(argv=None):
     for n in ("pause", "resume"):
         p = sub.add_parser(n); p.add_argument("project"); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("restart"); p.add_argument("project"); p.add_argument("--reason", default="")
+    p = sub.add_parser("dashboard"); p.add_argument("project"); p.add_argument("--port", type=int, default=8787)
     p = sub.add_parser("human"); p.add_argument("project")
     hs = p.add_subparsers(dest="hcmd", required=True)
     q = hs.add_parser("send"); q.add_argument("text"); q.add_argument("--refs", default=""); q.add_argument("--priority")
     hs.add_parser("inbox")
     q = hs.add_parser("answer"); q.add_argument("id"); q.add_argument("result"); q.add_argument("--drop", action="store_true")
     q = hs.add_parser("show"); q.add_argument("id")
-    q = hs.add_parser("board"); q.add_argument("--out", default="-")
     q = hs.add_parser("apply"); q.add_argument("file", nargs="?", default="-")
     a = ap.parse_args(argv)
     try:
@@ -84,6 +86,16 @@ def engine_main(argv=None):
             e = Engine(a.project)
             rows = e.store.db.execute("SELECT to_addr, status, COUNT(*) n FROM tickets GROUP BY to_addr, status").fetchall()
             _print({"modules": [m["address"] for m in e.directory()], "tickets": [dict(r) for r in rows]})
+        elif a.cmd == "dashboard":
+            from .dashboard import Dashboard
+            d = Dashboard(Engine(a.project), a.port)
+            print(f"대시보드: {d.url} (끄려면 Ctrl-C)", flush=True)
+            try:
+                d.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                d.server_close()
         elif a.cmd == "human":
             e = Engine(a.project)
             if a.hcmd == "send":
@@ -96,15 +108,6 @@ def engine_main(argv=None):
                 _print(e.drop("@outer", a.id, a.result) if a.drop else e.done("@outer", a.id, a.result))
             elif a.hcmd == "show":
                 _print(e.get("@outer", a.id))
-            elif a.hcmd == "board":
-                from .humanboard import render
-                h = render(e)
-                if a.out == "-":
-                    print(h)
-                else:
-                    with open(a.out, "w", encoding="utf-8") as f:
-                        f.write(h)
-                    print(a.out)
             elif a.hcmd == "apply":
                 from .humanboard import apply
                 text = sys.stdin.read() if a.file == "-" else open(a.file, encoding="utf-8").read()
