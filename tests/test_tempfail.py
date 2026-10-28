@@ -141,6 +141,12 @@ class SDK(unittest.TestCase):
         res.failure = classify(res)
         self.assertEqual(agent_module.exit_code(res), 75)
 
+    def test_session_limit_is_quota(self):  # issue #80: claude CLI 세션 한도 문구
+        res = AgentResult(text="You've hit your session limit · resets 2pm (Asia/Seoul)", exit_code=1)
+        res.failure = classify(res)
+        self.assertEqual(res.failure, "quota")
+        self.assertEqual(agent_module.exit_code(res), 75)
+
     def test_retry_after(self):
         self.assertEqual(retry_after("Claude AI usage limit reached|1700003600", now=1700000000), 3600)
         self.assertIsNone(retry_after("Claude AI usage limit reached|1600000000", now=1700000000))  # 이미 지남
