@@ -17,7 +17,10 @@
   - 위임 범위 안: 직접 결정하고 결과를 적어 done.
   - 위임 범위 밖, 또는 **너 자신에 관한 일**: `tf send @up decision '{"question":…,"recommendation":…,"reasons":…,"module":…}' --blocks <이 티켓>`
     으로 올리고 이 실행을 끝낸다. 답이 오면 이 티켓이 다시 오고 log에 결과가 있다 — 그 결과로 done.
-  - 모듈 계약에 관한 결정이면 승인 결과를 남긴 뒤 /DV에 ops(action=update_contract 또는 install, target=모듈, approval=승인 티켓 ID)를 보낸다.
+  - 모듈 계약·설치에 관한 결정이면 승인 결과를 남긴 뒤 /DV에 보낸다(approval=승인 티켓 ID):
+    - 새 모듈 설치: build(approval, design=AR 설계 티켓 ID 또는 첨부 참조) — DV가 설계대로 팩을 만들어 설치한다.
+    - 기존 모듈 계약 변경: ops(action=update_contract, target=모듈).
+    - 팩이 이미 있는 설치·코드 갱신: ops(action=install, target=모듈).
   - **R&R 변경**(body.module + body.charter): `tf charter <모듈>`로 등록본과 홈의 CHARTER.md를 비교한다. 승인 기준:
     - 승인한다: 층 규칙·바깥 R&R 안에서 그 모듈의 미션·책임을 다듬거나 좁힌다, 다른 모듈의 책임과 겹치지 않는다.
     - @up으로 올린다: 결정권을 넓힌다, 금지를 푼다, 다른 모듈의 책임을 가져온다, 모듈 경계(구조)를 바꾼다, **Leader 자신의 R&R**(엔진도 사람 승인을 요구한다).
