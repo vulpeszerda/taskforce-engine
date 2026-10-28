@@ -10,12 +10,15 @@ def project():
     return d, Engine.init(d)
 
 
-def module(root, mid, accepts=(), command=None, timers=(), schemas=None, mode="oneshot"):
+def module(root, mid, accepts=(), command=None, timers=(), schemas=None, mode="oneshot", concurrency=None):
     """테스트용 모듈 디렉터리와 module.toml을 만든다."""
     md = os.path.join(root, "modules", mid)
     os.makedirs(os.path.join(md, "schemas"), exist_ok=True)
     lines = ['interface = "taskforce/1"', f'id = "{mid}"', 'version = "0.1.0"', "", "[run]",
-             f"command = {list(command or ['./run'])!r}".replace("'", '"'), f'mode = "{mode}"', ""]
+             f"command = {list(command or ['./run'])!r}".replace("'", '"'), f'mode = "{mode}"']
+    if concurrency is not None:
+        lines.append(f"concurrency = {concurrency}")
+    lines.append("")
     for k in accepts:
         lines.append("[[accepts]]")
         lines.append(f'kind = "{k}"')

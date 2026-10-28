@@ -56,6 +56,12 @@ def load(path):
         raise ManifestError("run.mode는 oneshot 또는 daemon이에요")
     timeout = parse_duration(run["timeout"]) if run.get("timeout") else None
     secrets = run.get("secrets", [])
+    # 동시 실행 수(INTERFACE 7절, issue #52) — 기본 1. daemon은 한 실행이 늘 떠 있는 방식이라 1만 된다
+    concurrency = run.get("concurrency", 1)
+    if isinstance(concurrency, bool) or not isinstance(concurrency, int) or concurrency < 1:
+        raise ManifestError(f"run.concurrency는 1 이상의 정수여야 해요: {concurrency!r}")
+    if mode == "daemon" and concurrency != 1:
+        raise ManifestError("daemon 모드는 동시 실행이 1개만 돼요(run.concurrency = 1) — 안에서 나눠 처리해 주세요")
     accepts = {}
     for a in raw.get("accepts", []):
         kind = a.get("kind")
@@ -91,6 +97,7 @@ def load(path):
     return {
         "interface": INTERFACE, "id": mid, "version": str(raw.get("version", "0")),
         "summary": raw.get("summary", ""), "root": root, "prefix": prefix,
-        "run": {"command": command, "mode": mode, "timeout": timeout, "secrets": secrets},
+        "run": {"command": command, "mode": mode, "timeout": timeout, "secrets": secrets,
+                "concurrency": concurrency},
         "accepts": accepts, "timers": timers,
     }

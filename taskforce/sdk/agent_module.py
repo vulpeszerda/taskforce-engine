@@ -5,7 +5,7 @@
   model = "sonnet"
   stall = "10m"
 실행 한 번에 티켓 하나:
-  next → take → 에이전트에게 티켓과 tf 사용법을 주고 실행 → 에이전트가 tf로 done/drop/send(블로커)를 직접 한다.
+  claim(= next + take) → 에이전트에게 티켓과 tf 사용법을 주고 실행 → 에이전트가 tf로 done/drop/send(블로커)를 직접 한다.
 에이전트가 끝내지 못하면 그대로 두고 종료 — 엔진이 내려놓는다(정상 종료) 또는 실패로 센다(비정상).
 실행 요약(stdout 마지막 줄)에 사용량을 싣는다(T-0061, DATA 4절).
 """
@@ -14,7 +14,7 @@ import os
 import sys
 import tomllib
 
-from ..client import Client
+from ..client import APIError, Client
 from .claude import run_agent
 
 TF_GUIDE = """
@@ -79,11 +79,17 @@ def main():
             conf = tomllib.load(f)
     from ..manifest import parse_duration
     c = Client()
-    t = c.call("next")
+    try:  # next + take를 한 번에 — 같은 모듈의 실행이 동시에 떠도 한 티켓은 한 실행만(issue #52)
+        t = c.call("claim")
+    except APIError as ex:
+        if "모르는 연산" not in str(ex):
+            raise
+        t = c.call("next")  # 옛 엔진 호환
+        if t:
+            c.call("take", id=t["id"])
     if not t:
         print(json.dumps({"handled": [], "note": "할 일 없음"}))
         return 0
-    c.call("take", id=t["id"])
     view = {k: t[k] for k in ("id", "from_addr", "kind", "priority", "body", "trace", "log", "refs", "attachments")}
     if t.get("thread"):  # 앞선 실행의 note·에러를 이어서 보게(issue #46)
         view["thread"] = [{k: x[k] for k in ("seq", "author", "type", "text")} for x in t["thread"]]

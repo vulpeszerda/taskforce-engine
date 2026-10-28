@@ -182,6 +182,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `inbox(filter?)` · `backlog(filter?)` | 내 큐 보기. 블로커가 남은 티켓은 "막힘"으로 보이고 꺼내지지 않는다 |
 | `next()` | 다음에 할 티켓 하나(3-1의 순서) |
 | `take(id)` | 꺼내기 — 이번 실행에 묶임 |
+| `claim()` | `next()` + `take()`를 한 번에 — 같은 모듈의 실행이 동시에 불러도 한 티켓은 한 실행만 쥔다. 없으면 null(`tf claim`, issue #52) |
 | `alive()` | 생존 신호(daemon용, SDK가 자동 송신) |
 | `progress(id, text)` | 진행 상태 한 줄 갱신 — 주인만, doing일 때만. 이전 값들은 log와 스레드(`progress` 항목)에 남는다(`tf progress <id> "<한 줄>"`) |
 | `note(id, text)` | 진행 스레드에 글 이어 쓰기 — 그 티켓의 주인·보낸 쪽만(사람은 어느 티켓이든), 여러 줄, 최대 4000자. 끝난 티켓에도 쓸 수 있다. 관찰 기록에 `ticket.note`(작성자·종류·첫 줄만)(`tf note <id> "<글>"`, issue #46) |
@@ -202,7 +203,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | **큐** | `queue.create(name)` · `queue.put(name, item)` · `queue.pop(name)` · `queue.ack/nack` | 모듈 **내부 전용** 큐. 바깥에서 안 보이고, 바깥 AU의 감사 대상도 아님 |
 | **timer tick** | 매니페스트 `[[timers]]` 선언 | 때가 되면 `@timer`가 보낸 티켓(kind = 구독 이름)이 내 backlog에. 바꾸려면 매니페스트를 갱신 |
 | **첨부** | `attach.put(file) → ref` · `attach.get(ref)` | 변경 불가 보관. 티켓에 실어 보낸 상대만 읽기 가능 |
-| **디렉터리** | `directory()` | 내 층의 모듈 목록 + 각자의 `summary`·받는 kind·스키마 + 멈춤 여부(`paused`, 멈췄으면 `paused_by`·`paused_reason`·`paused_at`) |
+| **디렉터리** | `directory()` | 내 층의 모듈 목록 + 각자의 `summary`·받는 kind·스키마 + 동시 실행 수(`concurrency`) + 멈춤 여부(`paused`, 멈췄으면 `paused_by`·`paused_reason`·`paused_at`) |
 | **멈추기·다시 켜기** | `pause(module, reason?)` · `resume(module, reason?)` · 사람은 `taskforce pause/resume <project> <module>` | 사람이나 그 층 Leader만(issue #27). 멈춘 모듈은 깨우지 않지만 티켓(타이머 티켓 포함)은 쌓이고, 다시 켜면 처리된다. 관찰 기록에 `module.paused`·`module.resumed`(누가·왜). 엔진이 연속 2회 실패로 멈출 때도 같은 형식(`by: "@engine"`) |
 | **엔진 재시작 요청** | `restart(reason?)` (`tf restart [이유]`) · 사람은 `taskforce restart <project> [--reason ..]` | 등록 담당·그 층 Leader·사람만(issue #33). 요청한 실행은 기다리지 않고 끝내면 된다. 엔진은 새 실행을 시작하지 않고(티켓은 쌓인다) 지금 도는 oneshot 실행이 모두 끝나면 daemon을 정리하고 같은 명령으로 다시 뜬다(`os.execv`, 감시자 없이도 동작). 관찰 기록에 `engine.restart_requested`(누가·왜) → `engine.restarting` → `engine.started` |
 | **층 규칙** | `rules()` · `tf rules` | 사람이 정한, 그 층 모든 모듈이 따르는 공통 규칙(`.taskforce/rules.md`) + 바깥 층에서 이어받은 규칙. 읽기만 가능(T-0099) |
@@ -215,7 +216,11 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 - **실행 환경**: 플랫폼이 `command`를 실행하며 넘기는 것 — `TF_ADDR`(내 주소) · `TF_TOKEN`(이번 실행 토큰) · `TF_API`(티켓 API 위치) · `TF_HOME` · `TF_RUN` · 선언한 비밀.
 - **종료**: 종료 코드 0 = 정상 — 아직 doing인 티켓은 그냥 내려놓는다(todo). 그 밖 = 실패 — 잡고 있던 티켓은 실패 1회로 세고 todo로, 2회째면 dropped + 그 층 Leader에 incident 티켓. 실패하면 잡고 있던 티켓마다 스레드에 `error` 항목(종료 코드·실패 종류·에러 메시지)이 붙는다.
 - **선택 요약**: stdout 마지막 줄에 `{"handled":[...], "note":"..."}`를 내면 실행 기록에 남는다. 실패했으면 `"failure"`(실패 종류)·`"error"`(메시지)를 실을 수 있고, 엔진은 판단 없이 스레드와 `run.ended`에 옮긴다(DATA 4절). 없으면 메시지는 stderr 끝부분으로 채운다.
-- **동시 실행**: 기본 1개. 매니페스트로 늘릴 수 있다(안쪽 충돌 관리는 모듈 몫).
+- **동시 실행**: 기본 1개. 매니페스트 `[run] concurrency = N`(1 이상 정수)으로 늘릴 수 있다(안쪽 충돌 관리는 모듈 몫, issue #52).
+  - 엔진은 그 모듈의 꺼낼 티켓이 아직 티켓을 쥐지 않은 실행보다 많을 때만 실행을 하나 더 띄운다 — 일 없는 실행을 만들지 않는다. 층 전체 상한(엔진 설정 `max_concurrency`)이 먼저다.
+  - 여러 실행이 같은 티켓을 잡지 않게 `claim()`(= next + take를 한 번에)으로 꺼낸다. SDK는 이것을 쓴다.
+  - `daemon` 모드는 1만 된다(한 실행이 상주하며 안에서 나눠 처리). 2 이상이면 매니페스트 오류.
+  - `directory()`에 모듈마다 `concurrency`가 보인다. 재시작 요청(6절)은 실행 수와 상관없이 도는 oneshot 실행이 모두 끝난 뒤 한 번 다시 뜬다.
 - **시간 상한**: 선언했을 때만 — `timeout` 초과 시 종료 → 실패와 같게 처리. 선언하지 않으면 플랫폼은 길이를 문제 삼지 않는다(4-1).
 
 ## 8. 재귀 — 모듈 안에 플랫폼을 다시 띄우기
