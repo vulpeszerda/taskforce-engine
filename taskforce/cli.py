@@ -4,8 +4,11 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce init <project> [--layer /]
   taskforce register <project> <module.toml>
   taskforce run <project> [--beat 30]
+  taskforce human <project> [--via 이름 --user 누구] <명령> …            # 사람 창구 — 결과는 JSON, 실패는 종료 1 + stderr {"error"}
   taskforce human <project> send <text> [--refs T-..] [--priority P2]   # 사람 → Leader directive
   taskforce human <project> inbox                                       # 최상위 @up이 사람에게 온 것
+  taskforce human <project> board · summary                             # 대시보드 /api/board · /api/summary와 같은 JSON
+  taskforce human <project> cancel <id> [reason]                        # 내가 보낸 지시 취소(doing이면 취소 요청)
   taskforce human <project> answer <id> <result> [--drop]               # 결정·보고 처리 → 기다리던 블로커가 풀림
   taskforce human <project> show <id>
   taskforce human <project> note <id> <text>                            # 티켓 진행 스레드에 글 이어 쓰기
@@ -98,9 +101,13 @@ def engine_main(argv=None):
     hb.add_parser("passwd").add_argument("--stdin", action="store_true")
     q = hb.add_parser("cf-email"); q.add_argument("op", choices=("add", "remove")); q.add_argument("email")
     p = sub.add_parser("human"); p.add_argument("project")
+    p.add_argument("--via", default=None); p.add_argument("--user", default="")  # 거친 창구·누가(issue #79)
     hs = p.add_subparsers(dest="hcmd", required=True)
     q = hs.add_parser("send"); q.add_argument("text"); q.add_argument("--refs", default=""); q.add_argument("--priority")
     hs.add_parser("inbox")
+    hs.add_parser("board")
+    hs.add_parser("summary")
+    q = hs.add_parser("cancel"); q.add_argument("id"); q.add_argument("reason", nargs="?", default="")
     q = hs.add_parser("answer"); q.add_argument("id"); q.add_argument("result"); q.add_argument("--drop", action="store_true")
     q = hs.add_parser("show"); q.add_argument("id")
     q = hs.add_parser("note"); q.add_argument("id"); q.add_argument("text")
@@ -175,27 +182,53 @@ def engine_main(argv=None):
         elif a.cmd == "hub":
             return hub_main(a)
         elif a.cmd == "human":
-            e = Engine(a.project)
-            if a.hcmd == "send":
-                refs = [r for r in a.refs.split(",") if r]
-                print(e.send("@outer", e.cfg["leader"], "directive", {"text": a.text, **({"refs": refs} if refs else {})},
-                             priority=a.priority, refs=refs))
-            elif a.hcmd == "inbox":
-                _print(e.queue("@outer"))
-            elif a.hcmd == "answer":
-                _print(e.drop("@outer", a.id, a.result) if a.drop else e.done("@outer", a.id, a.result))
-            elif a.hcmd == "show":
-                _print(e.get("@outer", a.id))
-            elif a.hcmd == "note":
-                _print(e.note("@outer", a.id, a.text))
-            elif a.hcmd == "apply":
-                from .humanboard import apply
-                text = sys.stdin.read() if a.file == "-" else open(a.file, encoding="utf-8").read()
-                for tid, choice, note in apply(e, text):
-                    print(f"{tid}\t{choice}\t{note}")
+            return human_main(a)
     except TFError as ex:
         print(f"거절: {ex}", file=sys.stderr)
         return 2
+    return 0
+
+
+def human_main(a):
+    """taskforce human — 사람 창구. 다른 프로그램이 부를 수 있게(issue #79) 성공하면 stdout에 JSON 하나,
+    실패하면 종료 코드 1과 stderr에 {"error": "…"}. --via가 있으면 처리한 티켓·관찰 기록에 "<via> 경유"를 남긴다."""
+    from . import dashboard
+    try:
+        e = Engine(a.project)
+        via = (lambda action, r: dashboard.record_via(e, a.via, a.user, action, r)) if a.via else (lambda *_: None)
+        if a.hcmd == "send":
+            refs = [r for r in a.refs.split(",") if r]
+            r = {"id": e.send("@outer", e.cfg["leader"], "directive", {"text": a.text, **({"refs": refs} if refs else {})},
+                              priority=a.priority, refs=refs)}
+            via("send", r)
+        elif a.hcmd == "inbox":
+            r = e.queue("@outer")
+        elif a.hcmd == "board":
+            r = dashboard.board(e)
+        elif a.hcmd == "summary":
+            r = dashboard.summary(e)
+        elif a.hcmd == "cancel":
+            r = dashboard.act(e, "cancel", {"id": a.id, "reason": a.reason})
+            via("cancel", r)
+        elif a.hcmd == "answer":
+            r = e.drop("@outer", a.id, a.result) if a.drop else e.done("@outer", a.id, a.result)
+            via("answer", r)
+        elif a.hcmd == "show":
+            r = e.get("@outer", a.id)
+        elif a.hcmd == "note":
+            r = e.note("@outer", a.id, a.text)
+            via("note", r)
+        elif a.hcmd == "apply":
+            from .humanboard import apply
+            text = sys.stdin.read() if a.file == "-" else open(a.file, encoding="utf-8").read()
+            r = [{"id": tid, "choice": choice, "result": how} for tid, choice, how in apply(e, text)]
+            for x in r:
+                if x["choice"] != "건너뜀":
+                    via("answer", x)
+    except (TFError, OSError) as ex:
+        print(json.dumps({"error": str(ex)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+    _print(r)
     return 0
 
 

@@ -10,6 +10,7 @@
 import fcntl
 import json
 import os
+import sys
 import time
 import tomllib
 
@@ -45,7 +46,8 @@ def _save(rows, p):
     lines = ["# taskforce 노드 목록 — 엔진이 스스로 쓴다(issue #78)"]
     for n in rows:
         lines += ["", "[[nodes]]"] + [f"{k} = {s(n[k], ensure_ascii=False)}" for k in
-                                      ("id", "path", "parent", "pid", "started_at", "alive_at", "beat", "state") if k in n]
+                                      ("id", "path", "parent", "pid", "cli", "started_at", "alive_at", "beat", "state")
+                                      if k in n]
     tmp = f"{p}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -65,11 +67,21 @@ def _update(project, fn, p=None):
         _save(rows, p)
 
 
+def cli_path():
+    """이 엔진을 띄운 `taskforce` 실행 파일의 절대 경로(issue #79) — 다른 프로그램이 그 인스턴스의 tf 버전 그대로
+    명령을 부르게. `taskforce run`으로 떴으면 그 파일, 아니면 같은 파이썬 옆의 `taskforce`, 둘 다 없으면 ''."""
+    a = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+    if os.path.basename(a) == "taskforce" and os.path.isfile(a):
+        return a
+    b = os.path.join(os.path.dirname(sys.executable), "taskforce")
+    return b if os.path.isfile(b) else ""
+
+
 def register(engine, beat, p=None):
     now = time.time()
     _update(engine.project, lambda _: {"id": node_id(engine), "path": engine.project, "parent": parent(engine),
-                                       "pid": os.getpid(), "started_at": now, "alive_at": now, "beat": float(beat),
-                                       "state": "running"}, p)
+                                       "pid": os.getpid(), "cli": cli_path(), "started_at": now, "alive_at": now,
+                                       "beat": float(beat), "state": "running"}, p)
 
 
 def touch(engine, p=None):
