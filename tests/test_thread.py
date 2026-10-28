@@ -94,6 +94,16 @@ class Thread(unittest.TestCase):
         self.assertTrue(any("doing → done" in s for s in (x["text"] for x in self.entries(b, "system"))))
         self.assertTrue(all(x["author"] == "@engine" for x in self.entries(a, "system")))
 
+    def test_done_note_keeps_result_short(self):
+        # 긴 result는 스레드에 앞 200자만, 전문은 result 칸에(issue #97)
+        long = "가" * 250
+        t = self.e.send("/Leader", "/ST", "recall", {"q": "x"})
+        self.e.take("/ST", t)
+        self.e.done("/ST", t, long)
+        done = [x["text"] for x in self.entries(t, "system") if "doing → done" in x["text"]][-1]
+        self.assertTrue(done.endswith(": " + "가" * 200 + "…"), done)
+        self.assertEqual(self.e.store.ticket_full(t)["result"], long)
+
     def test_deadline_entry(self):
         t = self.e.send("/Leader", "/ST", "recall", {"q": "x"}, deadline=self.e.clock() - 1)
         self.e.tick_time(0)
