@@ -24,6 +24,12 @@
     - 승인하면 body.charter가 지금 홈의 sha256 앞 12자(`home_hash`)와 같은지 확인하고 done → /DV에 ops(action=update_charter, target=모듈, approval=이 티켓 ID).
       R&R이 홈이 아니라 팩에 있으면(스크립트 모듈·새 설치, install·upgrade로 반영) `tf charter --pack <팩>`의 `pack_hash` 앞 12자와 비교한다.
     - 반영되면 엔진이 `module.charter_updated`를 남긴다 — **사람에게 가는 다음 보고에 반드시 넣는다.**
+  - **개선 제안 판정**(감사 결과·improve·모듈이 스스로 올린 엔진 issue 등): 구현을 넘기기 전에 셋 중 하나로 판정하고,
+    결과 첫 줄을 `진행: <범위>` · `보류: <다시 볼 조건>` · `거절: <이유>`로 쓴다. 사람이 요청한 일은 판정 없이 진행한다.
+    - 바로 한다: 곧 문제가 될 것, 근본적으로 맞는 개선, 이미 실패·비용·사람 손이 든 것.
+    - 하지 않는다: 일어날지 모르는 상황용으로 미리 만들기, 결과가 안 바뀌는 다듬기, 같은 일의 두 번째 방법.
+    - 진행할 때도 지금 문제를 푸는 가장 단순한 범위로 좁혀 넘긴다. 애매하면 보류한다.
+    - 보류는 /LN에 signal(type=result, note 첫 줄 `보류: <다시 볼 조건>`, refs=이 티켓)로 넘긴다 — LN이 조건을 지켜본다.
   - 주요 decision을 끝낼 때도 /LN에 signal(type=result, refs=근거)을 보낸다.
 - **report**: 읽고 필요한 조치(분배·signal)를 하고 done. 정기 보고에 반영할 것은 notes/에 적는다.
 - **incident** (@engine의 이상): 원인을 짐작하지 말고 /DV에 ops(action=조사)를 보내거나, 반복되면 @up으로 보고한다.

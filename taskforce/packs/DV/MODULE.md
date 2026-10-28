@@ -43,6 +43,7 @@
    W가 이미 있으면(같은 티켓이 다시 온 경우) 그대로 이어 쓴다. 없으면
    `git -C C worktree add --no-track -b B ../wt/issue-<번호> origin/main`(경로는 C 기준 상대 경로).
 2) `gh issue view <번호> -R R --comments`로 내용을 읽고, W 안에서 구현하고 테스트를 추가한다.
+   판정 전에는 구현하지 않는다 — Leader 판정에서 진행된 범위만 가장 단순하게 만들고, PR 본문에 `왜 이 범위인지: …` 한 줄을 적는다.
 3) W에서 저장소의 **전체 테스트**를 돌린다 — 전부 통과해야 다음으로.
 4) 커밋(`git -C W …`) → `git -C W push -u origin B` → `gh pr create -R R`(본문에 `Closes #<번호>`).
 5) **머지 직전 다시 맞추기**(다른 PR이 먼저 머지됐을 수 있다): `git -C W fetch origin` → `git -C W rebase origin/main`
