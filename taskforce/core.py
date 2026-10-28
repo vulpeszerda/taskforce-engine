@@ -13,6 +13,7 @@ import time
 import tomllib
 
 from . import cron
+from . import hooks as hooks_mod
 from . import manifest as mf
 from .schema import validate
 from .store import Store
@@ -36,6 +37,11 @@ events_keep = "90d"       # 관찰 기록 보존
 attach_keep = "30d"       # 닫힌 티켓의 첨부 보존(참조가 남아 있으면 유지)
 backup_every = "1d"       # tickets.db 사본 주기
 backup_keep = 7           # 남길 사본 수
+
+# 훅 — 관찰 기록 사건을 바깥 프로그램에 전달(docs/ENGINE.md 5-1절). 사람만 바꾼다.
+# [[hooks]]
+# on = ["ticket.created", "ticket.transition", "ticket.progress"]
+# command = ["./hooks/notify.sh"]      # 또는 url = "http://127.0.0.1:8787/hook"
 """
 
 
@@ -79,6 +85,11 @@ class Engine:
         os.makedirs(self.attach_dir, exist_ok=True)
         self._ev_lock = threading.Lock()  # 관찰 기록 추가와 보존 정리(파일 다시 쓰기)가 겹치지 않게
         self.on_change = None  # 실행기가 깨울 모듈을 알도록(선택)
+        try:
+            specs = hooks_mod.parse(c.get("hooks"))
+        except ValueError as e:
+            raise TFError(f"config.toml 훅 설정이 잘못됐어요: {e}")
+        self.hooks = hooks_mod.Hooks(specs, self.project, self._hook_failed) if specs else None
 
     @staticmethod
     def init(project, layer="/"):
@@ -100,6 +111,17 @@ class Engine:
         line = json.dumps(rec, ensure_ascii=False) + "\n"
         with self._ev_lock, open(self.events_path, "a", encoding="utf-8") as f:
             f.write(line)
+        if self.hooks and self.hooks.wants(type_):
+            # 훅에는 티켓 요약을 함께 싣는다(issue #38). body·result 같은 내용은 싣지 않는다(DATA 3절).
+            # 지금 스레드에서 읽어야 아직 커밋 전인 같은 트랜잭션의 변경까지 보인다.
+            if isinstance(fields.get("ticket"), str) and (t := self.store.ticket(fields["ticket"])):
+                rec["ticket_info"] = {"id": t["id"], "from": t["from_addr"], "to": t["to_addr"], "kind": t["kind"],
+                                      "status": t["status"], "progress": t["progress"], "priority": t["priority"]}
+            self.hooks.dispatch(rec)
+
+    def _hook_failed(self, hook, ev, reason):
+        self.event("hook.failed", hook=hook["index"], event_type=ev.get("type"), ticket=ev.get("ticket"),
+                   reason=reason)
 
     # ------------------------------------------------------------------ 층 규칙 (issue #21)
     def rules(self):
