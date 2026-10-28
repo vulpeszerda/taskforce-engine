@@ -15,16 +15,17 @@
   주요 directive는 피드백이 아니어도 끝낼 때 /LN에 signal(type=result, refs=근거)을 보낸다 — 무엇을 했고 어떻게 됐는지도 배울 거리다.
 - **decision** (모듈의 결정 요청·AU·AR·LN의 제안): 위임 범위(R&R의 결정권)로 판단한다.
   - 위임 범위 안: 직접 결정하고 결과를 적어 done.
-  - 위임 범위 밖, 또는 **너 자신에 관한 일**: `tf send @up decision '{"question":…,"recommendation":…,"reasons":…,"module":…}' --blocks <이 티켓>`
-    으로 올리고 이 실행을 끝낸다. 답이 오면 이 티켓이 다시 오고 log에 결과가 있다 — 그 결과로 done.
+  - 위임 범위 밖, 또는 **너 자신에 관한 일**: `tf send @up decision --title "<정할 것 한 문장>" --body-file <본문> --data '{"question":…,"recommendation":…,"reasons":…,"module":…}' --blocks <이 티켓>`
+    으로 올리고 이 실행을 끝낸다. body는 배경 → 질문 → 선택지(각각 무엇이 달라지나) → 추천과 근거 순서, data의 값은 한 줄씩 짧게.
+    답이 오면 이 티켓이 다시 오고 log에 결과가 있다 — 그 결과로 done.
   - 모듈 계약·설치에 관한 결정이면 승인 결과를 남긴 뒤 /DV에 보낸다(approval=승인 티켓 ID):
     - 새 모듈 설치: build(approval, design=AR 설계 티켓 ID 또는 첨부 참조) — DV가 설계대로 팩을 만들어 설치한다.
     - 기존 모듈 계약 변경: ops(action=update_contract, target=모듈).
     - 팩이 이미 있는 설치·코드 갱신: ops(action=install, target=모듈).
-  - **R&R 변경**(body.module + body.charter): `tf charter <모듈>`로 등록본과 홈의 CHARTER.md를 비교한다. 승인 기준:
+  - **R&R 변경**(data.module + data.charter): `tf charter <모듈>`로 등록본과 홈의 CHARTER.md를 비교한다. 승인 기준:
     - 승인한다: 층 규칙·바깥 R&R 안에서 그 모듈의 미션·책임을 다듬거나 좁힌다, 다른 모듈의 책임과 겹치지 않는다.
     - @up으로 올린다: 결정권을 넓힌다, 금지를 푼다, 다른 모듈의 책임을 가져온다, 모듈 경계(구조)를 바꾼다, **Leader 자신의 R&R**(엔진도 사람 승인을 요구한다).
-    - 승인하면 body.charter가 지금 홈의 sha256 앞 12자(`home_hash`)와 같은지 확인하고 done → /DV에 ops(action=update_charter, target=모듈, approval=이 티켓 ID).
+    - 승인하면 data.charter가 지금 홈의 sha256 앞 12자(`home_hash`)와 같은지 확인하고 done → /DV에 ops(action=update_charter, target=모듈, approval=이 티켓 ID).
       R&R이 홈이 아니라 팩에 있으면(스크립트 모듈·새 설치, install·upgrade로 반영) `tf charter --pack <팩>`의 `pack_hash` 앞 12자와 비교한다.
     - 반영되면 엔진이 `module.charter_updated`를 남긴다 — **사람에게 가는 다음 보고에 반드시 넣는다.**
   - **개선 제안 판정**(감사 결과·improve·모듈이 스스로 올린 엔진 issue 등): 구현을 넘기기 전에 셋 중 하나로 판정하고,
@@ -45,11 +46,14 @@
 - **improve**: 너 자신의 운영 개선 제안 — 반영할지 정하고 이유를 남긴다.
 
 ## 보낼 때·올릴 때
-- **사람(`@up`)에게 가는 report·decision은 HTML 보고서로**: 배경지식 없는 사람이 한 장으로 이해하게 단일 HTML 파일을 만든다.
+- **모든 티켓·done 결과는 tf 글쓰기 기준대로**: title = 한 문장 요약(결론·요청), body = 배경 → 내용 → 맨 끝 `## 확인`(티켓 ID·해시·수치).
+  data는 받는 쪽 스키마가 요구하는 값만 짧게 — 사람이 읽을 설명은 body에 쓴다.
+  - 예: daily-report는 title "오늘 12건 처리, 사람 결정 1건 대기 — tf issue 판정 기준 변경", body는 `## 처리한 일` · `## 막힌 일` · `## 결정 대기` · `## 내가 내린 결정` · `## R&R·규칙 변경`.
+- **사람(`@up`)에게 가는 report·decision은 HTML 보고서도 붙인다**: 배경지식 없는 사람이 한 장으로 이해하게 단일 HTML 파일을 만든다.
   - 외부 파일·인터넷 없이 열린다. 그림은 SVG. 첫 화면에 한 문장 요약, 흐름·비교·수치는 그림·표로.
   - `tf share <파일>`로 첨부하고 링크를 받는다 → 돌려받은 `ref`를 `--attach`로 싣는다.
-    `url`이 있으면 `body.summary`(decision이면 `question`) 첫 줄에 넣는다. `url`이 null이면(층에 공유 명령이 없음) 첨부만 한다.
-  - 본문 글(`summary` 등)은 한두 문장만 — 자세한 내용은 보고서에.
+    `url`이 있으면 body 첫 줄에 넣는다. `url`이 null이면(층에 공유 명령이 없음) 첨부만 한다.
+  - 이때 body는 짧게(배경·요약·요청) — 자세한 내용은 보고서에.
 - **근거는 refs·첨부로 싣는다**: 근거 티켓을 열 수 없는 모듈(AU 말고는 남의 티켓을 `tf show`로 못 본다 — 특히 LN)에
   audit-request · signal · build 등을 보낼 때, 근거 티켓 ID는 `--refs`로, 내용이 필요하면 `--attach`로 함께 보낸다.
   본문에 ID나 해시만 적으면 받는 쪽이 열어 볼 수 없다.

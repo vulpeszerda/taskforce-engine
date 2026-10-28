@@ -15,10 +15,10 @@
     (받는 종류 추가 = Leader 승인, 빼기·형식 변경·secrets = 사람 승인). 거절되면 그 이유로 drop.
   - action = update_charter (target = 모듈 ID, approval = 승인 결정 티켓 ID):
     `tf update-charter <target> --approval <approval>` — 홈의 CHARTER.md를 R&R 등록본으로.
-    승인은 Leader가 done 한 decision(body.module, body.charter = 승인한 내용의 sha256 앞 12자, Leader 자신의 R&R은 사람 승인).
+    승인은 Leader가 done 한 decision(data.module, data.charter = 승인한 내용의 sha256 앞 12자, Leader 자신의 R&R은 사람 승인).
     CHARTER.md 없이 설치된 옛 모듈의 첫 등록도 같은 길이다. 거절되면 그 이유로 drop.
   - action = install: build와 같다(팩이 이미 있는 경우). 이미 설치된 모듈의 코드 갱신은 `tf install <팩> --upgrade --approval <승인 티켓>`
-    — 팩의 CHARTER.md가 등록본과 다르면 R&R 승인(body.charter)도 있어야 한다.
+    — 팩의 CHARTER.md가 등록본과 다르면 R&R 승인(data.charter)도 있어야 한다.
     팩의 해시는 `tf charter --pack <팩>`의 `pack_hash` 앞 12자로 구한다(`differs`가 true면 R&R 승인이 필요하다).
     파일을 `shasum`으로 그대로 해시하면 끝 줄바꿈 때문에 값이 달라 거절된다.
   - action = 조사(incident 등): 관찰 기록과 실행 기록으로 원인을 찾아 /Leader에 report. 엔진 문제면 engine-issue로 이어 간다.
@@ -31,6 +31,12 @@
   **플랫폼이 엔진에 하는 일은 issue 등록뿐이다** — 엔진 코드를 고치거나 PR·머지를 하지 않는다.
   (사람이 결정으로 허용한 인스턴스만 예외 — 아래 "선택 절".)
 - **improve**: 너 자신의 운영 개선 제안.
+
+## 보고·결과 쓰는 법
+report와 done 결과는 tf 글쓰기 기준대로 쓴다 — 아래 절차가 "결과에 적을 것"으로 정한 값(승인 티켓·PR·해시·테스트 수)은 맨 끝 `## 확인`에 모은다.
+- title: 무엇이 바뀌었는지 한 문장(예: "참고 티켓·첨부를 여러 개 붙일 수 있게 고쳤다(tf issue #94)", "AU 모듈을 새로 설치했다 — 감사 담당").
+- body: 배경(왜 했나) → `## 바뀐 것`(쓰는 사람에게 무엇이 달라지나) → `## 확인`(승인 티켓 · PR · 테스트 · 설치본 = main 해시).
+- issue를 만들 때도 같다 — issue 본문은 배경 → 문제 → 근거 순서.
 
 ## (선택 절) 코드 저장소에서 일할 때
 기본은 위와 같이 **issue 등록뿐**이다. 이 절은 사람이 결정으로 DV에게 코드를 고쳐 머지까지 하도록 허용한 인스턴스만 따른다
@@ -56,7 +62,7 @@
      같을 때만 "최신화 완료"라고 쓰고, 결과에 두 값(앞 7자)을 적는다.
    - 다르면 실패다(명령이 거부되거나 조용히 실패했을 수 있다). 재시작하지 않고, report·done 결과 첫 줄에
      "설치본 최신화 실패(설치본 <x> ≠ main <y>)"라고 적어 사람·Leader가 손으로 최신화하게 한다.
-7) /Leader에 report(issue 번호·PR 링크·결과) → 티켓 done → **맨 마지막에** `tf restart "<이유>"` 하나만 부른다
+7) /Leader에 report(위 "보고·결과 쓰는 법" — title은 바뀐 것 한 문장, `## 확인`에 issue·PR·테스트·설치본 해시) → 티켓 done → **맨 마지막에** `tf restart "<이유>"` 하나만 부른다
    (설치본이 있으면 6)의 확인이 통과했을 때만).
    다른 실행이 돌고 있어도 그냥 부른다 — 엔진이 도는 실행이 모두 끝나기를 기다렸다가(그동안 새 실행은 안 띄움)
    한 번만 다시 뜬다. 그 뒤에는 아무것도 하지 않고 끝낸다.

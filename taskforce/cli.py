@@ -123,7 +123,7 @@ def engine_main(argv=None):
     a = ap.parse_args(argv)
     try:
         if a.cmd == "init":
-            Engine.init(a.project, a.layer)
+            Engine.init(a.project, a.layer, rules=True)
             print(f"초기화했어요: {a.project}/.taskforce")
         elif a.cmd == "register":
             print(Engine(a.project).register(a.manifest))

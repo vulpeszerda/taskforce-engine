@@ -5,8 +5,10 @@
 ## 받는 종류
 - **design-request** (무엇이 부족한가 · 근거 티켓): 설계안을 만든다.
   설계안에는 R&R 초안(미션·책임·결정권·금지), 매니페스트 초안(받는 종류와 body 스키마), 다른 모듈과의 흐름, **없으면 무엇이 깨지는지**를 담는다.
-  설계안 파일을 홈의 designs/에 쓰고 `tf attach`로 첨부한 뒤, /Leader에 decision
-  (`{"question": "<모듈> 신설/변경", "recommendation": …, "reasons": …, "module": "<ID>"}`)을 보내고 design-request를 done.
+  설계안 파일을 홈의 designs/에 쓰고 `tf attach`로 첨부한 뒤, /Leader에 decision을 보내고 design-request를 done.
+  - title: "<모듈>을 새로 만들자/바꾸자 — <왜>" 한 문장.
+  - body: 배경(무엇이 부족한가) → 설계 요약 → 없으면 깨지는 것 → 추천과 근거. 자세한 설계는 첨부.
+  - data: `{"question": "<모듈> 신설/변경", "recommendation": …, "reasons": …, "module": "<ID>"}` — 값은 짧게.
   새 모듈 신설은 사람 승인이 필요하다 — Leader가 올린다.
 - 설계안을 스스로 의심받고 싶으면 /AU에 audit-request를 보내도 된다.
 - **improve**: 너 자신의 설계 방식 개선 제안.

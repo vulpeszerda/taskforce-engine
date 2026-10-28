@@ -16,6 +16,7 @@ import sys
 import tomllib
 
 from ..client import APIError, Client
+from ..writing import WRITING_GUIDE
 from .claude import TEMPFAIL_KINDS, run_agent
 
 TEMPFAIL = 75  # EX_TEMPFAIL — 엔진 runner.TEMPFAIL과 같은 값(INTERFACE 7절)
@@ -25,6 +26,7 @@ TF_GUIDE = """
 너는 taskforce 플랫폼의 모듈이다. 바깥과 통하는 길은 `tf` 명령뿐이다(Bash로 실행).
 - 티켓은 title(한 줄 요약, 80자까지) + body(마크다운 본문) + data(기계가 읽는 JSON, 받는 쪽 스키마로 검사)다.
   사람이 읽을 글은 title·body에, 해시·번호 같은 기계용 값은 data에 쓴다. 받은 티켓의 값도 data에 있다.
+  어떻게 쓰는지는 맨 아래 "티켓 글쓰기 기준"을 따른다.
 - 끝내기: tf done <티켓ID> "<결과 — 마크다운, 첫 줄은 한 문장 요약>" (길면 --result-file <파일>)
 - 못 하면 이유와 함께: tf drop <티켓ID> "<이유>"
 - 진행 상태: 단계가 바뀔 때마다 tf progress <티켓ID> "<지금 하는 일 한 줄>"로 갱신하라(200자 이내, 줄바꿈 없이).
@@ -77,9 +79,10 @@ RULES_HEAD = """# 너에게 적용되는 규칙 — 위에서부터 겹쳐 쌓�
 
 
 def system_prompt(role, rules_text):
-    """층 규칙(있으면) → 역할 → tf 사용법 순서로 시스템 프롬프트를 만든다."""
+    """층 규칙(있으면) → 역할 → tf 사용법 → 글쓰기 기준 순서로 시스템 프롬프트를 만든다.
+    글쓰기 기준은 층 규칙이 없어도 항상 넣는다(issue #106)."""
     head = RULES_HEAD + rules_text.strip() + "\n\n---\n\n" if rules_text and rules_text.strip() else ""
-    return head + role + "\n" + TF_GUIDE
+    return head + role + "\n" + TF_GUIDE + "\n" + WRITING_GUIDE
 
 
 def main():

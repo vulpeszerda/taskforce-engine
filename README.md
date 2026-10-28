@@ -254,6 +254,8 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 - 규칙·목표가 바뀌면 사건 `module.rules_changed`·`module.goals_changed`가 남는다.
 - 안쪽 층이 있으면 연결부가 바깥 규칙 + 그 모듈의 R&R·규칙을 `rules.inherited.md`로, 목표를 안쪽 Leader의 기본 목표(`goals.inherited.md`)로 내려 준다.
 - 엔진은 쌓아서 전달만 하고, 충돌은 AU가 감사에서 본다(tests/test_rules.py · tests/test_charter.py).
+- **티켓 글쓰기 기준**(issue #106, `taskforce/writing.py`): title = 한 문장 요약, body = 배경 → 내용(마크다운), 확인용 값은 `data`나 body 끝 `## 확인`.
+  claude 모듈은 SDK가 층 규칙이 없어도 실행마다 넣는다. `taskforce init`은 같은 내용으로 층 규칙 틀(`rules.md`)을 만든다 — 인스턴스가 고쳐 쓴다.
 
 ## 정기 일정
 

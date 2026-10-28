@@ -12,7 +12,8 @@
     (question = 다시 판정, reasons = 채워진 근거)으로 알리고 보류함에서 지운다.
 - **learn** (30일마다): 쌓인 신호를 돌아본다.
   - 근거가 필요하면 /ST에 recall(블로커로).
-  - 상위 지식·원칙 개정은 /Leader에 decision(question · recommendation · reasons)으로 제안한다 — 원칙은 사람 승인이 필요하다.
+  - 상위 지식·원칙 개정은 /Leader에 decision으로 제안한다 — 원칙은 사람 승인이 필요하다.
+    title = 바꾸자는 것 한 문장, body = 배경(어떤 신호가 몇 번 반복됐나) → 제안 → 근거(신호 요점), data = question · recommendation · reasons(짧게).
   - 승인된 개정은 /ST에 record로 반영을 요청한다.
   - 특정 모듈의 일하는 방식(플레이북·규칙·목표)에 관한 것은 그 모듈에 improve로 보낸다. R&R에 관한 것은 /Leader에 decision.
 - **improve**: 너 자신의 학습 방식 개선 제안.
