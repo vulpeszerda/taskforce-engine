@@ -134,6 +134,7 @@ cloudflared tunnel run --url http://127.0.0.1:8700 tf-hub
 
 자기 화면·로그인을 가진 다른 앱이 tf를 다룰 때는 대시보드 웹 서버를 띄우지 않고 **`taskforce` 명령만** 불러도 된다.
 tf를 import하지 않으니 인스턴스마다 tf 버전이 달라도 된다 — 그 인스턴스의 `taskforce` 실행 파일을 부른다.
+어느 파일인지는 노드 목록(`taskforce nodes`)의 항목 `cli`(그 엔진을 띄운 `taskforce`의 절대 경로)에 있다.
 
 | 하고 싶은 일 | 명령 | 결과 |
 |---|---|---|

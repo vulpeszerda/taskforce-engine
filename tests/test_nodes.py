@@ -67,6 +67,19 @@ class NodeList(unittest.TestCase):
         nodes.touch(e)
         self.assertEqual(len(nodes.load()), 1)  # 같은 경로는 한 항목
 
+    def test_cli_path(self):
+        """항목의 cli = 엔진을 띄운 taskforce 실행 파일(issue #79) — 그 파일로 떴으면 그것, 아니면 파이썬 옆의 것."""
+        exe = os.path.join(self.tmp, "venv", "bin", "taskforce")
+        os.makedirs(os.path.dirname(exe))
+        open(exe, "w").close()
+        with mock.patch("sys.argv", [exe, "run", "x"]):
+            layer(self.tmp, "a")
+        self.assertEqual(nodes.load()[0]["cli"], exe)
+        with mock.patch("sys.argv", ["-c"]), mock.patch("sys.executable", os.path.join(self.tmp, "venv", "bin", "python3")):
+            self.assertEqual(nodes.cli_path(), exe)
+        with mock.patch("sys.argv", ["-c"]), mock.patch("sys.executable", os.path.join(self.tmp, "python3")):
+            self.assertEqual(nodes.cli_path(), "")
+
     def test_service_registers_and_runner_passes_tf_node(self):
         e = layer(self.tmp, "svc")
         md, mp = module(e.project, "M", ["ops"], command=["./run"])
