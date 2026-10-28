@@ -19,6 +19,8 @@
     CHARTER.md 없이 설치된 옛 모듈의 첫 등록도 같은 길이다. 거절되면 그 이유로 drop.
   - action = install: build와 같다(팩이 이미 있는 경우). 이미 설치된 모듈의 코드 갱신은 `tf install <팩> --upgrade --approval <승인 티켓>`
     — 팩의 CHARTER.md가 등록본과 다르면 R&R 승인(body.charter)도 있어야 한다.
+    팩의 해시는 `tf charter --pack <팩>`의 `pack_hash` 앞 12자로 구한다(`differs`가 true면 R&R 승인이 필요하다).
+    파일을 `shasum`으로 그대로 해시하면 끝 줄바꿈 때문에 값이 달라 거절된다.
   - action = 조사(incident 등): 관찰 기록과 실행 기록으로 원인을 찾아 /Leader에 report. 엔진 문제면 engine-issue로 이어 간다.
 - **engine-issue** (title · problem · evidence): 엔진 레포에 issue를 등록한다 —
   `gh issue create -R vulpeszerda/taskforce-engine -t "<title>" -b "<problem + 근거>"`. issue 링크를 결과로 done.

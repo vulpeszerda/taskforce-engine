@@ -171,6 +171,34 @@ class Guard(Base):
         self.assertEqual(len(self.events("module.charter_updated")), 1)
 
 
+class PackCharter(Base):
+    """팩의 CHARTER.md 해시를 엔진과 같은 방식으로 본다(issue #62) — 끝 줄바꿈이 있어도 승인과 맞는다."""
+    def test_upgrade_pack_hash_matches_approval(self):
+        new = "미션: 기록을 맡는다(갱신).\n"
+        write(self.pack, "CHARTER.md", new)
+        c = self.e.charter(pack=self.pack)
+        self.assertEqual((c["module"], c["installed"], c["differs"]), ("ST", True, True))
+        self.assertEqual(c["pack_hash"][:12], h12(new))
+        self.assertNotEqual(c["pack_hash"], hashlib.sha256(new.encode()).hexdigest())  # 파일 그대로 해시와 다르다
+        self.assertFalse(c["home"] == c["pack_text"])
+        self.e.upgrade_approved("/DV", self.pack, self.decision(charter=c["pack_hash"][:12]))
+        self.assertFalse(self.e.charter("ST", pack=self.pack)["differs"])
+
+    def test_pack_before_install(self):
+        pack, _ = module(self.dir, "AR", ["design-request"])
+        write(pack, "CHARTER.md", "미션: 설계안을 만든다.\n")
+        c = self.e.charter(pack=pack)
+        self.assertEqual((c["module"], c["installed"], c["registered"], c["differs"]), ("AR", False, "", True))
+        self.assertEqual(c["pack_hash"][:12], h12("미션: 설계안을 만든다."))
+        with self.assertRaisesRegex(TFError, "모듈이 없어요"):
+            self.e.charter("AR")
+
+    def test_pack_module_mismatch(self):
+        with self.assertRaisesRegex(TFError, "달라요"):
+            self.e.charter("DV", pack=self.pack)
+        self.assertEqual(self.e.charter("/ST", pack=self.pack)["module"], "ST")
+
+
 class RulesGoals(Base):
     def test_change_events(self):
         self.e.refresh("ST")

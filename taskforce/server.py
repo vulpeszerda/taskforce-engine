@@ -76,6 +76,8 @@ class Service:
         if op == "rules":
             return self.e.rules_for(actor, args.get("module"))  # 부른 모듈 기준으로 쌓은 규칙(issue #54)
         if op == "charter":
+            if args.get("pack"):
+                return self.e.charter(args.get("module"), pack=args["pack"])
             return self.e.charter(args.get("module") or actor.lstrip("/"))
         if op == "update_charter":
             return self.e.update_charter(actor, args["module"], args.get("approval"))

@@ -19,7 +19,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce pause <project> <module> [--reason ..] · taskforce resume <project> <module>   # 모듈 멈추기·다시 켜기
   taskforce restart <project> [--reason ..]                             # 도는 실행이 끝나면 엔진이 스스로 다시 뜸
   taskforce rules <project> [module]                                    # 그 모듈 기준으로 쌓은 규칙(위가 우선)
-  taskforce charter <project> <module> [--apply]                        # R&R 등록본·홈 비교 / 사람 권한으로 반영
+  taskforce charter <project> [module] [--pack <팩>] [--apply]          # R&R 등록본·홈(·팩) 비교 / 사람 권한으로 반영
 
 tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf next | inbox | backlog | dir | alive
@@ -35,7 +35,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf attach <file> · tf fetch <ref> <out>
   tf pause <module> [--reason ..] · tf resume <module> [--reason ..]   # Leader만
   tf restart [reason]                                                  # 등록 담당·Leader만 — 엔진 재시작 요청
-  tf charter [module]                                                  # R&R(CHARTER.md) 등록본·홈 비교와 sha256
+  tf charter [module] [--pack <팩>]                                    # R&R(CHARTER.md) 등록본·홈(·팩) 비교와 sha256
   tf update-charter <module> --approval <T-…>                          # 등록 담당만 — Leader 승인(body.charter) 뒤 R&R 반영
 """
 import argparse
@@ -82,8 +82,9 @@ def engine_main(argv=None):
         p = sub.add_parser(n); p.add_argument("project"); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("restart"); p.add_argument("project"); p.add_argument("--reason", default="")
     p = sub.add_parser("rules"); p.add_argument("project"); p.add_argument("module", nargs="?")
-    p = sub.add_parser("charter"); p.add_argument("project"); p.add_argument("module")
+    p = sub.add_parser("charter"); p.add_argument("project"); p.add_argument("module", nargs="?")
     p.add_argument("--apply", action="store_true")  # 홈의 CHARTER.md를 사람 권한으로 등록본에 반영
+    p.add_argument("--pack")  # 팩의 CHARTER.md와 pack_hash도 본다(issue #62)
     p = sub.add_parser("dashboard"); p.add_argument("project"); p.add_argument("--port", type=int, default=8787)
     p.add_argument("--base-path", default=""); p.add_argument("--allow-host", action="append", default=[])
     p = sub.add_parser("hub"); p.add_argument("--config", default=None)
@@ -130,7 +131,9 @@ def engine_main(argv=None):
             print(Engine(a.project).rules("/" + a.module.lstrip("/") if a.module else None)["text"] or "(규칙 없음)")
         elif a.cmd == "charter":
             e = Engine(a.project)
-            _print(e.update_charter("@outer", a.module, None) if a.apply else e.charter(a.module))
+            if a.apply and not a.module:
+                raise TFError("--apply에는 모듈 ID가 있어야 해요")
+            _print(e.update_charter("@outer", a.module, None) if a.apply else e.charter(a.module, pack=a.pack))
         elif a.cmd == "run":
             from .server import Service
             if Service(Engine(a.project)).serve(beat=a.beat):
@@ -252,7 +255,8 @@ def tf_main(argv=None):
     p = sub.add_parser("subscribe"); p.add_argument("--since-seq", type=int); p.add_argument("--on", nargs="+")
     p.add_argument("--timeout", type=float, default=20)
     p = sub.add_parser("update-contract"); p.add_argument("module"); p.add_argument("--approval", required=True)
-    sub.add_parser("charter").add_argument("module", nargs="?")
+    p = sub.add_parser("charter"); p.add_argument("module", nargs="?")
+    p.add_argument("--pack")  # 팩의 CHARTER.md(install·upgrade가 등록할 것)와 pack_hash도 본다(issue #62)
     p = sub.add_parser("update-charter"); p.add_argument("module"); p.add_argument("--approval", required=True)
     p = sub.add_parser("install"); p.add_argument("pack"); p.add_argument("--approval", required=True)
     p.add_argument("--upgrade", action="store_true")  # 이미 설치된 모듈의 코드를 팩으로 갱신(issue #26)
@@ -306,7 +310,10 @@ def tf_main(argv=None):
         elif a.cmd == "update-contract":
             r = c.call("update_contract", module=a.module, approval=a.approval)
         elif a.cmd == "charter":
-            r = c.call("charter", module=a.module)
+            if a.pack:
+                r = c.call("charter", module=a.module, pack=os.path.abspath(a.pack) if os.path.exists(a.pack) else a.pack)
+            else:
+                r = c.call("charter", module=a.module)
         elif a.cmd == "update-charter":
             r = c.call("update_charter", module=a.module, approval=a.approval)
         elif a.cmd == "install":

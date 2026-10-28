@@ -365,16 +365,33 @@ class Engine:
         return self._set_inherited(self.INHERITED_GOALS, text, "goals.inherited")
 
     # --- 모듈 R&R(CHARTER.md): 등록본만 쓴다. 홈에서 고쳐도 반영되지 않고, Leader 승인 뒤 등록 담당이 update_charter ---
-    def charter(self, mid):
-        """등록본과 홈의 CHARTER.md — Leader가 승인 decision의 body.charter(sha256 앞 12자)를 쓸 때 본다."""
+    def charter(self, mid=None, pack=None):
+        """등록본과 홈의 CHARTER.md — Leader가 승인 decision의 body.charter(sha256 앞 12자)를 쓸 때 본다.
+        pack을 주면 팩의 CHARTER.md(install·upgrade가 등록할 것)와 pack_hash도 본다(issue #62).
+        이때 differs는 팩과 등록본의 차이 — install·upgrade가 R&R 승인(body.charter)을 요구하는 기준과 같다.
+        설치 전 모듈이면 등록본·홈은 비어 있다."""
+        src = None
+        if pack:
+            src = self.pack_path(pack)
+            pid = mf.load(os.path.join(src, "module.toml"))["id"]
+            if mid and mid.lstrip("/") != pid:
+                raise TFError(f"팩의 모듈 ID({pid})가 {mid}와 달라요")
+            mid = pid
+        if not mid:
+            raise TFError("모듈 ID 또는 팩 경로가 있어야 해요")
         m = self.store.module(mid)
-        if not m:
+        if not m and not src:
             raise TFError(f"{mid} 모듈이 없어요")
         reg = self.store.meta_get(f"charter:{mid}") or {}
-        home = self._read(os.path.join(m["root"], self.CHARTER))
-        return {"module": mid, "registered": reg.get("text", ""), "registered_hash": reg.get("hash"),
-                "registered_at": reg.get("at"), "approval": reg.get("approval"),
-                "home": home, "home_hash": self._hash(home), "differs": home != reg.get("text", "")}
+        home = self._read(os.path.join(m["root"], self.CHARTER)) if m else ""
+        r = {"module": mid, "installed": bool(m), "registered": reg.get("text", ""), "registered_hash": reg.get("hash"),
+             "registered_at": reg.get("at"), "approval": reg.get("approval"),
+             "home": home, "home_hash": self._hash(home), "differs": home != reg.get("text", "")}
+        if src:
+            text = self._read(os.path.join(src, self.CHARTER))
+            r.update(pack=src, pack_text=text, pack_hash=self._hash(text),
+                     differs=bool(text) and text != reg.get("text", ""))
+        return r
 
     def _set_charter(self, mid, text, by, approval=None, event="module.charter_updated"):
         old = self.store.meta_get(f"charter:{mid}")
