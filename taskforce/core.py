@@ -192,6 +192,27 @@ class Engine:
         self._changed()
         return {"module": mid, "paused": False}
 
+    # --- 재시작 요청(issue #33): 등록 담당·Leader·사람만. 엔진은 지금 도는 실행이 끝나기를 기다렸다가 스스로 다시 뜬다 ---
+    def request_restart(self, actor, reason=""):
+        """재시작을 예약한다. 요청한 실행은 기다리지 않고 바로 끝내면 된다.
+        예약되면 새 실행을 시작하지 않고(티켓·타이머 티켓은 쌓인다), oneshot 실행이 모두 끝나면 서비스가 다시 뜬다."""
+        if actor not in (self.cfg["registrar"], self.cfg["leader"], "@outer"):
+            raise TFError(f"재시작 요청은 등록 담당({self.cfg['registrar']})·Leader·사람만 해요")
+        req = {"by": actor, "reason": reason or None, "at": _now_iso(self.clock())}
+        with self.lock, self.store.tx():
+            self.store.meta_set("restart_request", req)
+        self.event("engine.restart_requested", by=actor, reason=reason or None)
+        self._changed()
+        return {"restart": "pending", **req}
+
+    def restart_request(self):
+        """예약된 재시작 {"by","reason","at"} 또는 None."""
+        return self.store.meta_get("restart_request")
+
+    def clear_restart(self):
+        with self.lock, self.store.tx():
+            self.store.meta_set("restart_request", None)
+
     PACKS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "packs")
 
     @classmethod

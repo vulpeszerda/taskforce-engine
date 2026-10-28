@@ -198,6 +198,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | **첨부** | `attach.put(file) → ref` · `attach.get(ref)` | 변경 불가 보관. 티켓에 실어 보낸 상대만 읽기 가능 |
 | **디렉터리** | `directory()` | 내 층의 모듈 목록 + 각자의 `summary`·받는 kind·스키마 + 멈춤 여부(`paused`, 멈췄으면 `paused_by`·`paused_reason`·`paused_at`) |
 | **멈추기·다시 켜기** | `pause(module, reason?)` · `resume(module, reason?)` · 사람은 `taskforce pause/resume <project> <module>` | 사람이나 그 층 Leader만(issue #27). 멈춘 모듈은 깨우지 않지만 티켓(타이머 티켓 포함)은 쌓이고, 다시 켜면 처리된다. 관찰 기록에 `module.paused`·`module.resumed`(누가·왜). 엔진이 연속 2회 실패로 멈출 때도 같은 형식(`by: "@engine"`) |
+| **엔진 재시작 요청** | `restart(reason?)` (`tf restart [이유]`) · 사람은 `taskforce restart <project> [--reason ..]` | 등록 담당·그 층 Leader·사람만(issue #33). 요청한 실행은 기다리지 않고 끝내면 된다. 엔진은 새 실행을 시작하지 않고(티켓은 쌓인다) 지금 도는 oneshot 실행이 모두 끝나면 daemon을 정리하고 같은 명령으로 다시 뜬다(`os.execv`, 감시자 없이도 동작). 관찰 기록에 `engine.restart_requested`(누가·왜) → `engine.restarting` → `engine.started` |
 | **층 규칙** | `rules()` · `tf rules` | 사람이 정한, 그 층 모든 모듈이 따르는 공통 규칙(`.taskforce/rules.md`) + 바깥 층에서 이어받은 규칙. 읽기만 가능(T-0099) |
 | **홈** | 환경변수 `TF_HOME` | 영속 작업 공간. 안쪽 구조·git·격리는 모듈 몫 |
 | **비밀** | 실행 시 환경변수로 주입 | 매니페스트 `run.secrets`에 선언한 이름만 |

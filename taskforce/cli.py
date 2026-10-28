@@ -11,6 +11,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce status <project>
   taskforce housekeep <project>                                         # 보존 정리·tickets.db 사본을 지금 바로
   taskforce pause <project> <module> [--reason ..] · taskforce resume <project> <module>   # 모듈 멈추기·다시 켜기
+  taskforce restart <project> [--reason ..]                             # 도는 실행이 끝나면 엔진이 스스로 다시 뜸
 
 tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf next | inbox | backlog | dir | alive | rules
@@ -20,6 +21,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf amend <id> [--body JSON] [--priority P1] · tf cancel <id> [reason] · tf supersede <id> [--kind K] [--body JSON] [--to ADDR]
   tf attach <file> · tf fetch <ref> <out>
   tf pause <module> [--reason ..] · tf resume <module> [--reason ..]   # Leader만
+  tf restart [reason]                                                  # 등록 담당·Leader만 — 엔진 재시작 요청
 """
 import argparse
 import base64
@@ -46,6 +48,7 @@ def engine_main(argv=None):
     p = sub.add_parser("housekeep"); p.add_argument("project")
     for n in ("pause", "resume"):
         p = sub.add_parser(n); p.add_argument("project"); p.add_argument("module"); p.add_argument("--reason", default="")
+    p = sub.add_parser("restart"); p.add_argument("project"); p.add_argument("--reason", default="")
     p = sub.add_parser("human"); p.add_argument("project")
     hs = p.add_subparsers(dest="hcmd", required=True)
     q = hs.add_parser("send"); q.add_argument("text"); q.add_argument("--refs", default=""); q.add_argument("--priority")
@@ -67,9 +70,15 @@ def engine_main(argv=None):
             _print(Engine(a.project).housekeep(force=True))
         elif a.cmd in ("pause", "resume"):
             _print(getattr(Engine(a.project), a.cmd)("@outer", a.module, a.reason))
+        elif a.cmd == "restart":
+            _print(Engine(a.project).request_restart("@outer", a.reason))
         elif a.cmd == "run":
             from .server import Service
-            Service(Engine(a.project)).serve(beat=a.beat)
+            if Service(Engine(a.project)).serve(beat=a.beat):
+                # 재시작 요청(issue #33) — 같은 명령으로 자기 자신을 다시 실행한다(pid 그대로, 감시자 없이도 동작)
+                sys.stdout.flush()
+                sys.stderr.flush()
+                os.execv(sys.executable, [sys.executable] + sys.orig_argv[1:])
         elif a.cmd == "status":
             e = Engine(a.project)
             rows = e.store.db.execute("SELECT to_addr, status, COUNT(*) n FROM tickets GROUP BY to_addr, status").fetchall()
@@ -131,6 +140,7 @@ def tf_main(argv=None):
     p.add_argument("--upgrade", action="store_true")  # 이미 설치된 모듈의 코드를 팩으로 갱신(issue #26)
     for n in ("pause", "resume"):
         p = sub.add_parser(n); p.add_argument("module"); p.add_argument("--reason", default="")
+    p = sub.add_parser("restart"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("attach"); p.add_argument("file")
     p = sub.add_parser("fetch"); p.add_argument("ref"); p.add_argument("out")
     a = ap.parse_args(argv)
@@ -173,6 +183,8 @@ def tf_main(argv=None):
             r = c.call("upgrade" if a.upgrade else "install", pack=os.path.abspath(a.pack) if os.path.exists(a.pack) else a.pack, approval=a.approval)
         elif a.cmd in ("pause", "resume"):
             r = c.call(a.cmd, module=a.module, reason=a.reason)
+        elif a.cmd == "restart":
+            r = c.call("restart", reason=a.reason)
         elif a.cmd == "attach":
             with open(a.file, "rb") as f:
                 r = c.call("attach_put", data=base64.b64encode(f.read()).decode(), name=a.file)

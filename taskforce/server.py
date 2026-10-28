@@ -82,6 +82,8 @@ class Service:
             return self.e.upgrade_approved(actor, args["pack"], args.get("approval"))
         if op in ("pause", "resume"):
             return getattr(self.e, op)(actor, args["module"], args.get("reason", ""))
+        if op == "restart":
+            return self.e.request_restart(actor, args.get("reason", ""))
         if op == "attach_put":
             return self.e.attach_put(actor, base64.b64decode(args["data"]), args.get("name"), args.get("mime"))
         if op == "attach_get":
@@ -141,7 +143,9 @@ class Service:
 
     def serve(self, beat=None, until=None):
         """하트비트 루프. until(callable)이 참이 되면 멈춘다(테스트용).
-        SIGTERM·SIGINT(launchd·kill·Ctrl-C)를 받으면 루프를 멈추고 finally의 정리(모듈 종료)를 거친다(issue #24)."""
+        SIGTERM·SIGINT(launchd·kill·Ctrl-C)를 받으면 루프를 멈추고 finally의 정리(모듈 종료)를 거친다(issue #24).
+        재시작 요청(issue #33)이 있으면 oneshot 실행이 모두 끝난 뒤 같은 정리를 거쳐 그 요청을 돌려준다 —
+        다시 띄우는 것(os.execv)은 부른 쪽(taskforce run)이 한다."""
         beat = beat or self.e.cfg["heartbeat"]
         stopping = []
 
@@ -159,15 +163,22 @@ class Service:
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
         self.runner.recover()
+        if self.e.restart_request():  # 새로 떴으니 남아 있던 예약은 이미 이루어진 것
+            self.e.clear_restart()
         self.e.event("engine.started", layer=self.e.cfg["layer"])
         last = time.monotonic()
+        restart = None
         try:
             while not stopping and not (until and until()):
                 now = time.monotonic()
                 self.e.tick_time(now - last)    # 1·2. timer · 기한·에이징
                 last = now
                 self.runner.poll()              # 3. 생존 확인(oneshot은 프로세스 종료)
-                self.runner.dispatch()          # 4. 디스패치
+                req = self.e.restart_request()
+                if req and not self.runner.oneshot_running():
+                    restart = req               # 재시작 예약 + 기다릴 실행 없음 → 정리 후 다시 뜬다(issue #33)
+                    break
+                self.runner.dispatch()          # 4. 디스패치(재시작 예약 중에는 시작하지 않음)
                 self._wake.wait(timeout=min(beat, 0.2) if self.runner.procs else beat)
                 self._wake.clear()
         finally:
@@ -176,6 +187,11 @@ class Service:
             self.runner.shutdown()
             if os.path.exists(self.sock):
                 os.unlink(self.sock)
-            self.e.event("engine.stopped", **({"signal": stopping[0]} if stopping else {}))
+            if restart:
+                self.e.clear_restart()
+                self.e.event("engine.restarting", by=restart["by"], reason=restart["reason"])
+            else:
+                self.e.event("engine.stopped", **({"signal": stopping[0]} if stopping else {}))
             for sig, h in old.items():
                 signal.signal(sig, h)
+        return restart
