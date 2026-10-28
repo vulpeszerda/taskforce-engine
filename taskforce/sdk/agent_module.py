@@ -24,6 +24,8 @@ TF_GUIDE = """
 - 못 하면 이유와 함께: tf drop <티켓ID> "<이유>"
 - 진행 상태: 단계가 바뀔 때마다 tf progress <티켓ID> "<지금 하는 일 한 줄>"로 갱신하라(200자 이내, 줄바꿈 없이).
   예: tf progress T-1 "테스트 72개 중 40개 통과 확인 중". 사람이 대시보드에서 이 한 줄로 진행을 본다.
+- 진행 스레드: 중요한 단계·막힌 이유·결정한 것은 tf note <티켓ID> "<여러 줄 가능>"으로 남겨라(최대 4000자).
+  한 줄 progress와 달리 덮어쓰이지 않고 이어 쌓인다. 앞선 실행의 note·실패 에러는 티켓의 thread에 있다.
 - 남의 도움이 필요하면 새 티켓을 만들어 지금 티켓의 블로커로 건다: tf send <주소> <종류> '<JSON body>' --blocks <티켓ID>
   그런 다음 이 실행을 끝낸다. 결과가 오면 같은 티켓이 다시 너에게 오고, log의 blocker_resolved에 결과가 있다.
 - 다른 모듈 목록과 받는 종류: tf dir
@@ -83,6 +85,8 @@ def main():
         return 0
     c.call("take", id=t["id"])
     view = {k: t[k] for k in ("id", "from_addr", "kind", "priority", "body", "trace", "log", "refs", "attachments")}
+    if t.get("thread"):  # 앞선 실행의 note·에러를 이어서 보게(issue #46)
+        view["thread"] = [{k: x[k] for k in ("seq", "author", "type", "text")} for x in t["thread"]]
     prompt = (f"다음 티켓을 처리해라.\n\n```json\n{json.dumps(view, ensure_ascii=False, indent=2)}\n```\n"
               f"내 주소는 {os.environ.get('TF_ADDR')}이다.")
     try:
@@ -94,8 +98,10 @@ def main():
                     model=conf.get("model") or os.environ.get("TF_AGENT_MODEL"),
                     stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")
                     else float(os.environ.get("TF_AGENT_STALL", 600)))
-    print(json.dumps({"handled": [t["id"]], "note": (res.text or res.error)[:200], "usage": res.usage,
-                      "stalled": res.stalled}, ensure_ascii=False))
+    summary = {"handled": [t["id"]], "note": (res.text or res.error)[:200], "usage": res.usage, "stalled": res.stalled}
+    if not res.ok:  # 엔진이 이 두 값을 잡고 있던 티켓의 스레드(error)와 run.ended에 옮긴다(issue #46)
+        summary.update(failure=res.failure or "other", error=res.error[-2000:])
+    print(json.dumps(summary, ensure_ascii=False))
     return 0 if res.ok else 1
 
 

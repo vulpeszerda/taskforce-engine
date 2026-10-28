@@ -9,7 +9,7 @@ import sys
 import time
 import tomllib
 
-from .core import TFError
+from .core import ERROR_MAX, TFError
 
 
 class Runner:
@@ -95,6 +95,7 @@ class Runner:
                         pass
                     p["proc"].wait()
                     code = -9
+                    p["reason"] = "생존 신호가 끊겨 끊었어요"
                     self.e.event("run.lost", run=rid, module=p["module"], reason="생존 신호 끊김")
             if code is None and p["timeout"] and self.e.clock() - p["started"] > p["timeout"]:
                 try:
@@ -102,8 +103,8 @@ class Runner:
                 except (ProcessLookupError, PermissionError):
                     pass
                 code = p["proc"].wait()
-                self.e.event("run.timeout", run=rid, module=p["module"], timeout=p["timeout"],
-                             reason="실행 시간 제한을 넘겨 끊었어요")
+                p["reason"] = "실행 시간 제한을 넘겨 끊었어요"
+                self.e.event("run.timeout", run=rid, module=p["module"], timeout=p["timeout"], reason=p["reason"])
             if code is None:
                 continue
             p["out"].close()
@@ -117,10 +118,32 @@ class Runner:
             except (OSError, ValueError):
                 summary = None
             del self.procs[rid]
-            self._end(rid, p["module"], code, summary)
+            self._end(rid, p["module"], code, summary, p.get("reason"))
 
-    def _end(self, rid, mid, code, summary):
+    def _failure(self, rid, summary, reason=None):
+        """(실패 종류, 에러 메시지) — 종류는 모듈(SDK)이 실행 요약에 실은 failure를 그대로 옮긴다(엔진은 판단하지 않음).
+        메시지는 요약의 error, 없으면 실행 stderr의 끝부분. 엔진이 끊은 경우(시간 제한·생존 신호)는 그 이유를 앞에 붙인다."""
+        s = summary if isinstance(summary, dict) else {}
+        kind = s.get("failure") if isinstance(s.get("failure"), str) and s.get("failure") else None
+        msg = s.get("error") if isinstance(s.get("error"), str) else ""
+        if not msg.strip():
+            try:
+                with open(os.path.join(self.e.dir, "runs", rid + ".err"), "rb") as f:
+                    f.seek(0, os.SEEK_END)
+                    f.seek(max(0, f.tell() - 8192))
+                    msg = f.read().decode("utf-8", "replace")
+            except OSError:
+                msg = ""
+        msg = msg.strip()
+        if reason:
+            msg = reason + ("\n" + msg if msg else "")
+        if len(msg) > ERROR_MAX:
+            msg = "…" + msg[-(ERROR_MAX - 1):]
+        return (kind[:40] if kind else None), msg
+
+    def _end(self, rid, mid, code, summary, reason=None):
         e = self.e
+        failure, msg = self._failure(rid, summary, reason) if code != 0 else (None, "")
         with e.lock:
             held = [r["id"] for r in e.store.db.execute(
                 "SELECT id FROM tickets WHERE run_id=? AND status='doing'", (rid,))]
@@ -133,12 +156,16 @@ class Runner:
                         db.execute("UPDATE tickets SET status='todo', run_id=NULL, updated_at=? WHERE id=?", (e.clock(), tid))
                         e.event("ticket.transition", ticket=tid, **{"from": "doing", "to": "todo"}, by="@engine",
                                 reason="run ended")
+                        e.system_note(tid, f"실행 {rid}이 끝났는데 아직 doing이라 내려놓음(doing → todo) — 다시 깨워요")
                     else:
                         t = e.store.ticket(tid)
                         n = t["fail_count"] + 1
-                        e.store.add_log(tid, "run_failed", {"run": rid, "exit_code": code})
+                        e.store.add_log(tid, "run_failed", {"run": rid, "exit_code": code, "failure": failure})
+                        e.error_note(tid, f"실행 {rid} 실패 — 종료 코드 {code} · 종류 {failure or '알 수 없음'}"
+                                          + (f"\n{msg}" if msg else "") + f"\n(전문: taskforce logs · API logs {rid})")
                         if n >= 2:
                             db.execute("UPDATE tickets SET fail_count=? WHERE id=?", (n, tid))
+                            e.system_note(tid, f"실패 {n}회째 — 포기 처리해요")
                             e._close(db, dict(t, fail_count=n), "dropped", f"실행 {n}회 실패(마지막 {rid}, 코드 {code})",
                                      "@engine")
                         else:
@@ -146,7 +173,9 @@ class Runner:
                                        (n, e.clock(), tid))
                             e.event("ticket.transition", ticket=tid, **{"from": "doing", "to": "todo"}, by="@engine",
                                     reason="run failed")
-            e.event("run.ended", run=rid, module=mid, exit_code=code, summary=summary)
+                            e.system_note(tid, f"실패 {n}회째 — 다시 todo로(2회 실패하면 포기 처리)")
+            e.event("run.ended", run=rid, module=mid, exit_code=code, summary=summary,
+                    **({"failure": failure, "error": msg[:200]} if code != 0 else {}))
             if e.store.module(mid):
                 e.refresh(mid)  # 실행 중 모듈이 홈에서 바꾼 내부(run·timers)를 바로 반영 — 다음 깨울 때까지 미루지 않는다
             # 티켓을 잡기도 전에 죽는 모듈은 티켓 규칙으로 안 잡힌다 — 연속 2회 실패면 멈추고 Leader에 알린다(D12)
@@ -174,6 +203,7 @@ class Runner:
                 for tid in held:
                     e.event("ticket.transition", ticket=tid, **{"from": "doing", "to": "todo"}, by="@engine",
                             reason="engine restart")
+                    e.system_note(tid, f"엔진이 다시 떠서 실행 {r['id']}을 잃음(doing → todo, 실패로 세지 않음)")
         for m in e.store.modules():  # 꺼져 있던 동안 홈에서 바뀐 내부도 켜질 때 반영
             e.refresh(m["id"])
 

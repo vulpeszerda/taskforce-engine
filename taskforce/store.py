@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS log (
   ticket_id TEXT NOT NULL, seq INTEGER NOT NULL, at REAL NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL,
   PRIMARY KEY (ticket_id, seq)
 );
+CREATE TABLE IF NOT EXISTS thread (
+  ticket_id TEXT NOT NULL, seq INTEGER NOT NULL, at REAL NOT NULL, author TEXT NOT NULL, type TEXT NOT NULL,
+  text TEXT NOT NULL, PRIMARY KEY (ticket_id, seq)
+);
 CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY, module TEXT NOT NULL, mode TEXT NOT NULL, token_hash TEXT NOT NULL,
   pid INTEGER, started_at REAL NOT NULL, last_alive_at REAL, ended_at REAL, exit_code INTEGER,
@@ -171,7 +175,19 @@ class Store:
             "SELECT hash, name FROM ticket_attachments WHERE ticket_id=?", (tid,))]
         t["log"] = [dict(r, data=json.loads(r["data"])) for r in self.db.execute(
             "SELECT seq, at, type, data FROM log WHERE ticket_id=? ORDER BY seq", (tid,))]
+        t["thread"] = self.thread(tid)
         return t
+
+    def thread(self, tid):
+        return [dict(r) for r in self.db.execute(
+            "SELECT seq, at, author, type, text FROM thread WHERE ticket_id=? ORDER BY seq", (tid,))]
+
+    def add_thread(self, tid, author, type_, text):
+        """진행 스레드에 항목 하나를 덧붙인다(issue #46). 고치거나 지우는 길은 없다 — 이어 쓰기만."""
+        seq = self.db.execute("SELECT COALESCE(MAX(seq),0)+1 FROM thread WHERE ticket_id=?", (tid,)).fetchone()[0]
+        self.db.execute("INSERT INTO thread(ticket_id,seq,at,author,type,text) VALUES(?,?,?,?,?,?)",
+                        (tid, seq, self.clock(), author, type_, text))
+        return seq
 
     def open_blockers(self, tid):
         return [r["blocker_id"] for r in self.db.execute(
