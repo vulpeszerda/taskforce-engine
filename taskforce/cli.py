@@ -165,8 +165,12 @@ def engine_main(argv=None):
             _print(e.update_charter("@outer", a.module, None) if a.apply else e.charter(a.module, pack=a.pack))
         elif a.cmd == "run":
             from .server import Service
-            if Service(Engine(a.project)).serve(beat=a.beat):
+            e = Engine(a.project)
+            e.auto_upgrade = True  # [upgrade] cron 주기 확인(issue #122)
+            if Service(e).serve(beat=a.beat):
                 # 재시작 요청(issue #33) — 같은 명령으로 자기 자신을 다시 실행한다(pid 그대로, 감시자 없이도 동작)
+                # 업그레이드 재시작이면 먼저 새 설치본을 시험하고, 안 되면 이 코드가 되돌린 뒤 다시 뜬다(issue #122)
+                e.upgrade_switch()
                 sys.stdout.flush()
                 sys.stderr.flush()
                 os.execv(sys.executable, [sys.executable] + sys.orig_argv[1:])
