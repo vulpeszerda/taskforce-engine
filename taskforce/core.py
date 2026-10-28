@@ -16,7 +16,7 @@ import tomllib
 from . import cron
 from . import hooks as hooks_mod
 from . import manifest as mf
-from .schema import validate
+from .schema import unsupported, validate
 from .store import Store
 
 PRIORITIES = ("P0", "P1", "P2", "P3")
@@ -591,8 +591,13 @@ class Engine:
                 self.store.meta_set(f"charter:{m['id']}", None)
         shutil.copytree(src, home, ignore=shutil.ignore_patterns(".git", "__pycache__", ".taskforce", "inner"))
         mid = self.register(os.path.join(home, "module.toml"))
-        self.event("module.installed", module=mid, pack=src, replaced=force)
+        self.event("module.installed", module=mid, pack=src, replaced=force, schema_warnings=self.schema_warnings(m))
         return mid
+
+    @staticmethod
+    def schema_warnings(manifest):
+        """받는 종류 스키마에서 검사하지 않는 키워드(issue #96) — '종류 경로: 키워드' 목록."""
+        return [f"{kind} {w}" for kind, s in sorted(manifest["accepts"].items()) for w in unsupported(s)]
 
     # --- 계약 변경(INTERFACE 2절, T-0095): 받는 종류 추가는 Leader 승인, 빼기·변경·secrets는 사람 승인 ---
     def contract_diff(self, mid):
@@ -642,10 +647,11 @@ class Engine:
             db.execute("UPDATE modules SET manifest=?, version=? WHERE id=?",
                        (json.dumps(live, ensure_ascii=False), live["version"], mid))
             self.store.meta_set(f"contract_warned:{mid}", None)
-        self.event("module.contract_updated", module=mid, by=actor, approval=approval,
+        warns = self.schema_warnings(live)
+        self.event("module.contract_updated", module=mid, by=actor, approval=approval, schema_warnings=warns,
                    added=d["added"], removed=d["removed"], changed=d["changed"], secrets_changed=d["secrets_changed"])
         self._changed()
-        return {k: d[k] for k in ("added", "removed", "changed", "secrets_changed")}
+        return {**{k: d[k] for k in ("added", "removed", "changed", "secrets_changed")}, "schema_warnings": warns}
 
     def install_approved(self, actor, pack_dir, approval):
         """새 모듈 설치 — 등록 담당(DV)이 사람 승인(생애주기 D13)을 근거로."""
@@ -711,11 +717,14 @@ class Engine:
             if reg["timers"] != m["manifest"]["timers"]:
                 self._set_timers(db, mid, reg["timers"])
             self.store.meta_set(f"contract_warned:{mid}", None)
+        warns = self.schema_warnings(reg)
         self.event("module.upgraded", module=mid, by=actor, approval=approval, version=reg["version"], files=files,
-                   added=d["added"], removed=d["removed"], changed=d["changed"], secrets_changed=d["secrets_changed"])
+                   added=d["added"], removed=d["removed"], changed=d["changed"], secrets_changed=d["secrets_changed"],
+                   schema_warnings=warns)
         self._changed()
         return {"module": mid, "version": reg["version"], "files": files, "contract_changed": contract,
-                "charter_changed": charter_changed, "restart_needed": reg["run"]["mode"] == "daemon"}
+                "charter_changed": charter_changed, "restart_needed": reg["run"]["mode"] == "daemon",
+                "schema_warnings": warns}
 
     def deactivate(self, mid):
         with self.lock, self.store.tx() as db:

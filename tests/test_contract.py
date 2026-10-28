@@ -67,6 +67,14 @@ class Contract(unittest.TestCase):
             self.e.install_approved("/DV", pack, self._decision(False, mid="AR"))
         self.assertEqual(self.e.install_approved("/DV", pack, self._decision(True, mid="AR")), "AR")
 
+    def test_unchecked_schema_keywords_are_warned(self):  # issue #96
+        pack, _ = module(self.dir, "MEMO", ["memo"], schemas={"memo": '{"type": "object", "maxProperties": 1}'})
+        self.e.install(pack)
+        ev = self.e.observe("@outer", type_prefix="module.installed")[-1]
+        self.assertEqual(ev["schema_warnings"], ["memo body: maxProperties"])
+        self._edit_home(None, '\n[[accepts]]\nkind = "summary"\n')
+        self.assertEqual(self.e.update_contract("/DV", "ST", self._decision(False))["schema_warnings"], [])
+
     # --- 설치된 모듈의 코드 갱신(issue #26) ---
     def _write(self, base, rel, text):
         p = os.path.join(base, rel)
