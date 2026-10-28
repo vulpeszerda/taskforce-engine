@@ -240,6 +240,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | **큐** | `queue.create(name)` · `queue.put(name, item)` · `queue.pop(name)` · `queue.ack/nack` | 모듈 **내부 전용** 큐. 바깥에서 안 보이고, 바깥 AU의 감사 대상도 아님 |
 | **timer tick** | 매니페스트 `[[timers]]` 선언 | 때가 되면 `@timer`가 보낸 티켓(kind = 구독 이름)이 내 backlog에. 바꾸려면 매니페스트를 갱신 |
 | **첨부** | `attach.put(file) → ref` · `attach.get(ref)` | 변경 불가 보관. 티켓에 실어 보낸 상대만 읽기 가능 |
+| **첨부 공유** | `share(ref, name?) → {ref, url}` · `tf share <file>`(첨부하고 공유까지) | 사람에게 가는 HTML 보고서를 링크로 주려고(issue #102). 층 `config.toml`의 `share`(사람이 정하는 명령 — 파일 경로를 마지막 인자로 받아 stdout 첫 줄에 링크)를 첨부 사본 경로로 부른다. `share`가 없으면 `url`은 null(첨부만). 관찰 기록에 `attachment.shared` |
 | **디렉터리** | `directory()` | 내 층의 모듈 목록 + 각자의 `summary`·받는 kind·스키마 + 동시 실행 수(`concurrency`) + 멈춤 여부(`paused`, 멈췄으면 `paused_by`·`paused_reason`·`paused_at`) |
 | **멈추기·다시 켜기** | `pause(module, reason?)` · `resume(module, reason?)` · 사람은 `taskforce pause/resume <project> <module>` | 사람이나 그 층 Leader만(issue #27). 멈춘 모듈은 깨우지 않지만 티켓(타이머 티켓 포함)은 쌓이고, 다시 켜면 처리된다. 관찰 기록에 `module.paused`·`module.resumed`(누가·왜). 엔진이 연속 2회 실패로 멈출 때도 같은 형식(`by: "@engine"`) |
 | **엔진 재시작 요청** | `restart(reason?)` (`tf restart [이유]`) · 사람은 `taskforce restart <project> [--reason ..]` | 등록 담당·그 층 Leader·사람만(issue #33). 요청한 실행은 기다리지 않고 끝내면 된다. 엔진은 새 실행을 시작하지 않고(티켓은 쌓인다) 지금 도는 oneshot 실행이 모두 끝나면 daemon을 정리하고 같은 명령으로 다시 뜬다(`os.execv`, 감시자 없이도 동작). 관찰 기록에 `engine.restart_requested`(누가·왜) → `engine.restarting` → `engine.started` |

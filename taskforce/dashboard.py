@@ -9,7 +9,8 @@ inbox 카드는 첫 줄 요약으로 접어 두고, 펼치면 본문을 마크�
     GET  /api/board            모듈별 티켓(todo·doing·막힘·끝남), 사람 inbox, 내가 보낸 지시
     GET  /api/summary          층 이름·사람 대기 수·처리 중 수(허브의 인스턴스 카드용)
     GET  /api/ticket/<id>      티켓 상세(body·blockers·refs·thread·log)
-    GET  /api/events?since=N   seq N 다음 사건(없으면 최대 25초 기다림, since가 없으면 지금 위치만)
+    GET  /api/attachment/sha256:<해시>  첨부 보기 — HTML은 sandbox로 열고, 나머지는 내려받기(issue #102)
+    GET  /api/events?since=N  seq N 다음 사건(없으면 최대 25초 기다림, since가 없으면 지금 위치만)
     POST /api/answer           {id, choice, note}      사람에게 온 결정·보고에 답하기(human apply와 같은 규칙)
     POST /api/send             {text, refs, priority}  Leader에게 새 지시
     POST /api/cancel           {id, reason}            내가 보낸 지시 취소
@@ -165,6 +166,8 @@ def board(e):
         body = json.loads(r["body"])
         t.update(body=body, choices=list(humanboard.choices(r["kind"])),
                  via="AU 직통" if r["to_addr"] == "@up:AU" else r["from_addr"],
+                 attachments=[a["hash"] for a in db.execute(  # 보고서 HTML 등(issue #102)
+                     "SELECT hash FROM ticket_attachments WHERE ticket_id=? ORDER BY rowid", (r["id"],))],
                  md={k: md(v) for k, v in body.items() if isinstance(v, str)} if isinstance(body, dict) else {})
         inbox.append(t)
     mine = [_row(e, r) for r in db.execute(
@@ -323,6 +326,21 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _attachment(self, data):
+        """첨부 보기(issue #102) — HTML이면 화면에 열되 sandbox(따로 떨어진 출처)로, 첨부 속 스크립트가
+        대시보드 이름으로 답하기·지시를 보내지 못하게 한다. 나머지는 내려받기."""
+        html = data.lstrip()[:15].lower().startswith((b"<!doctype html", b"<html"))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8" if html else "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "sandbox")
+        if not html:
+            self.send_header("Content-Disposition", "attachment")
+        self.end_headers()
+        self.wfile.write(data)
+
     def _host_ok(self):
         port = self.server.server_address[1]
         host = self.headers.get("Host", "")
@@ -376,6 +394,9 @@ class _Handler(BaseHTTPRequestHandler):
             m = re.match(r"^/api/ticket/([^/?]+)$", path)
             if m and _TID.match(m.group(1)):
                 return self._send(200, ticket(e, m.group(1)))
+            m = re.match(r"^/api/attachment/(sha256:[0-9a-f]{64})$", path)
+            if m:
+                return self._attachment(e.attach_get("@outer", m.group(1)))
             return self._send(404, {"error": "없는 경로예요"})
         except TFError as ex:
             return self._send(400, {"error": str(ex)})
@@ -503,6 +524,7 @@ function renderInbox(items){const key=items.map(t=>t.id).join(',');document.getE
  el.innerHTML=items.map(t=>{const b=t.body||{},m=t.md||{};
   const f=[['질문','question'],['추천','recommendation'],['근거','reasons'],['모듈','module'],['요약','summary']].filter(x=>m[x[1]]).map(x=>[x[0],m[x[1]]]);
   const op=(b.options||[]).map(o=>typeof o==='string'?o:JSON.stringify(o)).join('\n');if(op)f.splice(3,0,['선택지',`<p style="white-space:pre-wrap">${esc(op)}</p>`]);
+  const at=t.attachments||[];if(at.length)f.unshift(['첨부',at.map((h,i)=>`<a href="${B}/api/attachment/${esc(h)}" target="_blank" rel="noopener">첨부 ${i+1} 열기</a>`).join(' · ')]);
   return `<details class="card" data-id="${esc(t.id)}"><summary>${idl(t.id)}
   <span class="tag">${esc(t.kind)}</span> <span class="tag">${esc(t.priority)}</span> <b>${esc(t.via)}</b> <span class="sub">${ts(t.created_at)}</span>
   <span class="tt">${esc(first(b.question||b.summary)||t.title)}</span></summary>
