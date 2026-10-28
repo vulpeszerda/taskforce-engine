@@ -33,9 +33,11 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(스레드에도 쌓임)
   tf note <id> <여러 줄 가능>                                           # 티켓 진행 스레드에 이어 쓰기(주인·보낸 쪽)
   tf logs <R-…>                                                         # 실행 로그 전문(그 실행의 모듈·Leader·AU)
-  tf send <to> <kind> [body-json] [--blocks ID] [--priority P1] [--refs A,B] [--deadline EPOCH]
+  tf send <to> <kind> [body-json] [--blocks ID] [--priority P1] [--refs A,B] [--attach R] [--deadline EPOCH]
+                                                                        # --refs·--attach는 반복해도 모두 쌓인다
   tf block <id> <blocker> · tf unblock <id> <blocker>
-  tf amend <id> [--body JSON] [--priority P1] · tf cancel <id> [reason] · tf supersede <id> [--kind K] [--body JSON] [--to ADDR]
+  tf amend <id> [--body JSON] [--priority P1] [--refs A,B] [--attach R]   # refs·첨부는 준 목록으로 통째로 바꿈
+  tf cancel <id> [reason] · tf supersede <id> [--kind K] [--body JSON] [--to ADDR]
   tf attach <file> · tf fetch <ref> <out>
   tf pause <module> [--reason ..] · tf resume <module> [--reason ..]   # Leader만
   tf restart [reason]                                                  # 등록 담당·Leader만 — 엔진 재시작 요청
@@ -274,6 +276,9 @@ def hub_main(a):
     return 0
 
 
+MULTI = "여러 개는 반복(--refs A --refs B)하거나 쉼표(A,B)로"
+
+
 def tf_main(argv=None):
     ap = argparse.ArgumentParser(prog="tf", description="taskforce 티켓 API(모듈용)")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -284,18 +289,20 @@ def tf_main(argv=None):
     for n in ("take", "show"):
         sub.add_parser(n).add_argument("id")
     p = sub.add_parser("done"); p.add_argument("id"); p.add_argument("result", nargs="?", default="")
-    p.add_argument("--attach", default="")
+    p.add_argument("--attach", action="append", default=[], help=MULTI)
     p = sub.add_parser("drop"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("cancel"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("progress"); p.add_argument("id"); p.add_argument("text")
     p = sub.add_parser("note"); p.add_argument("id"); p.add_argument("text")
     sub.add_parser("logs").add_argument("run")
     p = sub.add_parser("send"); p.add_argument("to"); p.add_argument("kind"); p.add_argument("body", nargs="?", default="{}")
-    p.add_argument("--blocks"); p.add_argument("--priority"); p.add_argument("--refs", default="")
-    p.add_argument("--deadline", type=float); p.add_argument("--attach", default="")
+    p.add_argument("--blocks"); p.add_argument("--priority"); p.add_argument("--refs", action="append", default=[], help=MULTI)
+    p.add_argument("--deadline", type=float); p.add_argument("--attach", action="append", default=[], help=MULTI)
     for n in ("block", "unblock"):
         q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
     p = sub.add_parser("amend"); p.add_argument("id"); p.add_argument("--body"); p.add_argument("--priority")
+    p.add_argument("--refs", action="append", help=MULTI + " — 주면 refs 전체를 이 목록으로 바꾼다(--refs ''이면 비움)")
+    p.add_argument("--attach", action="append", help=MULTI + " — 주면 첨부 전체를 이 목록으로 바꾼다(--attach ''이면 비움)")
     p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--kind"); p.add_argument("--body"); p.add_argument("--to")
     p = sub.add_parser("observe"); p.add_argument("--since"); p.add_argument("--limit", type=int, default=200); p.add_argument("--type")
     p = sub.add_parser("subscribe"); p.add_argument("--since-seq", type=int); p.add_argument("--on", nargs="+")
@@ -312,7 +319,7 @@ def tf_main(argv=None):
     p = sub.add_parser("attach"); p.add_argument("file")
     p = sub.add_parser("fetch"); p.add_argument("ref"); p.add_argument("out")
     a = ap.parse_args(argv)
-    lst = lambda s: [x for x in s.split(",") if x] or None  # noqa: E731
+    lst = lambda vs: [x for v in vs for x in v.split(",") if x] or None  # noqa: E731
     try:
         c = Client()
         if a.cmd in ("next", "claim", "inbox", "backlog", "alive"):
@@ -346,7 +353,9 @@ def tf_main(argv=None):
         elif a.cmd in ("block", "unblock"):
             r = c.call(a.cmd, id=a.id, blocker=a.blocker)
         elif a.cmd == "amend":
-            r = c.call("amend", id=a.id, body=json.loads(a.body) if a.body else None, priority=a.priority)
+            r = c.call("amend", id=a.id, body=json.loads(a.body) if a.body else None, priority=a.priority,
+                       refs=None if a.refs is None else lst(a.refs) or [],
+                       attachments=None if a.attach is None else lst(a.attach) or [])
         elif a.cmd == "supersede":
             r = c.call("supersede", id=a.id, kind=a.kind, body=json.loads(a.body) if a.body else None, to=a.to)
         elif a.cmd == "observe":
