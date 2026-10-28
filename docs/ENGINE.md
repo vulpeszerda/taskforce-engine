@@ -61,22 +61,45 @@
 - 상태는 SQLite 한 파일 — 블로커 해소·전이를 트랜잭션 하나로 묶어 엔진이 중간에 죽어도 반쯤 바뀐 티켓이 생기지 않게 한다.
 - 이벤트 로그는 사람이 읽을 수 있는 JSONL — 보드·보고는 여기서 만든다.
 
-### 5-1. 훅 — 관찰 기록을 바깥 프로그램에 전달 (issue #38)
+### 5-1. 훅·구독 — 엔진 전체 사건을 바깥에 전달 (issue #38·#45)
 
-대시보드·알림 같은 도구가 파일을 직접 읽지 않고도 티켓 변화를 지켜볼 수 있게, 관찰 기록에 사건이 남을 때 **바깥 프로그램을 불러 준다**.
-엔진은 판단하지 않는다(T-0069) — "이런 일이 있었다"를 전달만 한다.
+대시보드·알림 같은 도구가 파일을 직접 읽지 않고도 **엔진 전체 작업**(티켓·실행·모듈·엔진)을 지켜볼 수 있게 두 길을 둔다.
+엔진은 판단하지 않는다(T-0069) — "이런 일이 있었다"를 전달만 한다. 사건 종류는 DATA 3절.
 
+| 길 | 누가 | 어떻게 |
+|---|---|---|
+| 훅 | 사람이 설정 | 사건이 남을 때 엔진이 명령·URL을 불러 준다(밀어 주기) |
+| 구독 | 사람(`taskforce watch`) · Leader·AU(`tf subscribe`) · 대시보드 | 순번 `seq` 다음 사건을 받아 간다(끌어 가기). 끊겼다 다시 붙으면 마지막 순번부터 |
+
+**훅**
 ```toml
 # .taskforce/config.toml — 사람만 바꾼다(모듈은 못 바꿈)
 [[hooks]]
-on = ["ticket.created", "ticket.transition", "ticket.progress"]  # 관찰 기록 type 앞부분과 맞으면 부름("ticket"이면 ticket.* 전부)
+on = ["ticket.created", "ticket.transition", "ticket.progress"]  # 관찰 기록 type 앞부분과 맞으면 부름("ticket"이면 ticket.* 전부, "*"이면 모든 사건)
 command = ["./hooks/notify.sh"]   # 프로젝트 디렉터리에서 실행, 사건 JSON 한 줄을 stdin으로
 # url = "http://127.0.0.1:8787/hook"   # command 대신 — 사건 JSON을 POST 본문으로
 timeout = "5s"                    # 선택, 기본 5초
 ```
-- 넘기는 것: 관찰 기록 한 줄과 같은 JSON에 티켓 요약 `ticket_info`(id·from·to·kind·status·progress·priority)를 더한 것. body·result 같은 내용은 싣지 않는다(DATA 3절과 같은 원칙). `ticket_info`는 훅에만 싣고 `events.jsonl`에는 쓰지 않는다.
+- 넘기는 것: 관찰 기록 한 줄(순번 `seq` 포함)에 **대상 요약**을 더한 것. 요약은 훅에만 싣고 `events.jsonl`에는 쓰지 않는다.
+  body·result·실행 note 같은 내용은 싣지 않는다(DATA 3절과 같은 원칙).
+
+  | 사건에 있으면 | 요약 |
+  |---|---|
+  | `ticket` | `ticket_info` — id·from·to·kind·status·progress·priority |
+  | `run` | `run_info` — id·module·mode·status·exit_code·started_at·ended_at·handled·usage(사용량 요약) |
+  | `module` | `module_info` — id·version·active·mode·paused·paused_by·paused_reason |
+  | type이 `engine.` | `engine_info` — layer·restart_pending(예약된 재시작의 by·reason·at 또는 null) |
 - **엔진을 막지 않는다**: 훅마다 따로 도는 스레드가 사건을 순서대로 부른다. 시간 제한을 넘기거나, 명령이 0이 아닌 코드로 끝나거나, URL이 4xx·5xx·연결 실패면 관찰 기록에 `hook.failed`(hook = 몇 번째 훅, event_type, ticket, reason)만 남기고 다음 사건으로 간다. 다시 보내지 않는다.
+- **계속 실패하면 쉰다**: 같은 훅이 연속 5번 실패하면 60초 쉬고 `hook.paused`(failures·seconds·reason)를 남긴다. 쉬는 동안의 사건은 그 훅에 보내지 않는다(건너뜀).
+  쉬고 나서 첫 사건을 보낼 때 `hook.resumed`(skipped = 건너뛴 수)를 남긴다. 또 연속으로 실패하면 쉬는 시간이 두 배씩(최대 1시간), 한 번이라도 성공하면 처음으로.
 - 훅 하나에 1000건이 밀리면 새 사건은 버리고 `hook.failed`를 남긴다. `hook.*` 사건은 훅으로 보내지 않는다(실패가 끝없이 돌지 않게).
+
+**구독**
+- 순번: 사건마다 층 안에서 1씩 늘어나는 `seq`. 같은 층을 여는 다른 프로세스(`taskforce pause` 등)와도 `events.jsonl` 파일 잠금으로 겹치지 않는다.
+- `taskforce watch <project> [--on 접두어 …] [--since-seq N]` — 사건을 JSON 한 줄씩 계속 출력. `--since-seq`가 없으면 지금부터, 있으면 N 다음부터.
+  엔진 서비스와 따로 떠도 된다(관찰 기록 파일을 순번으로 따라 읽는다). 요약(`*_info`)은 싣지 않는다 — 관찰 기록 그대로.
+- API 연산 `subscribe`(since_seq · on · timeout ≤ 30초 · limit 기본 500): seq가 since_seq보다 큰 사건 중 on에 맞는 것을 돌려주고, 없으면 생길 때까지 기다린다(롱 폴링).
+  돌려준 `seq`까지 받은 것이니 다음에는 그 값을 since_seq로 부른다. since_seq 없이 부르면 지금 위치만 돌려준다. 권한은 관찰 기록과 같다(Leader·AU·사람).
 - 설정이 잘못되면(command·url 둘 다 있거나 없음, on이 비었음 등) 엔진이 뜰 때 이유와 함께 거절한다. 바꾼 설정은 엔진을 다시 띄우면 반영된다.
 - 재시작: 엔진이 다시 뜨면 doing인데 실행이 없는 티켓을 todo로 돌린다(엔진 재시작은 모듈 실패로 세지 않는다).
 

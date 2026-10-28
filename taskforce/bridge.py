@@ -102,6 +102,7 @@ class Bridge:
                             blocks=blocks)
             with self.e.store.tx() as db:
                 db.execute("UPDATE tickets SET mirror_of=? WHERE id=?", (d, u["id"]))
+            self.e.event("ticket.changed", ticket=u["id"], by="@engine", fields={"mirrored_up": d})
 
     def pull_answers(self):
         rows = self.e.store.db.execute(

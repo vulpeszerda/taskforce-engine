@@ -75,6 +75,9 @@ class Service:
             return self.e.rules()
         if op == "observe":
             return self.e.observe(actor, args.get("since"), args.get("limit", 200), args.get("type"))
+        if op == "subscribe":  # 실시간 구독(issue #45) — 순번 since_seq 다음 사건을 롱 폴링으로
+            return self.e.subscribe(actor, args.get("since_seq"), args.get("on"), args.get("timeout", 20),
+                                    args.get("limit", 500))
         if op == "update_contract":
             return self.e.update_contract(actor, args["module"], args.get("approval"))
         if op == "install":
@@ -164,9 +167,11 @@ class Service:
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
         self.runner.recover()
-        if self.e.restart_request():  # 새로 떴으니 남아 있던 예약은 이미 이루어진 것
+        prev = self.e.restart_request()
+        if prev:  # 새로 떴으니 남아 있던 예약은 이미 이루어진 것
             self.e.clear_restart()
-        self.e.event("engine.started", layer=self.e.cfg["layer"])
+        self.e.event("engine.started", layer=self.e.cfg["layer"], hooks=len(self.e.hooks.specs) if self.e.hooks else 0,
+                     **({"by": prev["by"], "reason": prev["reason"]} if prev else {}))
         last = time.monotonic()
         restart = None
         try:

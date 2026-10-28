@@ -75,8 +75,10 @@
 한 줄에 사건 하나, 덧붙이기만 한다. 보드·보고·AU 감사는 여기서 읽는다.
 
 ```json
-{"at":"2026-10-28T09:00:00+09:00","type":"ticket.transition","ticket":"T-000123","from":"todo","to":"doing","by":"/ST","run":"R-004512"}
+{"seq":4512,"at":"2026-10-28T09:00:00+09:00","type":"ticket.transition","ticket":"T-000123","from":"todo","to":"doing","by":"/ST","run":"R-004512"}
 ```
+- `seq`(issue #45): 층 안에서 사건마다 1씩 늘어나는 순번. 구독(`taskforce watch`·`subscribe`)이 어디까지 받았는지 이 번호로 이어 간다.
+  순번이 생기기 전 줄에는 없다. 보존 정리는 마지막 줄을 늘 남겨 순번이 이어지게 한다.
 
 | type | 추가 필드 |
 |---|---|
@@ -86,11 +88,19 @@
 | `ticket.changed` | ticket · by · fields(amend·supersede·에이징) |
 | `ticket.progress` | ticket · by (한 줄 내용은 싣지 않음 — 티켓의 `progress`·log에서 읽는다) |
 | `blocker.resolved` | ticket · blocker · outcome |
-| `run.started` · `run.ended` · `run.lost` | run · module · (exit_code · duration · summary) |
+| `run.started` · `run.ended` · `run.lost` | run · module · (exit_code · summary · reason) |
+| `run.timeout` · `run.start_failed` | run · module · reason (timeout) |
 | `timer.fired` | module · name |
 | `deadline.passed` | ticket |
 | `incident` | module · run · reason |
-| `module.registered` · `module.deactivated` | module · version |
+| `module.registered` · `module.installed` · `module.deactivated` | module · version (pack · replaced) |
+| `module.paused` · `module.resumed` | module · by · reason |
+| `module.refreshed` · `module.contract_drift` · `module.contract_updated` · `module.upgraded` | module · (fields · by · reason · approval) |
+| `attachment.stored` | ref · size · by · new (내용은 싣지 않음) |
+| `rules.inherited` | chars |
+| `engine.started` · `engine.stopped` · `engine.restart_requested` · `engine.restarting` | (layer · hooks · by · reason · signal) |
+| `engine.housekept` · `engine.backup` | (정리 수 · file) |
+| `hook.failed` · `hook.paused` · `hook.resumed` | hook · (event_type · ticket · reason · failures · seconds · skipped) |
 
 - 내용(body·result)은 기록하지 않는다 — 크기·비밀 노출을 피하고, 필요하면 티켓 ID로 저장소에서 읽는다.
 
