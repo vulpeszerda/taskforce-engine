@@ -130,6 +130,34 @@ cloudflared tunnel run --url http://127.0.0.1:8700 tf-hub
   허브는 이 헤더(`Cf-Access-Authenticated-User-Email`)를 **같은 기계(127.0.0.1)에서 온 요청일 때만** 믿는다 — 허브 포트를 바깥에 직접 열지 말 것.
 - 터널·도메인 연결 자체는 tf 밖 운영 일이다.
 
+### 다른 프로그램에서 tf 다루기 (issue #79)
+
+자기 화면·로그인을 가진 다른 앱이 tf를 다룰 때는 대시보드 웹 서버를 띄우지 않고 **`taskforce` 명령만** 불러도 된다.
+tf를 import하지 않으니 인스턴스마다 tf 버전이 달라도 된다 — 그 인스턴스의 `taskforce` 실행 파일을 부른다.
+
+| 하고 싶은 일 | 명령 | 결과 |
+|---|---|---|
+| 보드(모듈별 티켓·진행 한 줄·사람 inbox) | `taskforce human <인스턴스> board` | 대시보드 `/api/board`와 같은 JSON |
+| 요약(사람 대기·처리 중 수) | `taskforce human <인스턴스> summary` | `/api/summary`와 같은 JSON |
+| 사람 inbox · 티켓 하나 | `human … inbox` · `human … show <id>` | JSON |
+| 지시 보내기 · 취소 | `human … send <text>` · `human … cancel <id> [이유]` | `{"id": …}` · 취소된 티켓 |
+| 답하기 · 스레드에 쓰기 | `human … answer <id> <결과> [--drop]` · `human … note <id> <text>` | JSON |
+| 모듈 멈춤·재개 | `taskforce pause <인스턴스> <모듈>` · `taskforce resume …` | JSON |
+| 실시간 사건 | `taskforce watch <인스턴스> [--since-seq N]` | 한 줄에 JSON 하나씩 계속 |
+| 상태 · 실행 로그 | `taskforce status <인스턴스>` · `taskforce logs <인스턴스> <R-…>` | JSON · 로그 전문 |
+
+- `human` 명령은 성공하면 stdout에 JSON 하나, 실패하면 **종료 코드 1**과 stderr에 `{"error": "…"}`.
+- `--via <이름> --user <누구>`(명령 이름 앞)를 주면 허브와 같은 방식으로 기록이 남는다 — 처리한 티켓 스레드에 "<이름> 경유로 처리", 관찰 기록 `human.via_hub`(via 필드에 이름).
+
+```sh
+taskforce human ~/workspace/tftf --via moonlet --user roy send "시장 조사해 줘"
+# {"id": "T-000321"}
+taskforce human ~/workspace/tftf summary
+# {"layer": "/", "now": 1793163908.1, "inbox": 2, "doing": 1}
+taskforce human ~/workspace/tftf cancel T-999999
+# (종료 코드 1, stderr) {"error": "T-999999 티켓이 없어요"}
+```
+
 모듈 안에서는 `tf next · take · done · send <to> <kind> <json> --blocks <id>` 등(환경변수 `TF_API`·`TF_TOKEN` 자동).
 `curl --unix-socket`으로도 같은 API를 부를 수 있다 — 파이썬이 아닌 모듈도 된다(tests/test_flow.py의 bash 모듈).
 

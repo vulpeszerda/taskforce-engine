@@ -25,6 +25,7 @@ POST는 X-Taskforce 헤더와 JSON 본문을 요구하고 Host를 확인한다(�
 하위 경로(issue #49): `--base-path /tftf`나 앞단이 주는 `X-Forwarded-Prefix`가 있으면 화면의 API 주소가 그 아래에 붙는다.
 요청 경로는 그 접두어가 붙어 와도(앞단이 그대로 넘김) 떼어 와도(허브) 된다. `--allow-host`로 허용 Host를 더한다.
 허브를 거친 처리(X-Taskforce-Via: hub)는 티켓 진행 스레드와 관찰 기록(human.via_hub)에 "허브 경유"로 남긴다.
+board·summary·act는 명령줄 `taskforce human … board|summary|cancel`(issue #79)도 그대로 쓴다.
 """
 import json
 import re
@@ -219,15 +220,21 @@ def act(e, action, data, via=None):
     via({"user": ...})가 있으면 허브를 거친 처리 — 처리한 티켓의 스레드와 관찰 기록에 "허브 경유"를 남긴다."""
     r = _act(e, action, data)
     if via is not None:
-        tid = r.get("id") if isinstance(r, dict) else None
-        user = via.get("user") or ""
-        what = action + (f" {r['choice']}" if action == "answer" else "")
-        if tid and e.store.ticket(tid):
-            with e.lock, e.store.tx():
-                e.system_note(tid, f"사람(@outer)이 허브 경유로 처리: {what}" + (f" — {user}" if user else ""))
-        e.event("human.via_hub", action=action, ticket=tid, module=r.get("module") if isinstance(r, dict) else None,
-                user=user or None)
+        record_via(e, via.get("via") or "hub", via.get("user") or "", action, r)
     return r
+
+
+def record_via(e, name, user, action, r):
+    """다른 창구를 거친 사람 처리를 남긴다 — 허브(name="hub")나 `human --via <이름>`(issue #79).
+    처리한 티켓의 스레드에 "<이름> 경유"를, 관찰 기록 human.via_hub(via 필드에 이름)를 남긴다."""
+    tid = r.get("id") if isinstance(r, dict) else None
+    label = "허브" if name == "hub" else name
+    what = action + (f" {r['choice']}" if action == "answer" and isinstance(r, dict) and "choice" in r else "")
+    if tid and e.store.ticket(tid):
+        with e.lock, e.store.tx():
+            e.system_note(tid, f"사람(@outer)이 {label} 경유로 처리: {what}" + (f" — {user}" if user else ""))
+    e.event("human.via_hub", via=name, action=action, ticket=tid,
+            module=r.get("module") if isinstance(r, dict) else None, user=user or None)
 
 
 def _act(e, action, data):
