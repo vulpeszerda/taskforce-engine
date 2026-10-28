@@ -168,7 +168,19 @@
 - T-000123 | 채택 | 코멘트
 - T-000124 | 수정 채택 | 어떻게 고칠지
 ```
-선택값: `채택` · `수정 채택` · `기각` · `보류` · `번복`(Leader 결정에만).
+선택값은 티켓마다 정해진다(`taskforce/humanboard.py`의 `choices(t)`, 대시보드 inbox의 `choices`, issue #131):
+
+| 티켓 | 선택값 |
+|---|---|
+| decision, `data.options` 있음 | 각 안(`<id>: <label>`, 추천 안엔 ` (추천)`) · `기각` · `보류` · `다른 방향`* |
+| decision, `data.options` 없음 | `채택` · `수정 채택` · `기각` · `보류` |
+| report | `확인` · `다시 해 줘`* · `후속 지시`* |
+
+\* 코멘트가 있어야 받는다. 안은 id만 적어도 된다(`- UP-13 | B | 코멘트`). 결과에는 `<id>: <label> — 코멘트`로 남는다.
+report에 단 코멘트는 고른 값과 함께 Leader에게 피드백 지시(directive)로 간다.
+
+`data.options` 형식(decision, 안 2~4개): `[{"id": "A", "label": "<한 줄 요약>", "effect": "<고르면 무엇이 달라지나>", "recommended": true}, …]`
+— `id`·`label`은 필수, 추천 안 하나에만 `recommended: true`.
 
 ## 7. 열린 점
 

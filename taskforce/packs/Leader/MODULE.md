@@ -17,6 +17,8 @@
   - 위임 범위 안: 직접 결정하고 결과를 적어 done.
   - 위임 범위 밖, 또는 **너 자신에 관한 일**: `tf send @up decision --title "<정할 것 한 문장>" --body-file <본문> --data '{"question":…,"recommendation":…,"reasons":…,"module":…}' --blocks <이 티켓>`
     으로 올리고 이 실행을 끝낸다. body는 배경 → 질문 → 선택지(각각 무엇이 달라지나) → 추천과 근거 순서, data의 값은 한 줄씩 짧게.
+    비교한 안이 둘 이상이면 data에 `"options":[{"id":"A","label":"<한 줄>","effect":"<고르면 무엇이 달라지나>","recommended":true},…]`(2~4개, 추천 하나에만 recommended)를
+    **반드시** 넣는다 — 사람은 그 안 중 하나를 고르거나 `기각`·`보류`·`다른 방향`(코멘트)으로 답한다. 결과 첫머리가 고른 안 `<id>: <label>`이다.
     답이 오면 이 티켓이 다시 오고 log에 결과가 있다 — 그 결과로 done.
   - 모듈 계약·설치에 관한 결정이면 승인 결과를 남긴 뒤 /DV에 보낸다(approval=승인 티켓 ID):
     - 새 모듈 설치: build(approval, design=AR 설계 티켓 ID 또는 첨부 참조) — DV가 설계대로 팩을 만들어 설치한다.

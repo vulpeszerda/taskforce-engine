@@ -1,7 +1,7 @@
 """사람 창구 — 붙여 넣은 답변 처리(issue #4). 보드 화면은 대시보드(test_dashboard.py)."""
 import unittest
 
-from taskforce.humanboard import apply
+from taskforce.humanboard import apply, choices
 
 from helpers import module, project
 
@@ -29,6 +29,28 @@ class HumanBoard(unittest.TestCase):
         fb = self.e.next("/Leader")
         self.assertEqual((fb["kind"], fb["refs"]), ("directive", [r]))
         self.assertIn("3)은 추가해", fb["data"]["text"])
+
+    def test_choices_follow_options(self):  # issue #131
+        opts = [{"id": "A", "label": "작게", "effect": "x"}, {"id": "B", "label": "크게", "recommended": True}]
+        d = self.e.send("/Leader", "@up", "decision", {"question": "Q", "recommendation": "B", "reasons": "W", "options": opts})
+        old = self.e.send("/Leader", "@up", "decision", {"question": "Q", "recommendation": "R", "reasons": "W"})
+        r = self.e.send("/Leader", "@up", "report", {"summary": "s"})
+        self.assertEqual(choices(self.e.store.ticket(d)), ["A: 작게", "B: 크게 (추천)", "기각", "보류", "다른 방향"])
+        self.assertEqual(choices(self.e.store.ticket(old)), ["채택", "수정 채택", "기각", "보류"])
+        self.assertEqual(choices(self.e.store.ticket(r)), ["확인", "다시 해 줘", "후속 지시"])
+        out = apply(self.e, f"- {d} | 채택 | \n- {d} | 다른 방향 | \n- {d} | B | 좋아요\n")
+        self.assertEqual([o[1] for o in out], ["건너뜀", "건너뜀", "B: 크게"])
+        self.assertIn("코멘트가 필요", out[1][2])
+        self.assertEqual(self.e.store.ticket(d)["result"], "B: 크게 — 좋아요")
+
+    def test_report_redo_needs_note_and_sends_feedback(self):  # issue #131
+        r = self.e.send("/Leader", "@up", "report", {"summary": "감사 결과"})
+        self.assertEqual(apply(self.e, f"- {r} | 다시 해 줘 | ")[0][1], "건너뜀")
+        out = apply(self.e, f"- {r} | 다시 해 줘 | 근거를 붙여서")
+        self.assertEqual(out[0][1], "다시 해 줘")
+        fb = self.e.next("/Leader")
+        self.assertIn("다시 해 줘", fb["title"])
+        self.assertIn("근거를 붙여서", fb["data"]["text"])
 
     def test_hold_keeps_ticket(self):
         d = self.e.send("/Leader", "@up", "decision", {"question": "Q"})

@@ -161,7 +161,7 @@ def board(e):
                         "ORDER BY priority, created_at"):
         t = _row(e, r)
         t.update(body=r["body"], data=json.loads(r["data"]), md=md(r["body"]),
-                 choices=list(humanboard.choices(r["kind"])),
+                 choices=humanboard.choices(dict(r)),
                  via="AU 직통" if r["to_addr"] == "@up:AU" else r["from_addr"],
                  attachments=[a["hash"] for a in db.execute(  # 보고서 HTML 등(issue #102)
                      "SELECT hash FROM ticket_attachments WHERE ticket_id=? ORDER BY rowid", (r["id"],))])
@@ -282,10 +282,7 @@ def _act(e, action, data):
         t = e.store.ticket(str(data.get("id", "")))
         if not t or t["to_addr"] not in ("@up", "@up:AU"):
             raise TFError("사람에게 온 티켓이 아니에요")
-        choice = data.get("choice")
-        if choice not in humanboard.choices(t["kind"]):
-            raise TFError(f"{t['kind']}에는 {list(humanboard.choices(t['kind']))} 중 하나로 답해요")
-        c, how = humanboard.answer(e, t["id"], choice, data.get("note", ""))
+        c, how = humanboard.answer(e, t["id"], data.get("choice"), data.get("note", ""))
         if c == "건너뜀":
             raise TFError(how)
         return {"id": t["id"], "choice": c, "done": how}
