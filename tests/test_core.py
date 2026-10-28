@@ -235,6 +235,25 @@ class Time(Base):
         n = self.e.next("/LN")
         self.assertEqual((n["kind"], n["from_addr"], n["queue"]), ("learn", "@timer", "backlog"))
 
+    def test_timer_skips_while_open(self):  # issue #126
+        self.e.register(module(self.dir, "LN", ["signal"], timers=[("learn", "1s")])[1])
+        self.e.store.db.execute("UPDATE timers SET next_at=0")
+        self.e.tick_time(1)
+        first = self.e.next("/LN")["id"]
+        self.e.store.db.execute("UPDATE timers SET next_at=0")
+        self.e.tick_time(1)
+        count = lambda: self.e.store.db.execute(
+            "SELECT COUNT(*) FROM tickets WHERE from_addr='@timer' AND kind='learn'").fetchone()[0]
+        self.assertEqual(count(), 1)
+        ev = self.e.observe("/AU", type_prefix="timer.skipped")
+        self.assertEqual(ev[-1]["ticket"], first)
+        self.assertGreater(self.e.store.db.execute("SELECT next_at FROM timers").fetchone()[0], 0)
+        self.e.take("/LN", first)
+        self.e.done("/LN", first, "ok")
+        self.e.store.db.execute("UPDATE timers SET next_at=0")
+        self.e.tick_time(1)
+        self.assertEqual(count(), 2)
+
 
 class AuditFindings(Base):
     def test_timer_kind_only_from_timer(self):  # issue #12

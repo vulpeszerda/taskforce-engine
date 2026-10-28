@@ -105,6 +105,7 @@
 | `run.started` · `run.ended` · `run.lost` | run · module · (exit_code · summary · reason). 실패한 `run.ended`에는 failure(실행 요약의 실패 종류) · error(메시지 앞 200자)도 |
 | `run.timeout` · `run.start_failed` | run · module · reason (timeout) |
 | `timer.fired` | module · name |
+| `timer.skipped` | module · name · ticket(아직 열린 같은 @timer 티켓) |
 | `deadline.passed` | ticket |
 | `incident` | module · run · reason |
 | `module.registered` · `module.installed` · `module.deactivated` | module · version (pack · replaced · schema_warnings) |
