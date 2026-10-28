@@ -13,5 +13,11 @@ tf = "taskforce.cli:tf_main"
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["taskforce"]
+# 하위 패키지(taskforce.sdk 등)까지 설치하고, 코어 모듈 팩(taskforce/packs/)은 패키지 데이터로 넣는다(issue #29).
+[tool.setuptools.packages.find]
+include = ["taskforce", "taskforce.*"]
+exclude = ["taskforce.packs", "taskforce.packs.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+taskforce = ["packs/**/*", "packs/**/.keep"]

@@ -11,13 +11,13 @@
 | **tftf** | tf를 개선하기 위한 tf 인스턴스(상시 실행). tf issue를 5분마다 감시해 DV가 PR·자동 머지까지 한다(T-0101) | `~/workspace/tftf` — 운영 문서는 그쪽 `CLAUDE.md`·`docs/STATUS.md` |
 | 다른 인스턴스 | tf로 띄우는 업무별 인스턴스(예: biz-wiz, 아직 안 띄움) | 각자 디렉터리 |
 
-인스턴스는 이 레포를 **필요한 곳에서 클론**해 쓴다. 실행본(main만)과 작업본(브랜치)을 같은 폴더로 쓰지 않는다.
+인스턴스는 이 레포를 클론하지 않고 자기 venv에 **pip로 설치**해 쓴다(README "설치", issue #29). 고치는 작업본(클론·브랜치)은 실행에 섞이지 않게 따로 둔다.
 
 ## 레포 지도
 ```
 taskforce/        # 엔진(core·store·runner·server·bridge·cron·humanboard) · CLI(taskforce, tf) · sdk/(claude 모듈 템플릿)
+  packs/          #   코어 6모듈 기본 틀(Leader·AU·AR·DV·ST·LN) — 패키지 데이터. taskforce install <project> <이름>으로 인스턴스 홈에 복사
 tests/            # PYTHONPATH=.:tests python3 -m unittest discover -s tests
-packs/            # 코어 6모듈 기본 틀(Leader·AU·AR·DV·ST·LN) — taskforce install로 인스턴스 홈에 복사
 docs/             # 설계 기준 문서
   INTERFACE.md    #   D6 모듈 인터페이스 taskforce/1 — 설계의 중심
   MODULES.md      #   D3 코어 모듈 명세

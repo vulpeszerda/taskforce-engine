@@ -1,6 +1,6 @@
 # tf (taskforce)
 
-범용 자가개선 멀티에이전트 **라이브러리** — 엔진(모듈 인터페이스 `taskforce/1`을 집행, 판단하지 않음) · SDK · 코어 모듈 팩(`packs/`) · 설계 문서(`docs/`).
+범용 자가개선 멀티에이전트 **라이브러리** — 엔진(모듈 인터페이스 `taskforce/1`을 집행, 판단하지 않음) · SDK · 코어 모듈 팩(`taskforce/packs/`) · 설계 문서(`docs/`).
 tf를 개선하는 인스턴스 **tftf**(`~/workspace/tftf`)가 이 레포의 issue를 5분마다 감시해 PR·자동 머지로 고친다(T-0101). 레포 지도와 일하는 법은 `CLAUDE.md`.
 
 ## 구성 (ENGINE.md 2절)
@@ -17,11 +17,26 @@ tf를 개선하는 인스턴스 **tftf**(`~/workspace/tftf`)가 이 레포의 is
 | `taskforce/sdk/agent_module.py` | (SDK) claude 에이전트 모듈 템플릿 — `command = [python, "-m", "taskforce.sdk.agent_module"]`, 역할은 모듈 루트 `MODULE.md` |
 | `taskforce/bridge.py` | 연결부 — 안쪽 층을 품은 daemon 모듈의 진입점(`python -m taskforce.bridge`, 설정은 모듈 루트의 `inner.toml`) |
 
+## 설치
+
+인스턴스는 레포를 클론하지 않고 자기 가상환경(venv)에 tf를 **설치**해서 쓴다. 레포가 private이라 PyPI 대신 GitHub에서 바로 설치한다.
+SDK(`taskforce.sdk`)와 코어 모듈 팩(`taskforce/packs/`)이 함께 설치된다.
+
+```bash
+python3 -m venv <인스턴스>/.venv
+<인스턴스>/.venv/bin/pip install "git+ssh://git@github.com/vulpeszerda/taskforce-engine.git@main"     # main을 따라감
+<인스턴스>/.venv/bin/pip install "git+ssh://git@github.com/vulpeszerda/taskforce-engine.git@v0.2.0"   # 또는 버전(태그) 고정
+<인스턴스>/.venv/bin/pip install --force-reinstall --no-deps "git+ssh://git@github.com/vulpeszerda/taskforce-engine.git@main"  # 갱신
+```
+
+엔진은 venv의 `taskforce`로 띄운다(`<인스턴스>/.venv/bin/taskforce run …`). 실행기는 모듈을 띄울 때 엔진 파이썬의 `bin`을 `PATH` 맨 앞에 넣으므로,
+모듈의 `python3 -m taskforce.sdk.agent_module`·`tf`도 같은 venv를 쓴다. 개발할 때는 레포에서 `pip install -e .`.
+
 ## 쓰기
 
 ```bash
-pip install -e .                                  # 또는 PYTHONPATH=. python3 -m taskforce.cli …
 taskforce init <project>                          # <project>/.taskforce/ 생성
+taskforce install <project> Leader                # 코어 팩은 이름만으로(Leader·AU·AR·DV·ST·LN), 다른 팩은 경로로
 taskforce register <project> modules/Leader/module.toml
 taskforce run <project>                           # 엔진 시작(한 층 = 프로세스 하나)
 taskforce human <project> send "시장 조사해줘"     # 사람 → Leader (directive)
@@ -46,7 +61,7 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 
 ## 모듈 홈 = 모듈 디렉터리
 
-`taskforce install <project> <pack>`이 팩(원본 틀)을 `.taskforce/homes/<ID>/`로 복사해 홈을 만든다 — 홈은 프로젝트 버전 관리 밖(`.gitignore`).
+`taskforce install <project> <pack>`(경로 또는 코어 팩 이름)이 팩(원본 틀)을 `.taskforce/homes/<ID>/`로 복사해 홈을 만든다 — 홈은 프로젝트 버전 관리 밖(`.gitignore`).
 홈 = 모듈 디렉터리(코드·매니페스트·역할·작업 파일·안쪽 층 `inner/`). 모듈이 이력을 원하면 홈 안에서 자기 git을 쓴다.
 엔진은 깨울 때마다 홈의 `module.toml`을 다시 읽는다 — **내부(`run`·`timers`)는 바로 반영**, **계약(`accepts`·`secrets`)은 등록값 유지**
 (바뀌었으면 Leader에 incident). 계약 반영은 등록 담당(DV)이 `update_contract`로 — 받는 종류 **추가는 Leader 승인**,

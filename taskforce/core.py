@@ -192,10 +192,28 @@ class Engine:
         self._changed()
         return {"module": mid, "paused": False}
 
+    PACKS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "packs")
+
+    @classmethod
+    def pack_path(cls, pack):
+        """팩 경로 또는 이름 → 팩 디렉터리. 있는 경로면 그 경로, 아니면 tf에 들어 있는 코어 팩 이름(Leader·AU…)으로 찾는다(issue #29)."""
+        if os.path.isdir(pack):
+            return os.path.abspath(pack)
+        bundled = os.path.join(cls.PACKS_DIR, pack)
+        if os.sep not in pack and os.path.isfile(os.path.join(bundled, "module.toml")):
+            return bundled
+        raise TFError(f"팩을 찾지 못했어요: {pack} (경로 또는 코어 팩 이름 {sorted(cls.bundled_packs())})")
+
+    @classmethod
+    def bundled_packs(cls):
+        if not os.path.isdir(cls.PACKS_DIR):
+            return []
+        return [n for n in os.listdir(cls.PACKS_DIR) if os.path.isfile(os.path.join(cls.PACKS_DIR, n, "module.toml"))]
+
     def install(self, pack_dir, force=False):
-        """팩(원본 틀)을 .taskforce/homes/<ID>/로 복사해 홈을 만들고 등록한다.
+        """팩(원본 틀)을 .taskforce/homes/<ID>/로 복사해 홈을 만들고 등록한다. pack_dir은 경로 또는 코어 팩 이름.
         홈은 프로젝트 버전 관리 밖이다 — 모듈 내부의 변화는 홈 안에만 남는다(원하면 모듈이 홈에서 자기 git을 쓴다)."""
-        src = os.path.abspath(pack_dir)
+        src = self.pack_path(pack_dir)
         m = mf.load(os.path.join(src, "module.toml"))
         home = os.path.join(self.dir, "homes", m["id"])
         if os.path.exists(home):
@@ -261,7 +279,7 @@ class Engine:
         """새 모듈 설치 — 등록 담당(DV)이 사람 승인(생애주기 D13)을 근거로."""
         if actor not in (self.cfg["registrar"], "@outer"):
             raise TFError(f"설치는 등록 담당({self.cfg['registrar']})만 해요")
-        mid = mf.load(os.path.join(os.path.abspath(pack_dir), "module.toml"))["id"]
+        mid = mf.load(os.path.join(self.pack_path(pack_dir), "module.toml"))["id"]
         if actor != "@outer":
             self._check_approval(approval, mid, "human")
         return self.install(pack_dir)
@@ -277,7 +295,7 @@ class Engine:
         - 지금 떠 있는 실행은 끊지 않는다 — oneshot은 다음 실행부터, daemon은 다시 켜질 때 새 코드로 돈다."""
         if actor not in (self.cfg["registrar"], "@outer"):
             raise TFError(f"갱신은 등록 담당({self.cfg['registrar']})만 해요")
-        src = os.path.abspath(pack_dir)
+        src = self.pack_path(pack_dir)
         live = mf.load(os.path.join(src, "module.toml"))
         mid = live["id"]
         m = self.store.module(mid)
