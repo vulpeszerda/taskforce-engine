@@ -29,8 +29,8 @@ class Client:
         self.path = api[5:]
         self.token = token or os.environ.get("TF_TOKEN", "")
 
-    def call(self, op, **args):
-        c = _UnixConn(self.path)
+    def call(self, op, _timeout=60, **args):
+        c = _UnixConn(self.path, _timeout)
         body = json.dumps({k: v for k, v in args.items() if v is not None}, ensure_ascii=False).encode()
         c.request("POST", f"/v1/{op}", body=body,
                   headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})

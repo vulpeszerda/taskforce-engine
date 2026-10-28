@@ -22,6 +22,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce housekeep <project>                                     # 보존 정리·tickets.db 사본을 지금 바로
   taskforce pause <project> <module> [--reason ..] · taskforce resume <project> <module>   # 모듈 멈추기·다시 켜기
   taskforce restart <project> [--reason ..]                             # 도는 실행이 끝나면 엔진이 스스로 다시 뜸
+  taskforce upgrade <project> [--check]                                 # tf 새 버전 확인(할 것이 있으면 종료 3) / 다시 설치·확인·재시작
   taskforce rules <project> [module]                                    # 그 모듈 기준으로 쌓은 규칙(위가 우선)
   taskforce charter <project> [module] [--pack <팩>] [--apply]          # R&R 등록본·홈(·팩) 비교 / 사람 권한으로 반영
 
@@ -44,6 +45,8 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf share <file>                                                       # 첨부하고 config share 명령으로 링크({ref, url}, 없으면 url=null)
   tf pause <module> [--reason ..] · tf resume <module> [--reason ..]   # Leader만
   tf restart [reason]                                                  # 등록 담당·Leader만 — 엔진 재시작 요청
+  tf engine-upgrade [--check] [--reason ..]                            # tf 새 버전 확인(등록 담당·Leader, 할 것이 있으면 종료 3)
+                                                                        # / 다시 설치·확인·재시작(등록 담당만) — issue #120
   tf charter [module] [--pack <팩>]                                    # R&R(CHARTER.md) 등록본·홈(·팩) 비교와 sha256
   tf update-charter <module> --approval <T-…>                          # 등록 담당만 — Leader 승인(data.charter) 뒤 R&R 반영
 """
@@ -55,6 +58,9 @@ import sys
 
 from .client import APIError, Client
 from .core import Engine, TFError
+
+
+UPGRADE_PENDING = 3  # upgrade --check: 새 버전이나 넘길 팩 변경이 있다(agent.toml gates가 claude를 깨우는 신호)
 
 
 def _print(x):
@@ -90,6 +96,7 @@ def engine_main(argv=None):
     for n in ("pause", "resume"):
         p = sub.add_parser(n); p.add_argument("project"); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("restart"); p.add_argument("project"); p.add_argument("--reason", default="")
+    p = sub.add_parser("upgrade"); p.add_argument("project"); p.add_argument("--check", action="store_true")
     p = sub.add_parser("rules"); p.add_argument("project"); p.add_argument("module", nargs="?")
     p = sub.add_parser("charter"); p.add_argument("project"); p.add_argument("module", nargs="?")
     p.add_argument("--apply", action="store_true")  # 홈의 CHARTER.md를 사람 권한으로 등록본에 반영
@@ -144,6 +151,11 @@ def engine_main(argv=None):
             _print(getattr(Engine(a.project), a.cmd)("@outer", a.module, a.reason))
         elif a.cmd == "restart":
             _print(Engine(a.project).request_restart("@outer", a.reason))
+        elif a.cmd == "upgrade":
+            e = Engine(a.project)
+            r = e.upgrade_check("@outer") if a.check else e.upgrade("@outer")
+            _print(r)
+            return UPGRADE_PENDING if a.check and r["pending"] else 0
         elif a.cmd == "rules":
             print(Engine(a.project).rules("/" + a.module.lstrip("/") if a.module else None)["text"] or "(규칙 없음)")
         elif a.cmd == "charter":
@@ -356,6 +368,8 @@ def tf_main(argv=None):
     for n in ("pause", "resume"):
         p = sub.add_parser(n); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("restart"); p.add_argument("reason", nargs="?", default="")
+    p = sub.add_parser("engine-upgrade"); p.add_argument("--check", action="store_true")  # issue #120
+    p.add_argument("--reason", default="")
     p = sub.add_parser("attach"); p.add_argument("file")
     p = sub.add_parser("fetch"); p.add_argument("ref"); p.add_argument("out")
     sub.add_parser("share").add_argument("file")  # 첨부하고 공유 링크까지(issue #102)
@@ -437,6 +451,12 @@ def tf_main(argv=None):
             r = c.call(a.cmd, module=a.module, reason=a.reason)
         elif a.cmd == "restart":
             r = c.call("restart", reason=a.reason)
+        elif a.cmd == "engine-upgrade":
+            if a.check:
+                r = c.call("engine_upgrade", check=True)
+                _print(r)
+                return UPGRADE_PENDING if r["pending"] else 0
+            r = c.call("engine_upgrade", _timeout=900, reason=a.reason)  # 다시 설치는 몇 분 걸릴 수 있다
         elif a.cmd == "attach":
             with open(a.file, "rb") as f:
                 r = c.call("attach_put", data=base64.b64encode(f.read()).decode(), name=a.file)

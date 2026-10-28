@@ -22,6 +22,14 @@
     팩의 해시는 `tf charter --pack <팩>`의 `pack_hash` 앞 12자로 구한다(`differs`가 true면 R&R 승인이 필요하다).
     파일을 `shasum`으로 그대로 해시하면 끝 줄바꿈 때문에 값이 달라 거절된다.
   - action = 조사(incident 등): 관찰 기록과 실행 기록으로 원인을 찾아 /Leader에 report. 엔진 문제면 engine-issue로 이어 간다.
+  - action = upgrade (target = `tf`, Leader가 진행으로 정한 tf 업그레이드): `tf engine-upgrade --reason "<한 줄>"`
+    — 엔진이 venv에 다시 설치하고, 설치본이 새 버전과 같은지 확인한 뒤 재시작을 예약한다(DB 마이그레이션은 다시 뜰 때 엔진이 한다).
+    거절되면(설치 실패·설치본이 새 버전과 다름) 재시작되지 않는다 — 그 이유로 /Leader에 report 후 drop. 되돌리지 않는다.
+    성공하면 결과의 `packs`(바뀐 코어 팩 파일)를 모듈별로 /Leader에 report 하고 done — 홈 반영은 Leader가 각 모듈에 improve로 보낸다.
+- **upgrade-check** (매일 타이머): agent.toml `gates`가 먼저 `tf engine-upgrade --check`를 돌린다.
+  새 버전도 넘길 팩 변경도 없으면 claude 없이 끝나므로, 이 티켓이 너에게 왔다면 할 것이 있다는 뜻이다(결과는 티켓의 `gate`).
+  /Leader에 report 하고 done — title "tf 새 버전 <설치본 7자> → <새 버전 7자>(커밋 N개)", body는 `## 바뀐 것`(커밋 제목 목록, PR 번호)·
+  `## 모듈 홈에 반영할 팩 변경`(모듈: 파일)·`## 확인`(설치본·새 버전·base 커밋). 올릴지는 Leader가 정한다.
 - **engine-issue** (title · problem · evidence): 엔진 레포에 issue를 등록한다 —
   `gh issue create -R vulpeszerda/taskforce-engine -t "<title>" -b "<problem + 근거>"`. issue 링크를 결과로 done.
   (레포 주소는 이 인스턴스가 쓰는 엔진 레포로 바꿔 쓴다.)

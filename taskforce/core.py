@@ -18,7 +18,8 @@ from . import cron
 from . import hooks as hooks_mod
 from . import manifest as mf
 from .schema import unsupported, validate
-from .store import TITLE_MAX, Store, legacy_text
+from . import upgrade as upgrade_mod
+from .store import TITLE_MAX, MigrationError, Store, legacy_text
 from .writing import DEFAULT_RULES
 
 PRIORITIES = ("P0", "P1", "P2", "P3")
@@ -95,7 +96,6 @@ class Engine:
                                                   all(isinstance(x, str) and x for x in self.cfg["share"])):
             raise TFError("config.toml share는 문자열 목록(명령과 인자)이어야 해요")
         self.clock = clock
-        self.store = Store(os.path.join(self.dir, "tickets.db"), clock)
         self.lock = threading.RLock()
         self.events_path = os.path.join(self.dir, "events.jsonl")
         self.attach_dir = os.path.join(self.dir, "attachments")
@@ -104,6 +104,14 @@ class Engine:
         self._ev_lock = threading.Lock()  # 관찰 기록 추가와 보존 정리(파일 다시 쓰기)가 겹치지 않게
         self._ev_cond = threading.Condition()  # 새 사건이 생기면 기다리던 구독(subscribe)을 깨운다
         self.on_change = None  # 실행기가 깨울 모듈을 알도록(선택)
+        self.hooks = None
+        try:
+            self.store = Store(os.path.join(self.dir, "tickets.db"), clock)
+        except MigrationError as ex:  # 엔진을 띄우지 않는다 — 무엇이 실패했는지 관찰 기록에 남긴다(issue #120)
+            self.event("engine.migration_failed", reason=str(ex))
+            raise TFError(f"tickets.db를 열지 못했어요: {ex}")
+        if self.store.migrated:
+            self.event("engine.migrated", **self.store.migrated)
         try:
             specs = hooks_mod.parse(c.get("hooks"))
         except ValueError as e:
@@ -412,8 +420,27 @@ class Engine:
         if src:
             text = self._read(os.path.join(src, self.CHARTER))
             r.update(pack=src, pack_text=text, pack_hash=self._hash(text),
-                     differs=bool(text) and text != reg.get("text", ""))
+                     differs=bool(text) and text != reg.get("text", ""),
+                     files=self._pack_files_differ(src, m["root"]) if m else None)
         return r
+
+    def _pack_files_differ(self, src, home):
+        """팩에 있는데 홈에 없거나 내용이 다른 파일(issue #120) — 팩 변경을 홈에 옮길 때 무엇을 볼지."""
+        out = []
+        for root, dirs, names in os.walk(src):
+            dirs[:] = sorted(x for x in dirs if x not in self.UPGRADE_SKIP)
+            for n in sorted(names):
+                rel = os.path.relpath(os.path.join(root, n), src)
+                with open(os.path.join(src, rel), "rb") as f:
+                    new = f.read()
+                try:
+                    with open(os.path.join(home, rel), "rb") as f:
+                        same = f.read() == new
+                except OSError:
+                    same = False
+                if not same:
+                    out.append(rel)
+        return out
 
     def _set_charter(self, mid, text, by, approval=None, event="module.charter_updated"):
         old = self.store.meta_get(f"charter:{mid}")
@@ -573,6 +600,62 @@ class Engine:
     def clear_restart(self):
         with self.lock, self.store.tx():
             self.store.meta_set("restart_request", None)
+
+    # --- tf 자가 업그레이드(issue #120): 설치본과 따라가는 곳(보통 main)을 커밋으로 비교·다시 설치 ---
+    # base = 팩 변경을 마지막으로 넘긴 커밋(meta upgrade:base). 설치본이 이미 새것이어도(tftf처럼 머지마다 다시 설치)
+    # base 뒤로 바뀐 코어 팩 파일이 있으면 알린다. upgrade가 base를 앞으로 옮긴다.
+    def upgrade_check(self, actor):
+        """{"installed","latest","new_version","base","commits","packs","pending"} — pending이면 Leader가 판단할 것이 있다."""
+        if actor not in (self.cfg["registrar"], self.cfg["leader"], "@outer"):
+            raise TFError(f"버전 확인은 등록 담당({self.cfg['registrar']})·Leader·사람만 해요")
+        try:
+            inst = upgrade_mod.installed()
+            if not inst:
+                raise TFError("tf가 git에서 pip로 설치된 것이 아니라 비교할 수 없어요(소스 실행·편집 설치)")
+            head = upgrade_mod.latest(inst["url"], inst["ref"])
+        except upgrade_mod.UpgradeError as ex:
+            raise TFError(f"새 버전을 확인하지 못했어요: {ex}")
+        base = self.store.meta_get("upgrade:base")
+        if not base:  # 처음 — 지금 설치본까지는 넘긴 것으로 친다
+            base = inst["commit"]
+            with self.store.tx():
+                self.store.meta_set("upgrade:base", base)
+        r = {"url": inst["url"], "ref": inst["ref"], "installed": inst["commit"], "latest": head,
+             "new_version": inst["commit"] != head, "base": base, "commits": [], "packs": {},
+             "previous": self.store.meta_get("upgrade:previous")}
+        if base != head:
+            r.update(upgrade_mod.compare(inst["url"], base, head))
+        r["pending"] = r["new_version"] or bool(r["packs"])
+        return r
+
+    def upgrade(self, actor, reason=""):
+        """새 버전이면 venv에 다시 설치 → 설치본이 latest와 같은지 확인 → 재시작 요청. 등록 담당·사람만.
+        같지 않으면 재시작하지 않고 실패를 돌려준다(되돌리기는 하지 않는다). 끝나면 base = latest."""
+        if actor not in (self.cfg["registrar"], "@outer"):
+            raise TFError(f"업그레이드는 등록 담당({self.cfg['registrar']})만 해요")
+        c = self.upgrade_check("@outer")
+        if c["new_version"]:
+            try:
+                upgrade_mod.reinstall(c["url"], c["ref"])
+                now = (upgrade_mod.installed() or {}).get("commit")
+            except upgrade_mod.UpgradeError as ex:
+                self.event("engine.upgrade_failed", by=actor, reason=str(ex), latest=c["latest"])
+                raise TFError(f"다시 설치하지 못했어요: {ex}")
+            if now != c["latest"]:
+                msg = f"설치본 {(now or '없음')[:7]} ≠ 새 버전 {c['latest'][:7]} — 재시작하지 않았어요"
+                self.event("engine.upgrade_failed", by=actor, reason=msg, latest=c["latest"])
+                raise TFError(msg)
+        with self.lock, self.store.tx():
+            if c["new_version"]:
+                self.store.meta_set("upgrade:previous", c["installed"])  # 되돌릴 때 쓸 이전 설치본
+            self.store.meta_set("upgrade:base", c["latest"])
+        self.event("engine.upgraded", by=actor, **{k: c[k] for k in ("installed", "latest", "base", "packs")},
+                   reinstalled=c["new_version"])
+        restart = None
+        if c["new_version"]:
+            restart = self.request_restart(actor, reason or f"tf {c['installed'][:7]} → {c['latest'][:7]}")
+        return {"from": c["installed"], "to": c["latest"], "reinstalled": c["new_version"], "restart": restart,
+                "commits": c["commits"], "packs": c["packs"]}
 
     PACKS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "packs")
 

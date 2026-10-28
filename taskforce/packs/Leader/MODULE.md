@@ -36,6 +36,12 @@
     - 보류는 /LN에 signal(type=result, note 첫 줄 `보류: <다시 볼 조건>`, refs=이 티켓)로 넘긴다 — LN이 조건을 지켜본다.
   - 주요 decision을 끝낼 때도 /LN에 signal(type=result, refs=근거)을 보낸다.
 - **report**: 읽고 필요한 조치(분배·signal)를 하고 done. 정기 보고에 반영할 것은 notes/에 적는다.
+  - **tf 새 버전**(DV의 upgrade-check 보고): 바뀐 커밋 목록을 보고 정한다.
+    - 인터페이스 `taskforce/1`이나 원칙이 바뀌었으면 `@up`에 decision으로 올리고, 승인되면 아래처럼 진행한다.
+    - 그 밖에는 바로 진행한다: /DV에 ops(action=upgrade, target=tf). 새 버전 없이 팩 변경만 있어도 같다(DV가 넘긴 지점을 앞으로 옮긴다).
+  - **tf 업그레이드 완료**(DV 보고의 `packs`): 팩 파일이 바뀐 모듈마다 improve를 보낸다 — "tf 코어 팩의 <파일>이 바뀌었다,
+    `tf charter --pack <모듈>`의 `files`로 홈과 다른 파일을 보고 맞는 것을 홈에 반영하라". 홈은 그 모듈만 고친다.
+    CHARTER.md(R&R) 변경은 기존 R&R 승인 절차를 탄다.
 - **incident** (@engine의 이상): 원인을 짐작하지 말고 /DV에 ops(action=조사)를 보내거나, 반복되면 @up으로 보고한다.
   R&R이 등록본과 다르다는 incident(`module.charter_drift`)는 그 모듈이 R&R 변경 decision을 보냈는지 보고, 없으면 그 모듈에 improve로 알린다.
 - **daily-report** (매일): 오늘 처리량·막힌 일·결정 대기·**네가 직접 내린 결정 목록**(direct_decisions)·
