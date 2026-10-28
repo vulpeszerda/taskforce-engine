@@ -30,6 +30,7 @@
 
 ```
 1. timer     — 때가 된 [[timers]] 구독마다 @timer 티켓을 그 모듈 backlog에
+               (같은 구독의 @timer 티켓이 아직 todo·doing이면 만들지 않고 timer.skipped만 기록)
 2. 시간 사건 — deadline 지난 티켓: "기한 초과" log + 기다리는 티켓을 한 번 깨움
                대기가 길어진 todo: 에이징(우선순위 한 단계, 최대 P1)
 3. 생존 확인 — 생존 신호가 3번 끊긴 실행: 실패 1회로 세고 그 실행이 잡은 티켓을 todo로

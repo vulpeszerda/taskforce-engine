@@ -1647,6 +1647,12 @@ class Engine:
                 with self.store.tx() as db:
                     db.execute("UPDATE timers SET next_at=? WHERE module=? AND name=?",
                                (self._timer_next(dict(tm), now), tm["module"], tm["name"]))
+                open_ = self.store.db.execute(  # 같은 @timer 티켓이 아직 열려 있으면 쌓지 않는다(issue #126)
+                    "SELECT id FROM tickets WHERE from_addr='@timer' AND to_addr=? AND kind=? "
+                    "AND status IN ('todo','doing') LIMIT 1", ("/" + tm["module"], tm["name"])).fetchone()
+                if open_:
+                    self.event("timer.skipped", module=tm["module"], name=tm["name"], ticket=open_["id"])
+                    continue
                 self.engine_send("@timer", "/" + tm["module"], tm["name"], f"정기 일정 {tm['name']}",
                                  f"정기 일정 `{tm['name']}`이 돌아왔어요({_now_iso(now)}).",
                                  {"scheduled_at": _now_iso(now)})
