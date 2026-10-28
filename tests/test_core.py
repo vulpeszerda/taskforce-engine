@@ -154,6 +154,16 @@ class Progress(Base):
         self.assertEqual(self.e.store.ticket(t)["progress"], "자료 찾는 중")
         self.assertIsNotNone(self.e.store.ticket(t)["progress_at"])
 
+    def test_after_blocker_hint(self):
+        """issue #95 — 블로커를 건 직후엔 todo라 거절, 문구가 '블로커 전에 progress'를 알려 준다. note는 받는다."""
+        t = self.e.send("/Leader", "/ST", "record", {})
+        self.e.take("/ST", t)
+        self.e.progress("/ST", t, "DV 설치 기다리는 중")
+        self.e.send("/ST", "/DV", "build", {}, blocks=t)
+        with self.assertRaisesRegex(TFError, "블로커를 걸기 전에 progress"):
+            self.e.progress("/ST", t, "걸고 나서")
+        self.e.note("/ST", t, "걸고 나서 note는 됨")
+
     def test_one_line_and_length(self):
         t = self.e.send("/Leader", "/ST", "record", {})
         self.e.take("/ST", t)
