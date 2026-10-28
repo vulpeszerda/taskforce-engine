@@ -244,6 +244,26 @@ class CorePacks(unittest.TestCase):
         self.assertIn("module.charter_updated", Engine._read(os.path.join(Engine.pack_path("Leader"), "MODULE.md")))
         self.assertIn("R&R의 미션·책임을 벗어나지", Engine._read(os.path.join(Engine.pack_path("AU"), "MODULE.md")))
 
+    def test_leader_sweep_runs_before_daily_report(self):
+        # issue #56: 정리(sweep)가 끝난 상태가 정기 보고에 실려야 한다
+        from taskforce import cron, manifest
+        timers = {t["name"]: t for t in manifest.load(os.path.join(Engine.pack_path("Leader"), "module.toml"))["timers"]}
+        import time
+        midnight = time.mktime((2026, 10, 28, 0, 0, 0, 0, 0, -1))  # 지역 시각 자정 — 하루 안에서 순서를 본다
+        self.assertLess(cron.next_after(timers["sweep"]["cron"], midnight),
+                        cron.next_after(timers["daily-report"]["cron"], midnight))
+
+    def test_packs_carry_operating_rules_from_tftf(self):
+        # issue #56: tftf 운영에서 다듬은 범용 규칙이 팩에 들어 있다
+        read = lambda n: Engine._read(os.path.join(Engine.pack_path(n), "MODULE.md"))
+        self.assertIn("done 결과로만", read("AU"))
+        self.assertIn("층 규칙 준수 점검", read("AU"))
+        self.assertIn("tf observe --since", read("AU"))
+        self.assertIn("요점도 함께 옮겨 적는다", read("LN"))
+        self.assertIn("--refs", read("Leader"))
+        self.assertIn("type=result", read("Leader"))
+        self.assertIn("엔진의 최근 변경을 먼저 본다", read("Leader"))
+
 
 class SDKPrompt(unittest.TestCase):
     def test_stack_head(self):

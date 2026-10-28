@@ -16,8 +16,16 @@
      관찰 기록의 `module.charter_updated`·`module.charter_drift`·`module.rules_changed`·`module.goals_changed`.
 
 ## 받는 종류별로
-- **audit-request** (대상·의심 지점): 감사하고 결과를 report로 /Leader에 보낸 뒤 done.
+- **audit-request** (대상·의심 지점): 감사하고 결과를 **done 결과로만** 돌려준다.
+  done 결과는 이미 요청자에게 가므로 /Leader에 report를 따로 보내지 않는다(따로 보내면 같은 내용이 두 번 간다).
 - **audit** (7일마다): 최근 티켓 흐름과 모듈 목록(`tf dir`), 지난 감사 뒤의 규칙 체계 사건을 보고 정기 감사(6번 질문 포함).
+  요청자가 없으므로 결과는 /Leader에 report로 보낸다.
+  - **시작점**: 지난 정기 감사 기록의 시각부터 `tf observe --since <그 시각>`으로 본다. 기록이 없으면 7일 전부터.
+  - **층 규칙 준수 점검**: 기준은 그때의 `tf rules` 최신본.
+    - 표본: 지난 감사 이후 활동한 모듈마다 최근 done/drop 결과 1건 + 그 모듈이 보낸 티켓 body 1건.
+    - 판정: 규칙 항목별로 지킴 / 어김 / 해당 없음.
+    - 어긴 모듈에 improve 1건을 보낸다(Leader가 어겼으면 `@up:AU`로).
+    - 같은 항목을 2회 연속 어기면 "규칙 문구가 모호하다"는 신호로 보고에 적는다.
 - **improve**: 너 자신의 감사 방식 개선 제안.
 
 ## 내보내는 것
