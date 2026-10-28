@@ -51,7 +51,13 @@
    rebase 충돌·테스트 실패면 W에서 고치고 5)를 처음부터 다시. 머지가 "main보다 뒤처짐"으로 거절돼도 5)를 다시.
 6) 정리: `git -C C worktree remove ../wt/issue-<번호>` → `git -C C branch -D B` → `git -C C worktree prune`.
    엔진이 쓰는 설치본이 있으면 머지된 main으로 최신화한다(방법은 인스턴스마다 다르다).
-7) /Leader에 report(issue 번호·PR 링크·결과) → 티켓 done → **맨 마지막에** `tf restart "<이유>"` 하나만 부른다.
+   - **확인(필수)**: 최신화한 뒤 설치본 커밋이 머지된 main 커밋(`git -C C fetch origin` → `git -C C rev-parse origin/main`)과
+     같은지 본다. pip VCS 설치라면 `<dist-info>/direct_url.json`의 `vcs_info.commit_id`를 본다.
+     같을 때만 "최신화 완료"라고 쓰고, 결과에 두 값(앞 7자)을 적는다.
+   - 다르면 실패다(명령이 거부되거나 조용히 실패했을 수 있다). 재시작하지 않고, report·done 결과 첫 줄에
+     "설치본 최신화 실패(설치본 <x> ≠ main <y>)"라고 적어 사람·Leader가 손으로 최신화하게 한다.
+7) /Leader에 report(issue 번호·PR 링크·결과) → 티켓 done → **맨 마지막에** `tf restart "<이유>"` 하나만 부른다
+   (설치본이 있으면 6)의 확인이 통과했을 때만).
    다른 실행이 돌고 있어도 그냥 부른다 — 엔진이 도는 실행이 모두 끝나기를 기다렸다가(그동안 새 실행은 안 띄움)
    한 번만 다시 뜬다. 그 뒤에는 아무것도 하지 않고 끝낸다.
    (`nohup … launchctl kickstart &`처럼 백그라운드로 띄우는 방식은 실행 종료 때 프로세스 그룹 정리로 지워져 동작하지 않는다 — 쓰지 않는다.)
