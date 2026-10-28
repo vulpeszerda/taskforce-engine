@@ -135,7 +135,7 @@ AU·AR·LN의 **구조·지식 변경 제안**은 Leader에게 `decision`으로 
 | `report`(등록 완료·issue 링크·장애 원인) | Leader | 작업 완료 |
 | `decision` | Leader | 승인 범위를 넘는 변경이 필요할 때 |
 
-- **결정권**: 구현 방법·자기 홈의 변경 관리(T-0034). **등록 담당** — 승인된 새 모듈 설치(`install`), 승인된 계약 변경 반영(`update_contract`, T-0094), 승인된 R&R 변경 반영(`update_charter`, 엔진 #54), 승인된 코드 갱신(`install --upgrade`, issue #26).
+- **결정권**: 구현 방법·자기 홈의 변경 관리(T-0034). **등록 담당** — 승인된 새 모듈 설치(`install`), 승인된 계약 변경 반영(`update_contract`, T-0094), 승인된 R&R 변경 반영(`update_charter`, 엔진 #54), 승인된 코드 갱신(`install --upgrade`, issue #26), 승인된 모듈 빼기(`uninstall`, issue #124).
 - **엔진 수정**(T-0101): 감시 모듈이 넘긴 issue만, 엔진 레포의 브랜치 → 테스트 통과 → PR → 자동 머지 순서로. main에 직접 커밋하지 않는다.
 - **금지**: 테스트를 통과하지 못한 엔진 변경 머지 · 승인(`refs`의 승인 티켓) 없는 모듈 등록 · 다른 모듈 홈 수정.
 

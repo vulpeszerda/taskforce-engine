@@ -49,6 +49,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
                                                                         # / 다시 설치·확인·재시작(등록 담당만) — issue #120
   tf charter [module] [--pack <팩>]                                    # R&R(CHARTER.md) 등록본·홈(·팩) 비교와 sha256
   tf update-charter <module> --approval <T-…>                          # 등록 담당만 — Leader 승인(data.charter) 뒤 R&R 반영
+  tf uninstall <module> --approval <T-…>                               # 등록 담당만 — 사람 승인 뒤 모듈을 층에서 뺌(issue #124)
 """
 import argparse
 import base64
@@ -369,6 +370,7 @@ def tf_main(argv=None):
     p = sub.add_parser("update-charter"); p.add_argument("module"); p.add_argument("--approval", required=True)
     p = sub.add_parser("install"); p.add_argument("pack"); p.add_argument("--approval", required=True)
     p.add_argument("--upgrade", action="store_true")  # 이미 설치된 모듈의 코드를 팩으로 갱신(issue #26)
+    p = sub.add_parser("uninstall"); p.add_argument("module"); p.add_argument("--approval", required=True)  # issue #124
     for n in ("pause", "resume"):
         p = sub.add_parser(n); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("restart"); p.add_argument("reason", nargs="?", default="")
@@ -451,6 +453,8 @@ def tf_main(argv=None):
             r = c.call("update_charter", module=a.module, approval=a.approval)
         elif a.cmd == "install":
             r = c.call("upgrade" if a.upgrade else "install", pack=os.path.abspath(a.pack) if os.path.exists(a.pack) else a.pack, approval=a.approval)
+        elif a.cmd == "uninstall":
+            r = c.call("uninstall", module=a.module, approval=a.approval)
         elif a.cmd in ("pause", "resume"):
             r = c.call(a.cmd, module=a.module, reason=a.reason)
         elif a.cmd == "restart":
