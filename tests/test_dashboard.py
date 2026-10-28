@@ -84,6 +84,16 @@ class DashboardAPI(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/answer", {"id": q, "choice": "채택"})[0], 400)  # 이미 done
         self.assertEqual(self.call("POST", "/api/answer", {"id": a, "choice": "채택"})[0], 400)  # 사람에게 온 게 아님
 
+    def test_answer_option(self):  # issue #131 — decision의 data.options가 inbox choices가 된다
+        q = self.e.send("/Leader", "@up", "decision", {"question": "Q?", "recommendation": "A", "reasons": "W",
+                                                        "options": [{"id": "A", "label": "작게", "recommended": True},
+                                                                    {"id": "B", "label": "크게"}]})
+        d = self.call("GET", "/api/board")[1]
+        self.assertEqual(d["inbox"][0]["choices"], ["A: 작게 (추천)", "B: 크게", "기각", "보류", "다른 방향"])
+        self.assertEqual(self.call("POST", "/api/answer", {"id": q, "choice": "다른 방향"})[0], 400)  # 코멘트 필수
+        st, r = self.call("POST", "/api/answer", {"id": q, "choice": "A: 작게 (추천)"})
+        self.assertEqual((st, r["choice"], self.e.store.ticket(q)["result"]), (200, "A: 작게", "A: 작게"))
+
     def test_send_cancel_pause(self):
         st, r = self.call("POST", "/api/send", {"text": "시장 조사해 줘", "refs": [], "priority": "P1"})
         self.assertEqual(st, 200)
