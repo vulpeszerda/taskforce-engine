@@ -78,6 +78,18 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
   - **내부**(`run`·`timers`·`prefix`): 바로 반영(`prefix`는 새 티켓부터). 모듈이 자기 실행 방식·내부 구조(taskforce 중첩 포함)를 다시 등록 없이 스스로 바꾼다.
   - **계약**(`accepts`·`secrets`·`id`): 등록값을 쓴다. 홈에서 바꾸면 그 층 Leader에 incident가 가고, 승인 후 등록 담당(DV)이 반영한다 —
     **받는 종류 추가는 Leader 승인, 빼기·형식 변경·secrets는 사람 승인**. 엔진이 차이와 승인 티켓(done 된 decision, `data.module`)을 기계적으로 확인한다. `id`는 바꿀 수 없다(새 모듈로 설치).
+- **승인 티켓 조건**(`--approval`, issue #133): 모든 명령에 공통으로 ① `kind` = `decision` ② `status` = `done` ③ `data.module` = 대상 모듈(모듈마다 승인 티켓이 하나씩 — 여러 모듈을 한 티켓으로 승인할 수 없다).
+  ④ 누가 답해야 하는지는 명령·변경마다 다르다. 사람 승인 = `@up`으로 올라가 사람이 done 한 decision. Leader 승인 = 그 층 Leader가 받아 done 한 decision(사람 승인도 된다). report나 Leader가 done 한 decision은 사람 승인이 아니다.
+
+  | 명령 | 필요한 승인 |
+  |---|---|
+  | `tf install <팩>` (새 설치) | 사람 |
+  | `tf install <팩> --upgrade` | 코드만 바뀌면 Leader · 계약이 바뀌면 `update-contract`와 같음 · 팩 `CHARTER.md`가 등록본과 다르면 `data.charter`도 |
+  | `tf update-contract <모듈>` | 받는 종류 추가만이면 Leader · 빼기·형식 변경·secrets면 사람 |
+  | `tf update-charter <모듈>` | Leader + `data.charter`(Leader 자신의 R&R은 사람) — 2-2절 |
+  | `tf uninstall <모듈>` | 사람 |
+
+  거절 메시지는 어느 조건이 모자란지와 그 티켓의 실제 값을 적는다(예: `UP-9는 report — 승인 티켓은 decision이어야 해요`). 같은 조건은 `tf <명령> --help`에도 있다.
 
 ### 2-2. 모듈 홈의 규칙 문서 — R&R · 규칙 · 목표 · 플레이북 (issue #54)
 

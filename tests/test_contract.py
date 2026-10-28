@@ -61,6 +61,34 @@ class Contract(unittest.TestCase):
         with self.assertRaisesRegex(TFError, "data.module"):
             self.e.update_contract("/DV", "ST", self._decision(False, mid="Leader"))
 
+    def test_rejection_names_missing_condition(self):  # issue #133 — 어느 조건이 모자란지와 실제 값을 적는다
+        self._edit_home('[[accepts]]\nkind = "record"\n', "")
+        rep = self.e.send("/ST", "/Leader", "report", {"module": "ST"})
+        self.e.take("/Leader", rep)
+        self.e.done("/Leader", rep, "봤음")
+        with self.assertRaisesRegex(TFError, f"{rep}는 report — 승인 티켓은 decision"):
+            self.e.update_contract("/DV", "ST", rep)
+        open_ = self.e.send("/ST", "/Leader", "decision", {"question": "계약 변경", "module": "ST"})
+        with self.assertRaisesRegex(TFError, f"{open_}는 todo 상태"):
+            self.e.update_contract("/DV", "ST", open_)
+        with self.assertRaisesRegex(TFError, "data.module이 AR — 대상 모듈 ST"):
+            self.e.update_contract("/DV", "ST", self._decision(True, mid="AR"))
+        with self.assertRaisesRegex(TFError, "/Leader가 답한 decision — 이 변경은 사람 승인"):
+            self.e.update_contract("/DV", "ST", self._decision(False))
+        with self.assertRaisesRegex(TFError, "T-404가 없어요"):
+            self.e.update_contract("/DV", "ST", "T-404")
+
+    def test_help_shows_approval_conditions(self):  # issue #133
+        import contextlib, io
+        from taskforce import cli
+        for cmd in ("install", "uninstall", "update-contract", "update-charter"):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit):
+                cli.tf_main([cmd, "-h"])
+            text = " ".join(buf.getvalue().split())
+            self.assertIn("kind=decision", text, cmd)
+            self.assertIn("data.module=대상 모듈", text, cmd)
+
     def test_new_module_install_needs_human(self):
         pack, _ = module(self.dir, "AR", ["design-request"])
         with self.assertRaisesRegex(TFError, "사람 승인"):

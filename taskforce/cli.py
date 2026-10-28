@@ -300,6 +300,12 @@ def hub_main(a):
 MULTI = "여러 개는 반복(--refs A --refs B)하거나 쉼표(A,B)로"
 ATTACH = "파일 경로(실행 디렉터리 기준, 올려서 붙인다) 또는 tf attach가 준 sha256:<해시>. " + MULTI
 FILE = "글을 이 파일에서 읽는다('-'이면 표준 입력)"
+# --approval 승인 티켓 조건(core._check_approval) — 명령마다 누가 답해야 하는지만 다르다(issue #133)
+APPROVAL = ("승인 티켓 ID. 조건: kind=decision · status=done · data.module=대상 모듈(모듈마다 따로 하나씩)"
+            " · 답한 쪽 — ")
+HUMAN = "사람 승인(@up으로 올라가 사람이 done 한 decision. Leader가 done 한 decision은 안 됨)"
+LEADER = "Leader 승인(Leader가 done 한 decision, 또는 사람 승인)"
+BY_DIFF = f"받는 종류 추가만이면 {LEADER}, 빼기·형식 변경·secrets면 {HUMAN}"
 
 
 def text_args(p):
@@ -364,13 +370,20 @@ def tf_main(argv=None):
     p = sub.add_parser("observe"); p.add_argument("--since"); p.add_argument("--limit", type=int, default=200); p.add_argument("--type")
     p = sub.add_parser("subscribe"); p.add_argument("--since-seq", type=int); p.add_argument("--on", nargs="+")
     p.add_argument("--timeout", type=float, default=20)
-    p = sub.add_parser("update-contract"); p.add_argument("module"); p.add_argument("--approval", required=True)
+    p = sub.add_parser("update-contract"); p.add_argument("module")
+    p.add_argument("--approval", required=True, help=APPROVAL + BY_DIFF)
     p = sub.add_parser("charter"); p.add_argument("module", nargs="?")
     p.add_argument("--pack")  # 팩의 CHARTER.md(install·upgrade가 등록할 것)와 pack_hash도 본다(issue #62)
-    p = sub.add_parser("update-charter"); p.add_argument("module"); p.add_argument("--approval", required=True)
-    p = sub.add_parser("install"); p.add_argument("pack"); p.add_argument("--approval", required=True)
+    p = sub.add_parser("update-charter"); p.add_argument("module")
+    p.add_argument("--approval", required=True, help=APPROVAL + LEADER + "(Leader 자신의 R&R은 " + HUMAN + ")."
+                   " data.charter = 승인한 CHARTER.md 전문 또는 tf charter의 home_hash 앞 12자도 있어야 함")
+    p = sub.add_parser("install"); p.add_argument("pack")
+    p.add_argument("--approval", required=True, help=APPROVAL + "새 설치는 " + HUMAN + ". --upgrade면 코드만 바뀔 때 "
+                   + LEADER + ", 계약이 바뀌면 " + BY_DIFF + ". 팩 CHARTER.md가 등록본과 다르면 data.charter(tf charter --pack의"
+                   " pack_hash 앞 12자)도 있어야 함")
     p.add_argument("--upgrade", action="store_true")  # 이미 설치된 모듈의 코드를 팩으로 갱신(issue #26)
-    p = sub.add_parser("uninstall"); p.add_argument("module"); p.add_argument("--approval", required=True)  # issue #124
+    p = sub.add_parser("uninstall"); p.add_argument("module")  # issue #124
+    p.add_argument("--approval", required=True, help=APPROVAL + HUMAN)
     for n in ("pause", "resume"):
         p = sub.add_parser(n); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("restart"); p.add_argument("reason", nargs="?", default="")
