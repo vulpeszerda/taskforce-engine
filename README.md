@@ -223,7 +223,15 @@ taskforce logs . R-000120                                 # 실행 로그 전문
   한도가 풀리는 시각을 알면(`retry_after`) 그때까지. 사건 `module.backoff`·`module.backoff_ended`를 훅에 걸면 한도 상황을 바로 알 수 있다.
   직접 만든 모듈도 같은 규칙 — "잠깐 뒤 다시 하면 될 실패"는 `exit 75`.
 - 이어 쓰기만 된다(고치기·지우기 없음). `note`·`error`는 `ticket.note` 사건으로 훅·`watch`에 나간다(작성자·종류·첫 줄만).
-- claude 모듈은 다음 실행 때 스레드를 함께 받아 앞선 실패와 메모를 이어 본다(tests/test_thread.py).
+- claude 모듈은 다음 실행 때 스레드를 **골라서** 받아 앞선 실패와 메모를 이어 본다(issue #135, tests/test_thread.py).
+  사람에게는 `tf show`·대시보드에 지금처럼 전체가 시간순으로 보인다.
+
+  | 프롬프트 칸 | 들어가는 것 |
+  |---|---|
+  | `comments` | 요청 쪽(사람 `@outer`·보낸 쪽 모듈)의 `note` 전부 — "body를 보충·수정하는 지시"로 읽게 안내한다 |
+  | `notes` | 주인이 쓴 `note` — 최근 것부터 전체 8000자까지(`agent.toml` `thread_notes_max` · `TF_THREAD_NOTES_MAX`), 넘친 것은 `notes_omitted`에 "앞의 n개 생략" |
+  | `errors` | 앞선 실행이 시작된 뒤의 `error` |
+  | (뺌) | `system`·`progress` — 같은 상태 변화가 `log`에 있다 |
 
 ## 테스트
 
