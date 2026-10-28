@@ -277,6 +277,7 @@ def hub_main(a):
 
 
 MULTI = "여러 개는 반복(--refs A --refs B)하거나 쉼표(A,B)로"
+ATTACH = "파일 경로(실행 디렉터리 기준, 올려서 붙인다) 또는 tf attach가 준 sha256:<해시>. " + MULTI
 
 
 def tf_main(argv=None):
@@ -289,7 +290,7 @@ def tf_main(argv=None):
     for n in ("take", "show"):
         sub.add_parser(n).add_argument("id")
     p = sub.add_parser("done"); p.add_argument("id"); p.add_argument("result", nargs="?", default="")
-    p.add_argument("--attach", action="append", default=[], help=MULTI)
+    p.add_argument("--attach", action="append", default=[], help=ATTACH)
     p = sub.add_parser("drop"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("cancel"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("progress"); p.add_argument("id"); p.add_argument("text")
@@ -297,12 +298,12 @@ def tf_main(argv=None):
     sub.add_parser("logs").add_argument("run")
     p = sub.add_parser("send"); p.add_argument("to"); p.add_argument("kind"); p.add_argument("body", nargs="?", default="{}")
     p.add_argument("--blocks"); p.add_argument("--priority"); p.add_argument("--refs", action="append", default=[], help=MULTI)
-    p.add_argument("--deadline", type=float); p.add_argument("--attach", action="append", default=[], help=MULTI)
+    p.add_argument("--deadline", type=float); p.add_argument("--attach", action="append", default=[], help=ATTACH)
     for n in ("block", "unblock"):
         q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
     p = sub.add_parser("amend"); p.add_argument("id"); p.add_argument("--body"); p.add_argument("--priority")
     p.add_argument("--refs", action="append", help=MULTI + " — 주면 refs 전체를 이 목록으로 바꾼다(--refs ''이면 비움)")
-    p.add_argument("--attach", action="append", help=MULTI + " — 주면 첨부 전체를 이 목록으로 바꾼다(--attach ''이면 비움)")
+    p.add_argument("--attach", action="append", help=ATTACH + " — 주면 첨부 전체를 이 목록으로 바꾼다(--attach ''이면 비움)")
     p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--kind"); p.add_argument("--body"); p.add_argument("--to")
     p = sub.add_parser("observe"); p.add_argument("--since"); p.add_argument("--limit", type=int, default=200); p.add_argument("--type")
     p = sub.add_parser("subscribe"); p.add_argument("--since-seq", type=int); p.add_argument("--on", nargs="+")
@@ -320,6 +321,20 @@ def tf_main(argv=None):
     p = sub.add_parser("fetch"); p.add_argument("ref"); p.add_argument("out")
     a = ap.parse_args(argv)
     lst = lambda vs: [x for v in vs for x in v.split(",") if x] or None  # noqa: E731
+
+    def attach_refs(s):
+        """--attach 값: sha256:<해시>는 그대로, 파일 경로는 올려서 그 참조로(issue #93)."""
+        out = []
+        for x in lst(s) or []:
+            if x.startswith("sha256:"):
+                out.append(x)
+            elif os.path.isfile(x):
+                with open(x, "rb") as f:
+                    out.append(c.call("attach_put", data=base64.b64encode(f.read()).decode(), name=os.path.basename(x)))
+            else:
+                raise APIError(f"첨부 {x!r}: 파일이 없고 sha256:<해시>도 아니에요")
+        return out or None
+
     try:
         c = Client()
         if a.cmd in ("next", "claim", "inbox", "backlog", "alive"):
@@ -336,7 +351,7 @@ def tf_main(argv=None):
         elif a.cmd == "show":
             r = c.call("get", id=a.id)
         elif a.cmd == "done":
-            r = c.call("done", id=a.id, result=a.result, attachments=lst(a.attach))
+            r = c.call("done", id=a.id, result=a.result, attachments=attach_refs(a.attach))
         elif a.cmd == "drop":
             r = c.call("drop", id=a.id, reason=a.reason)
         elif a.cmd == "progress":
@@ -349,13 +364,13 @@ def tf_main(argv=None):
             r = c.call("cancel", id=a.id, reason=a.reason)
         elif a.cmd == "send":
             r = c.call("send", to=a.to, kind=a.kind, body=json.loads(a.body), blocks=a.blocks, priority=a.priority,
-                       refs=lst(a.refs), deadline=a.deadline, attachments=lst(a.attach))
+                       refs=lst(a.refs), deadline=a.deadline, attachments=attach_refs(a.attach))
         elif a.cmd in ("block", "unblock"):
             r = c.call(a.cmd, id=a.id, blocker=a.blocker)
         elif a.cmd == "amend":
             r = c.call("amend", id=a.id, body=json.loads(a.body) if a.body else None, priority=a.priority,
                        refs=None if a.refs is None else lst(a.refs) or [],
-                       attachments=None if a.attach is None else lst(a.attach) or [])
+                       attachments=None if a.attach is None else attach_refs(a.attach) or [])
         elif a.cmd == "supersede":
             r = c.call("supersede", id=a.id, kind=a.kind, body=json.loads(a.body) if a.body else None, to=a.to)
         elif a.cmd == "observe":
