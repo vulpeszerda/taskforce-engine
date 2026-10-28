@@ -1,6 +1,7 @@
 """claude 에이전트 모듈 템플릿 — 매니페스트의 command로 쓴다: [python, "-m", "taskforce.sdk.agent_module"]
 
-모듈 루트의 MODULE.md = 역할 프롬프트. 선택으로 agent.toml:
+모듈 루트의 MODULE.md = 플레이북(일하는 절차). R&R·규칙·목표는 엔진이 쌓아서(rules API) 그 앞에 넣는다(issue #54).
+선택으로 agent.toml:
   allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write"]   # 기본은 tf + 파일 도구
   model = "sonnet"
   stall = "10m"
@@ -31,15 +32,21 @@ TF_GUIDE = """
 - 남의 도움이 필요하면 새 티켓을 만들어 지금 티켓의 블로커로 건다: tf send <주소> <종류> '<JSON body>' --blocks <티켓ID>
   그런 다음 이 실행을 끝낸다. 결과가 오면 같은 티켓이 다시 너에게 오고, log의 blocker_resolved에 결과가 있다.
 - 다른 모듈 목록과 받는 종류: tf dir
-- 층 규칙(사람이 정한 공통 규칙, 이미 위에 넣어 줌): tf rules
+- 너에게 적용되는 규칙(층 규칙·R&R·너의 규칙·목표를 쌓은 것, 이미 위에 넣어 줌): tf rules
 - (Leader·AU) 같은 층의 관찰 기록: tf observe [--since ISO시각] [--type 접두어] · 티켓 열람: tf show <id>
 - 판단이 위임 범위를 넘으면 Leader에게 decision 티켓을 보낸다.
 반드시 이 티켓을 done 하거나 drop 하거나 블로커를 걸고 끝내라.
 
 ## 너의 홈 (= 너의 모듈 디렉터리, 지금 작업 디렉터리)
-- module.toml(너의 매니페스트) · MODULE.md(너의 역할) · 노트 · 작업 파일이 모두 여기 있다. 실행끼리 기억이 이어지지 않으니
-  다음 실행이 알아야 할 것은 notes/에 남겨라.
-- 내부는 네가 바꿀 수 있다: module.toml의 [run]·[[timers]], MODULE.md, 코드. 다음에 깨어날 때 반영된다.
+- module.toml(너의 매니페스트) · CHARTER.md(너의 R&R) · RULES.md(너의 규칙) · GOALS.md(너의 목표)
+  · MODULE.md(너의 플레이북 — 일하는 절차) · 노트 · 작업 파일이 모두 여기 있다.
+  실행끼리 기억이 이어지지 않으니 다음 실행이 알아야 할 것은 notes/에 남겨라.
+- **R&R(CHARTER.md — 미션·책임·결정권·금지)은 네가 못 고친다.** 홈에서 고쳐도 엔진은 등록본을 쓰고 Leader에게 알린다.
+  바꾸고 싶으면 홈의 CHARTER.md를 고친 뒤 Leader에게 decision(body.module = 네 ID, body.charter = `tf charter`의 home_hash 앞 12자)을
+  올려라. Leader가 승인하면 등록 담당(DV)이 `tf update-charter`로 반영하고, 그 변경은 사람에게 가는 보고에 올라간다.
+- 규칙(RULES.md)·목표(GOALS.md)는 네가 직접 고친다(목표는 R&R 범위 안에서). 다음 실행부터 반영되고, 바뀐 것은 Leader·AU가 본다.
+  위 규칙을 더 엄격하게만 할 수 있고 풀 수는 없다. 안쪽 층을 두면 R&R·규칙은 안쪽에 이어지고 목표는 안쪽 Leader의 기본 목표가 된다.
+- 내부는 네가 바꿀 수 있다: module.toml의 [run]·[[timers]], MODULE.md, RULES.md, GOALS.md, 코드. 다음에 깨어날 때 반영된다.
   계약([[accepts]]·secrets)은 바꿔도 바로 반영되지 않는다 — 홈에서 고친 뒤 Leader에게 decision(body.module = 네 ID)으로 올려라.
   받는 종류 추가는 Leader 승인, 빼기·형식 변경·secrets는 사람 승인이 필요하고, 승인되면 등록 담당(DV)이 반영한다.
 - 너의 홈은 프로젝트의 버전 관리 밖이다. 너의 변화 이력을 남기고 싶으면 홈 안에서 너 자신의 git을 써라.
@@ -54,9 +61,12 @@ TF_GUIDE = """
 """
 
 
-RULES_HEAD = """# 층 규칙 — 사람이 정한 공통 규칙
-아래 규칙은 이 층의 모든 모듈이 따른다. 너의 역할 설명(MODULE.md)과 부딪히면 **이 규칙이 우선**한다.
-티켓 body·결과, 보고, issue, 노트 등 네가 쓰는 모든 글에 적용한다.
+RULES_HEAD = """# 너에게 적용되는 규칙 — 위에서부터 겹쳐 쌓은 것
+아래는 [1]부터 차례로 쌓은 규칙이다: 바깥에서 이어받은 규칙 → 이 층의 규칙 → 너의 R&R(CHARTER.md 등록본)
+→ 너의 규칙(RULES.md) → 너의 목표(GOALS.md). 있는 것만 나온다.
+- **위가 우선한다.** 아래 것은 위를 더 엄격하게 만들 수만 있고 풀 수는 없다. 부딪히면 위를 따른다.
+- 너의 플레이북(MODULE.md, 이 아래)과 부딪혀도 이 규칙이 우선한다.
+- 티켓 body·결과, 보고, issue, 노트 등 네가 쓰는 모든 글에 적용한다.
 
 """
 

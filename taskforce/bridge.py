@@ -116,12 +116,15 @@ class Bridge:
                 self.e.drop("@outer", u["id"], d["result"] or d["status"])
 
     def pull_rules(self, every=10.0):
-        """바깥 층의 규칙(이어받은 것 + 바깥 자신의 것)을 안쪽 층에 내려 준다 — 중첩이 깊어도 같은 규칙을 따른다(issue #21)."""
+        """바깥에서 이 모듈 기준으로 쌓인 규칙을 안쪽 층에 내려 준다 — 중첩이 깊어도 같은 규칙을 따른다(issue #21·#54).
+        이어받은 규칙 = 바깥 층의 규칙 + 이 모듈의 R&R + 이 모듈의 규칙. 이 모듈의 목표는 안쪽 Leader의 기본 목표."""
         now = time.monotonic()
         if now - getattr(self, "_rules_at", -every) < every:
             return
         self._rules_at = now
-        self.e.set_inherited_rules(self.o.call("rules")["text"])
+        r = self.o.call("rules")
+        self.e.set_inherited_rules(r.get("inheritable", r["text"]))  # 옛 바깥 엔진은 inheritable이 없다
+        self.e.set_inherited_goals(r.get("goals", ""))
 
     def sync(self):
         self.pull_rules()

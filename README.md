@@ -160,12 +160,23 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 새 모듈 설치(`install` API)는 사람 승인 필요. 그래서 모듈이 자기 실행 방식·내부 구조(중첩 포함)를 다시 등록 없이 스스로 바꿀 수 있다
 (tests/test_self_restructure.py).
 
-## 층 규칙 (rules.md)
+## 규칙 체계 — 층 규칙 · R&R · 모듈 규칙 · 목표
 
-사람이 `.taskforce/rules.md`에 적은 규칙은 그 층의 **모든 모듈**이 따른다. 모듈은 `tf rules`로 읽기만 할 수 있고,
-claude 모듈은 SDK가 실행마다 규칙을 역할(`MODULE.md`)보다 앞에, 더 높은 우선순위로 넣는다.
-안쪽 층이 있으면 연결부가 바깥 규칙을 `rules.inherited.md`로 내려 주므로 중첩이 깊어도 같은 규칙을 따른다(안쪽은 더할 수만 있다).
-엔진은 전달만 하고, 지켰는지는 AU가 본다(tests/test_rules.py).
+모듈을 움직이는 기준은 넷이고 **위에서부터 겹쳐 쌓인다** — 위가 우선, 아래는 위를 더 엄격하게만 할 수 있다(INTERFACE 2-2절).
+
+| 우선 | 무엇 | 파일 | 누가 고치나 |
+|---|---|---|---|
+| 1 | 층 규칙(+ 바깥에서 이어받은 것) | `.taskforce/rules.md` | 그 층의 바깥(층 0은 사람) |
+| 2 | 모듈 R&R(미션·책임·결정권·금지) | 홈의 `CHARTER.md` | 모듈은 못 고침 — 그 층 Leader 승인 뒤 DV가 `tf update-charter` |
+| 3 | 모듈 규칙 | 홈의 `RULES.md` | 모듈 자신 |
+| 4 | 모듈 목표 | 홈의 `GOALS.md` | 모듈 자신(R&R 범위 안) |
+| — | 플레이북(일하는 절차) | 홈의 `MODULE.md` | 모듈 자신 |
+
+- `tf rules`(사람은 `taskforce rules <project> [module]`)가 그 모듈 기준으로 쌓은 결과를 출처·우선순위와 함께 준다. claude 모듈은 SDK가 실행마다 이것을 플레이북보다 앞에 넣는다.
+- R&R은 설치 때 엔진에 등록본으로 저장된다. 홈에서 고쳐도 등록본을 쓰고 Leader에 incident가 간다. 승인(`decision`의 `body.module`·`body.charter` = sha256 앞 12자, Leader 자신은 사람 승인) 뒤 반영되면 사건 `module.charter_updated` — Leader가 사람 보고에 반드시 넣는다.
+- 규칙·목표가 바뀌면 사건 `module.rules_changed`·`module.goals_changed`가 남는다.
+- 안쪽 층이 있으면 연결부가 바깥 규칙 + 그 모듈의 R&R·규칙을 `rules.inherited.md`로, 목표를 안쪽 Leader의 기본 목표(`goals.inherited.md`)로 내려 준다.
+- 엔진은 쌓아서 전달만 하고, 충돌은 AU가 감사에서 본다(tests/test_rules.py · tests/test_charter.py).
 
 ## 정기 일정
 

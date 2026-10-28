@@ -23,7 +23,7 @@ class Rules(unittest.TestCase):
 
     def test_local_and_inherited(self):
         write(self.e, "rules.md", "모르는 사람도 이해하게 쓴다.\n")
-        self.assertIn("# 이 층의 규칙", self.e.rules()["text"])
+        self.assertIn("이 층의 규칙", self.e.rules()["text"])
         self.e.set_inherited_rules("# 이 층의 규칙\n\n바깥 규칙")
         t = self.e.rules()["text"]
         self.assertLess(t.index("바깥 규칙"), t.index("모르는 사람도"))  # 이어받은 규칙이 먼저

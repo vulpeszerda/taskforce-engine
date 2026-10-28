@@ -78,6 +78,41 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
   - **내부**(`run`·`timers`·`prefix`): 바로 반영(`prefix`는 새 티켓부터). 모듈이 자기 실행 방식·내부 구조(taskforce 중첩 포함)를 다시 등록 없이 스스로 바꾼다.
   - **계약**(`accepts`·`secrets`·`id`): 등록값을 쓴다. 홈에서 바꾸면 그 층 Leader에 incident가 가고, 승인 후 등록 담당(DV)이 반영한다 —
     **받는 종류 추가는 Leader 승인, 빼기·형식 변경·secrets는 사람 승인**. 엔진이 차이와 승인 티켓(done 된 decision, `body.module`)을 기계적으로 확인한다. `id`는 바꿀 수 없다(새 모듈로 설치).
+
+### 2-2. 모듈 홈의 규칙 문서 — R&R · 규칙 · 목표 · 플레이북 (issue #54)
+
+모듈을 움직이는 기준은 넷이고, **위에서부터 겹쳐 쌓는다**. 아래는 위를 더 엄격하게 만들 수만 있고 풀 수는 없다. 부딪히면 위가 이긴다.
+엔진은 쌓아서 전달만 하고(`rules` API) 판단하지 않는다 — 충돌은 AU가 감사에서 짚는다.
+
+| 우선 | 무엇 | 파일 | 정하는 쪽 | 모듈이 고치나 | 안쪽 층으로 |
+|---|---|---|---|---|---|
+| 1 | 이어받은 규칙 | 안쪽 층 `.taskforce/rules.inherited.md` | 바깥(연결부가 내려 줌) | 못 고침 | 그대로 이어짐 |
+| 2 | 층 규칙 | 층의 `.taskforce/rules.md` | 그 층의 바깥(층 0은 사람) | 못 고침 | 이어짐 |
+| 3 | **모듈 R&R** | 홈의 `CHARTER.md`(미션·책임·결정권·금지) | 모듈 바깥 — 설치 때 등록, 변경은 그 층 Leader 승인 | **못 고침**(등록본을 씀) | 이어짐 |
+| 4 | **모듈 규칙** | 홈의 `RULES.md` | 모듈 자신 | 고침(다음 실행부터) | 이어짐 |
+| 5 | **모듈 목표** | 홈의 `GOALS.md` | 모듈 자신(R&R 범위 안에서) | 고침(다음 실행부터) | 안쪽 Leader의 기본 목표 |
+| — | 플레이북 | 홈의 `MODULE.md`(일하는 절차) | 모듈 자신 | 고침 | 안 이어짐 |
+
+```mermaid
+flowchart TD
+  A["층 0 규칙 (사람)"] --> B["모듈 M의 R&R (바깥이 정함)"]
+  B --> C["모듈 M의 규칙 (M이 정함)"]
+  C --> D["M 안쪽 층의 규칙 (안쪽 Leader의 바깥 = M이 더함)"]
+  D --> E["안쪽 모듈 X의 R&R"]
+  E --> F["X의 규칙"]
+```
+
+- **R&R 지키기**(계약과 같은 방식): 설치·처음 등록 때 홈의 `CHARTER.md`를 엔진이 등록본으로 저장한다(`module.charter_registered`). 다시 등록해도 덮어쓰지 않는다.
+  홈에서 고쳐도 등록본을 쓰고, 그 층 Leader에 incident를 보낸다(`module.charter_drift`, 같은 내용이면 한 번).
+- **R&R 변경 승인**: 그 층 Leader가 done 한 `decision`(또는 `@up`으로 올라간 decision)에 `body.module`과 `body.charter`가 있어야 한다.
+  `body.charter` = 승인한 `CHARTER.md` 전문 또는 sha256 앞 12자 이상 — 엔진이 반영할 내용과 같은지 확인한다(승인한 것과 다른 내용이 들어가지 않게).
+  **Leader 자신의 R&R은 사람 승인**(`@up`). 반영은 등록 담당이 `update_charter`로, 그러면 엔진이 `module.charter_updated`(누가·승인 티켓·sha256·첫 줄 요약)를 남긴다.
+  **Leader는 이 사건을 사람에게 가는 보고(매일 보고 또는 `@up` report)에 반드시 넣는다.**
+- **옛 설치본 옮기기**: `CHARTER.md` 없이 설치된 모듈은 R&R 없이 동작한다. 홈에 `CHARTER.md`를 두면 incident(`first: true`)가 가고,
+  Leader 승인 뒤 `update_charter`가 첫 등록을 한다. 팩에 `CHARTER.md`가 생긴 경우 `install --upgrade`도 같은 승인(`body.charter`)으로 등록본을 바꾼다.
+- **규칙·목표**: 모듈이 홈에서 바로 고친다. 엔진은 깨울 때마다 비교해 바뀌었으면 `module.rules_changed`·`module.goals_changed`(글자 수·첫 줄 요약)를 남긴다 — Leader·AU가 본다.
+- **안쪽 층**(8절): 연결부가 바깥 `rules`의 `inheritable`(바깥 쌓인 규칙 + 이 모듈의 R&R + 이 모듈의 규칙)을 안쪽 `rules.inherited.md`로,
+  `goals`를 안쪽 `goals.inherited.md`로 내려 준다. 안쪽 Leader에 `GOALS.md`가 없으면 이것이 기본 목표가 된다.
   - **새 모듈 설치**는 사람 승인(생애주기 D13).
 
 ## 3. 티켓 봉투 — 플랫폼이 아는 필드는 이것뿐
@@ -207,7 +242,8 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | **디렉터리** | `directory()` | 내 층의 모듈 목록 + 각자의 `summary`·받는 kind·스키마 + 동시 실행 수(`concurrency`) + 멈춤 여부(`paused`, 멈췄으면 `paused_by`·`paused_reason`·`paused_at`) |
 | **멈추기·다시 켜기** | `pause(module, reason?)` · `resume(module, reason?)` · 사람은 `taskforce pause/resume <project> <module>` | 사람이나 그 층 Leader만(issue #27). 멈춘 모듈은 깨우지 않지만 티켓(타이머 티켓 포함)은 쌓이고, 다시 켜면 처리된다. 관찰 기록에 `module.paused`·`module.resumed`(누가·왜). 엔진이 연속 2회 실패로 멈출 때도 같은 형식(`by: "@engine"`) |
 | **엔진 재시작 요청** | `restart(reason?)` (`tf restart [이유]`) · 사람은 `taskforce restart <project> [--reason ..]` | 등록 담당·그 층 Leader·사람만(issue #33). 요청한 실행은 기다리지 않고 끝내면 된다. 엔진은 새 실행을 시작하지 않고(티켓은 쌓인다) 지금 도는 oneshot 실행이 모두 끝나면 daemon을 정리하고 같은 명령으로 다시 뜬다(`os.execv`, 감시자 없이도 동작). 관찰 기록에 `engine.restart_requested`(누가·왜) → `engine.restarting` → `engine.started` |
-| **층 규칙** | `rules()` · `tf rules` | 사람이 정한, 그 층 모든 모듈이 따르는 공통 규칙(`.taskforce/rules.md`) + 바깥 층에서 이어받은 규칙. 읽기만 가능(T-0099) |
+| **쌓인 규칙** | `rules(module?)` · `tf rules [module]` · 사람은 `taskforce rules <project> [module]` | 부른 모듈 기준으로 위에서부터 쌓은 규칙(issue #54, 아래 2-2절): 이어받은 규칙 → 이 층 `rules.md` → 내 R&R(등록본) → 내 규칙 → 내 목표. 돌려주는 값: `items`(항목마다 `priority`·`kind`·`source`·`editable`·`text`) · `text`(쌓은 전문) · `inheritable`(목표 뺀 것 — 안쪽 층에 이어 줄 몫) · `goals`. 다른 모듈 기준(`module`)은 Leader·AU만. 읽기만 가능 |
+| **R&R** | `charter(module?)` · `tf charter [module]` · `update_charter(module, approval)` · `tf update-charter <module> --approval <T>` · 사람은 `taskforce charter <project> <module> [--apply]` | `charter`는 등록본과 홈의 `CHARTER.md`, 각각의 sha256을 보여 준다. `update_charter`는 등록 담당만 — 아래 2-2절의 승인을 기계적으로 확인하고 반영, `module.charter_updated`를 남긴다 |
 | **홈** | 환경변수 `TF_HOME` | 영속 작업 공간. 안쪽 구조·git·격리는 모듈 몫 |
 | **비밀** | 실행 시 환경변수로 주입 | 매니페스트 `run.secrets`에 선언한 이름만 |
 
