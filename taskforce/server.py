@@ -8,6 +8,7 @@ import socketserver
 import threading
 import time
 
+from . import nodes
 from .core import TFError
 from .runner import Runner
 
@@ -184,11 +185,16 @@ class Service:
             self.e.clear_restart()
         self.e.event("engine.started", layer=self.e.cfg["layer"], hooks=len(self.e.hooks.specs) if self.e.hooks else 0,
                      **({"by": prev["by"], "reason": prev["reason"]} if prev else {}))
-        last = time.monotonic()
+        node_every = max(beat, self.e.cfg["heartbeat"])
+        self._node(nodes.register, node_every)  # 노드 목록에 스스로 올린다 — 루트도 안쪽 층도(issue #78)
+        last = node_at = time.monotonic()
         restart = None
         try:
             while not stopping and not (until and until()):
                 now = time.monotonic()
+                if now - node_at >= node_every:
+                    self._node(nodes.touch)
+                    node_at = now
                 self.e.tick_time(now - last)    # 1·2. timer · 기한·에이징
                 last = now
                 self.runner.poll()              # 3. 생존 확인(oneshot은 프로세스 종료)
@@ -212,4 +218,12 @@ class Service:
                 self.e.event("engine.stopped", **({"signal": stopping[0]} if stopping else {}))
             for sig, h in old.items():
                 signal.signal(sig, h)
+            self._node(nodes.stopped)
         return restart
+
+    def _node(self, fn, *args):
+        """노드 목록 쓰기 — 실패해도 엔진은 계속 돈다(보기용 목록일 뿐)."""
+        try:
+            fn(self.e, *args)
+        except (OSError, ValueError) as ex:
+            self.e.event("node.write_failed", reason=f"{type(ex).__name__}: {ex}"[:200])

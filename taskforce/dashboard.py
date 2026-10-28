@@ -15,6 +15,9 @@ inbox 카드는 첫 줄 요약으로 접어 두고, 펼치면 본문을 마크�
     POST /api/cancel           {id, reason}            내가 보낸 지시 취소
     POST /api/note             {id, text}              티켓 진행 스레드에 글 이어 쓰기(issue #46)
     POST /api/pause|resume     {module, reason}        모듈 멈춤·재개(issue #27)
+    GET  /api/nodes            노드 목록에서 지금 층의 노드 ID와 바로 아래 자식 층(issue #78)
+    GET  /api/inner/board?node=<노드 ID>          안쪽 층의 보드 — 읽기 전용(이 층의 자손 노드만)
+    GET  /api/inner/ticket/<id>?node=<노드 ID>    안쪽 층의 티켓 상세 — 읽기 전용
 
 모든 처리는 사람(@outer) 이름으로 엔진 API를 그대로 부른다 — 권한 규칙은 엔진이 지킨다.
 POST는 X-Taskforce 헤더와 JSON 본문을 요구하고 Host를 확인한다(다른 사이트가 브라우저를 통해 보내는 요청 차단).
@@ -29,8 +32,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import humanboard
-from .core import TFError
+from . import humanboard, nodes
+from .core import Engine, TFError
 
 HOST = "127.0.0.1"
 DONE_PER_MODULE = 5
@@ -180,6 +183,37 @@ def ticket(e, tid):
     return e.get("@outer", tid)
 
 
+def _brief(n):
+    return {k: n.get(k) for k in ("id", "path", "parent", "alive", "alive_at")}
+
+
+def tree(e, node=None):
+    """노드 목록에서 지금 층(node가 있으면 그 안쪽 노드)의 경로와 바로 아래 자식들(issue #78)."""
+    rows = nodes.listing(all_=True)
+    me = nodes.node_id(e)
+    node = node or me
+    by = {n["id"]: n for n in rows}
+    crumbs, cur = [node], node
+    while cur != me and cur in by and by[cur].get("parent") and by[cur]["parent"] not in crumbs:
+        cur = by[cur]["parent"]
+        crumbs.insert(0, cur)
+    return {"self": me, "node": node, "crumbs": crumbs, "children": [_brief(n) for n in nodes.children(rows, node)]}
+
+
+def inner(e, node):
+    """안쪽 층의 엔진(읽기 전용으로만 쓴다) — node가 지금 층의 자손일 때만. 아니면 TFError."""
+    rows = nodes.listing(all_=True)
+    n = next((x for x in rows if x["id"] == node), None)
+    if not n or not nodes.is_below(rows, node, nodes.node_id(e)):
+        raise TFError(f"이 층 아래의 노드가 아니에요: {node}")
+    return Engine(n["path"])
+
+
+def inner_board(e, node):
+    """안쪽 층의 보드 — 보기만 한다(처리 버튼 없음, POST도 받지 않음)."""
+    return {**board(inner(e, node)), **tree(e, node), "readonly": True}
+
+
 def act(e, action, data, via=None):
     """처리 하나 — 사람(@outer) 이름으로 엔진을 부른다. 실패는 TFError.
     via({"user": ...})가 있으면 허브를 거친 처리 — 처리한 티켓의 스레드와 관찰 기록에 "허브 경유"를 남긴다."""
@@ -278,6 +312,14 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(200, board(e))
             if path == "/api/summary":
                 return self._send(200, summary(e))
+            if path == "/api/nodes":
+                return self._send(200, tree(e))
+            node = q.get("node", [""])[0]
+            if path == "/api/inner/board":
+                return self._send(200, inner_board(e, node))
+            m = re.match(r"^/api/inner/ticket/([^/?]+)$", path)
+            if m and _TID.match(m.group(1)):
+                return self._send(200, ticket(inner(e, node), m.group(1)))
             if path == "/api/events":
                 since = q.get("since", [None])[0]
                 try:
@@ -363,7 +405,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:6px 14px;
 #detail .box{background:var(--card);border-radius:14px;padding:18px 20px;max-width:820px;width:100%}pre{white-space:pre-wrap;background:var(--soft);border-radius:8px;padding:8px;font-size:12.5px;margin:4px 0;overflow-wrap:anywhere}
 .log{font-size:12.5px;border-top:1px solid var(--line);padding:4px 0}.th{border-left:3px solid var(--line);padding:2px 10px;margin:6px 0}.th.error{border-color:var(--bad)}.th.note{border-color:var(--acc)}
 .th.progress{border-color:var(--ok)}.th .who{font-weight:700;font-size:12.5px}.th .txt{white-space:pre-wrap;font-size:13px}.th.system .txt{color:var(--sub)}
-.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--sub);margin-right:4px}.live.on{background:var(--ok)}
+.node.off{opacity:.5}.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--sub);margin-right:4px}.live.on{background:var(--ok)}
 @media (max-width:640px){
  .wrap{padding:12px 10px 80px}section{padding:12px;border-radius:12px;margin-top:12px}h1{font-size:19px}
  .grid,.mine{display:block}.grid.head{display:none}.grid>div:not(:first-child):empty{display:none}.colh{display:block;color:var(--sub);font-size:12px;font-weight:700;margin-top:6px}
@@ -376,7 +418,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:6px 14px;
 </style></head><body><div class="wrap">
 <span class="tag" id="layer"></span> <span class="sub"><span class="live" id="live"></span><span id="upd"></span></span>
 <h1>taskforce 대시보드</h1><p class="sub">티켓 진행 상태를 보고, 사람에게 온 결정·보고에 답하고, Leader에게 지시를 보내요. 바뀌면 저절로 새로 고쳐요.</p>
-<nav id="top"><span id="counts" class="sub"></span><a href="#s-inbox">inbox</a><a href="#s-board">보드</a><a href="#s-send">새 지시</a><a href="#s-mine">내 지시</a></nav>
+<nav id="top"><span id="counts" class="sub"></span><a href="#s-inbox">inbox</a><a href="#s-board">보드</a><a href="#s-send">새 지시</a><a href="#s-mine">내 지시</a><a href="#s-nodes">안쪽 층</a></nav>
 <section id="s-inbox"><h2>사람 inbox <span class="sub" id="inbox-n"></span></h2><div id="inbox"></div></section>
 <section><h2>지금 하는 중 <span class="sub" id="doing-n"></span></h2><div id="doing"></div></section>
 <section id="s-send"><h2>새 지시 → <span id="leader"></span></h2><textarea id="d-text" placeholder="무엇을, 왜"></textarea>
@@ -385,6 +427,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:6px 14px;
 <button onclick="sendDirective()">보내기</button></div></section>
 <section id="s-board"><h2>보드</h2><div class="grid head"><div>모듈</div><div>할 일(todo)</div><div>하는 중(doing)</div><div>막힘</div><div>끝남(최근)</div></div><div id="board"></div></section>
 <section id="s-mine"><h2>내가 보낸 지시</h2><div id="mine"></div></section>
+<section id="s-nodes"><h2>안쪽 층 <span class="sub">보기만 해요 — 사람 판단이 필요한 일은 @up으로 이 층 inbox에 올라와요</span></h2><div id="crumbs" class="row"></div><div id="nodes" class="row"></div><div id="inner"></div></section>
 </div><div id="detail" onclick="if(event.target===this)closeDetail()"><div class="box" id="detail-box"></div></div><div id="msg"></div>
 <script>
 const B=__BASE__;
@@ -398,10 +441,11 @@ async function post(path,data){const h={...H},c=csrf();if(c)h['X-CSRF-Token']=c;
  const r=await fetch(B+'/api/'+path,{method:'POST',headers:h,body:JSON.stringify(data),credentials:'same-origin'});
  let j;try{j=await r.json()}catch(e){j={error:'응답을 읽지 못했어요('+r.status+')'}}
  if(!r.ok){toast('거절: '+j.error);throw new Error(j.error)}return j}
-const idl=id=>`<span class="id" onclick="event.preventDefault();event.stopPropagation();openTicket('${esc(id)}')">${esc(id)}</span>`;
-function chip(t){const b=t.blocked_by&&t.blocked_by.length?`<span class="tt">막힘: ${esc(t.blocked_by.join(', '))}</span>`:'';
+const nq=n=>n?`,'${esc(n)}'`:'';
+const idl=(id,n)=>`<span class="id" onclick="event.preventDefault();event.stopPropagation();openTicket('${esc(id)}'${nq(n)})">${esc(id)}</span>`;
+function chip(t,n){const b=t.blocked_by&&t.blocked_by.length?`<span class="tt">막힘: ${esc(t.blocked_by.join(', '))}</span>`:'';
  const st=['dropped','cancelled'].includes(t.status)?` <span class="tag warn">${esc(t.status)}</span>`:'';
- return `<a class="t" onclick="openTicket('${esc(t.id)}')"><span class="id">${esc(t.id)}</span><span class="tag">${esc(t.kind)}</span> <span class="sub">${esc(t.priority)} · ${esc(t.from)}</span>${st}`+
+ return `<a class="t" onclick="openTicket('${esc(t.id)}'${nq(n)})"><span class="id">${esc(t.id)}</span><span class="tag">${esc(t.kind)}</span> <span class="sub">${esc(t.priority)} · ${esc(t.from)}</span>${st}`+
   (t.title?`<span class="tt">${esc(t.title)}</span>`:'')+(t.progress?`<span class="pg">▶ ${esc(t.progress)} <span class="sub">${ts(t.progress_at)}</span></span>`:'')+b+'</a>'}
 const first=s=>String(s||'').split('\n').map(x=>x.replace(/^[\s#>*|-]+/,'').trim()).find(Boolean)||'';
 function renderCounts(d){const n=k=>d.modules.reduce((a,m)=>a+m[k].length,0);
@@ -421,17 +465,17 @@ function renderInbox(items){const key=items.map(t=>t.id).join(',');document.getE
   <textarea placeholder="결과·조건·코멘트"></textarea><div class="row"><button onclick="answer('${esc(t.id)}')">답하기</button></div></details>`}).join('')}
 function renderDoing(mods){const all=mods.flatMap(m=>m.doing.map(t=>({...t,mod:m.address})));document.getElementById('doing-n').textContent=`(${all.length})`;
  document.getElementById('doing').innerHTML=all.length?all.map(chip).join(''):'<p class="sub">지금 도는 티켓이 없어요.</p>'}
-function renderBoard(mods){document.getElementById('board').innerHTML=mods.map(m=>{const p=m.paused;
- const pb=p===null?'':p?`<span class="tag bad">멈춤</span> <button class="ghost" onclick="toggle('${esc(m.address)}','resume')">재개</button><span class="sub">${esc(p.by||'')} ${esc(p.reason||'')}</span>`
+function renderBoard(mods,n){return mods.map(m=>{const p=m.paused;
+ const pb=n?(p?'<span class="tag bad">멈춤</span>':''):p===null?'':p?`<span class="tag bad">멈춤</span> <button class="ghost" onclick="toggle('${esc(m.address)}','resume')">재개</button><span class="sub">${esc(p.by||'')} ${esc(p.reason||'')}</span>`
   :`<button class="ghost" onclick="toggle('${esc(m.address)}','pause')">멈춤</button>`;
  return `<div class="grid"><div><span class="mod">${esc(m.address)}</span><span class="sub">${esc(m.summary||'')}</span>${pb}</div>`+
-  COLS.map(([c,l])=>`<div>${m[c].length?`<span class="colh">${l} ${m[c].length}</span>`+m[c].map(chip).join(''):''}</div>`).join('')+'</div>'}).join('')}
+  COLS.map(([c,l])=>`<div>${m[c].length?`<span class="colh">${l} ${m[c].length}</span>`+m[c].map(t=>chip(t,n)).join(''):''}</div>`).join('')+'</div>'}).join('')}
 function renderMine(rows){document.getElementById('mine').innerHTML=rows.length?rows.map(t=>`<div class="mine"><div>${idl(t.id)}</div>
  <div>${esc(t.title)}${t.progress?`<span class="pg">▶ ${esc(t.progress)}</span>`:''}</div><div><span class="tag">${esc(t.status)}</span>${t.blocked_by.length?' · 막힘':''}</div><div class="sub">${esc(t.result)}</div>
  <div>${['todo','doing'].includes(t.status)?`<button class="ghost" onclick="cancelTicket('${esc(t.id)}')">취소</button>`:''}</div></div>`).join(''):'<p class="sub">보낸 지시가 없어요.</p>'}
 async function refresh(){try{const r=await fetch(B+'/api/board',{credentials:'same-origin'});if(!r.ok)throw new Error(r.status);const d=await r.json();
  document.getElementById('layer').textContent=d.layer+' 층';document.getElementById('leader').textContent=d.leader;
- document.getElementById('upd').textContent='갱신 '+ts(d.now);renderCounts(d);renderInbox(d.inbox);renderDoing(d.modules);renderBoard(d.modules);renderMine(d.mine)}
+ document.getElementById('upd').textContent='갱신 '+ts(d.now);renderCounts(d);renderInbox(d.inbox);renderDoing(d.modules);document.getElementById('board').innerHTML=renderBoard(d.modules);renderMine(d.mine);loadNodes()}
  catch(e){document.getElementById('upd').textContent='연결 끊김 — 다시 시도 중'}}
 let pending=null;function soon(){clearTimeout(pending);pending=setTimeout(refresh,300)}
 async function live(){let seq=null;const dot=document.getElementById('live');
@@ -450,8 +494,18 @@ async function cancelTicket(id){const reason=prompt(id+'를 취소할까요? 이
 async function toggle(addr,act){const reason=prompt(addr+(act==='pause'?' 멈춤':' 재개')+' — 이유(선택):');if(reason===null)return;
  await post(act,{module:addr,reason});toast(addr+(act==='pause'?' 멈췄어요':' 다시 켰어요'));refresh()}
 function closeDetail(){document.getElementById('detail').style.display='none';document.body.style.overflow=''}
-async function openTicket(id){const r=await fetch(B+'/api/ticket/'+encodeURIComponent(id),{credentials:'same-origin'});const t=await r.json();if(!r.ok){toast(t.error);return}
- const bl=t.blockers.map(b=>`${idl(b.blocker_id)} ${b.resolved_at?esc(b.outcome)+' '+ts(b.resolved_at):'<span class="tag warn">기다리는 중</span>'}`).join('<br>');
+let NODE=null;const short=(id,top)=>id===top?id:id.split('/').pop()||id;
+async function loadNodes(){try{const r=await fetch(B+(NODE?'/api/inner/board?node='+encodeURIComponent(NODE):'/api/nodes'),{credentials:'same-origin'});
+ const d=await r.json();if(!r.ok){toast(d.error);NODE=null;return}
+ document.getElementById('crumbs').innerHTML=d.crumbs.map((c,i)=>i===d.crumbs.length-1?`<b>${esc(short(c,d.self))}</b>`:
+  `<button class="ghost" onclick="goNode(${c===d.self?'null':`'${esc(c)}'`})">${esc(short(c,d.self))}</button>`).join(' › ');
+ document.getElementById('nodes').innerHTML=d.children.length?d.children.map(c=>`<button class="ghost node${c.alive?'':' off'}" onclick="goNode('${esc(c.id)}')">${esc(short(c.id))}${c.alive?'':' (멈춤 '+ts(c.alive_at)+')'} ▸</button>`).join(''):'<span class="sub">안쪽 층이 없어요.</span>';
+ document.getElementById('inner').innerHTML=NODE?`<p class="sub">${esc(d.layer)} 층 · 갱신 ${ts(d.now)} · 읽기 전용</p>`+
+  `<div class="grid head"><div>모듈</div><div>할 일(todo)</div><div>하는 중(doing)</div><div>막힘</div><div>끝남(최근)</div></div>`+renderBoard(d.modules,NODE):''}
+ catch(e){}}
+function goNode(n){NODE=n;loadNodes()}
+async function openTicket(id,node){const r=await fetch(B+(node?'/api/inner/ticket/'+encodeURIComponent(id)+'?node='+encodeURIComponent(node):'/api/ticket/'+encodeURIComponent(id)),{credentials:'same-origin'});const t=await r.json();if(!r.ok){toast(t.error);return}
+ const bl=t.blockers.map(b=>`${idl(b.blocker_id,node)} ${b.resolved_at?esc(b.outcome)+' '+ts(b.resolved_at):'<span class="tag warn">기다리는 중</span>'}`).join('<br>');
  document.getElementById('detail-box').innerHTML=`<div class="row close" style="justify-content:space-between;margin:0;background:var(--card)"><h2 style="margin:0">${esc(t.id)} <span class="tag">${esc(t.kind)}</span> <span class="tag">${esc(t.status)}</span></h2>
  <button class="ghost" onclick="closeDetail()">닫기</button></div>
  <div class="sub">${esc(t.from_addr)} → ${esc(t.to_addr)} · ${esc(t.priority)} · trace ${esc(t.trace)} · 만든 때 ${ts(t.created_at)} · 바뀐 때 ${ts(t.updated_at)}</div>
@@ -459,7 +513,7 @@ async function openTicket(id){const r=await fetch(B+'/api/ticket/'+encodeURIComp
  <h3>body</h3><pre>${esc(JSON.stringify(t.body,null,2))}</pre>${t.result?`<h3>결과</h3><pre>${esc(t.result)}</pre>`:''}
  ${bl?`<h3>블로커</h3><p>${bl}</p>`:''}${t.refs.length?`<h3>참고</h3><p>${t.refs.map(esc).join(', ')}</p>`:''}
  <h3>진행 스레드</h3>${(t.thread||[]).map(x=>`<div class="th ${esc(x.type)}"><span class="who">${esc(x.author)}</span> <span class="tag${x.type==='error'?' bad':''}">${esc(x.type)}</span> <span class="sub">${ts(x.at)}</span><div class="txt">${esc(x.text)}</div></div>`).join('')||'<p class="sub">없음</p>'}
- <textarea id="n-text" placeholder="스레드에 남길 글(여러 줄 가능)"></textarea><div class="row"><button onclick="addNote('${esc(t.id)}')">남기기</button></div>
+ ${node?`<p class="sub">안쪽 층(${esc(node)}) — 읽기 전용</p>`:`<textarea id="n-text" placeholder="스레드에 남길 글(여러 줄 가능)"></textarea><div class="row"><button onclick="addNote('${esc(t.id)}')">남기기</button></div>`}
  <h3>이력(log)</h3>${t.log.map(l=>`<div class="log"><span class="sub">${ts(l.at)}</span> <b>${esc(l.type)}</b><pre>${esc(JSON.stringify(l.data,null,1))}</pre></div>`).join('')||'<p class="sub">없음</p>'}`;
  document.getElementById('detail').style.display='flex';document.body.style.overflow='hidden'}
 async function addNote(id){const text=document.getElementById('n-text').value.trim();if(!text){toast('남길 글을 적어 주세요');return}

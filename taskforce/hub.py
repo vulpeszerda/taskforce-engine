@@ -7,7 +7,8 @@
 
 허브는 로그인·목록·전달만 한다. 인스턴스마다 tf 버전이 다를 수 있으니 DB를 직접 열지 않고, 각 인스턴스가 자기 tf로 띄운
 대시보드(`taskforce dashboard`)에 요청을 넘긴다. `/` = 인스턴스 카드(살아 있는지·사람 대기 수·처리 중 수),
-`/<이름>/…` = 그 인스턴스 대시보드(HTTP와 실시간 구독 /api/events 롱 폴링, issue #45).
+`/<이름>/…` = 그 인스턴스 대시보드. 카드는 노드 목록(nodes.py, issue #78)의 도는 루트 tf와 그 안쪽 층 트리이고,
+손 등록(`hub add`)은 이름이 같은 루트에 대시보드 주소를 덧붙인다(HTTP와 실시간 구독 /api/events 롱 폴링, issue #45).
 
 지키는 것 — 대시보드에서 결정·지시를 처리할 수 있으니 허브를 거치는 길은 모두 로그인이 필요하다.
 - 비밀번호는 PBKDF2-SHA256 해시만 저장한다. 세션은 메모리에만(허브를 다시 띄우면 다시 로그인).
@@ -35,6 +36,8 @@ import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
+
+from . import nodes
 
 DEFAULT_PORT = 8700
 SESSION_TTL = 7 * 24 * 3600
@@ -439,9 +442,34 @@ class Hub(ThreadingHTTPServer):
             return dict(zip([n for n, _ in items], ex.map(lambda x: instance_status(x[1]["url"]), items)))
 
 
-def _index(cfg, st, s):
+def roots(cfg, rows=None):
+    """허브 카드 목록(issue #78) — 노드 목록에서 지금 도는 루트 tf. 손 등록(hub add)은 그 루트에 대시보드 주소를 덧붙인다
+    (인스턴스 이름이 같은 것). [(루트 노드 또는 None, 등록 이름 또는 None)] — 루트가 없는 등록도 그대로 남긴다."""
+    rows = nodes.listing() if rows is None else rows
+    regs = dict(cfg["instances"])
+    out = []
+    for n in [x for x in rows if not x.get("parent")]:
+        name = nodes.instance_of(n["id"])
+        out.append((n, name if regs.pop(name, None) else None))
+    return out + [(None, name) for name in sorted(regs)]
+
+
+def _subtree(rows, nid, depth=1):
+    return "".join(f'<div class="sub">{"&nbsp;&nbsp;" * depth}└ {html.escape(c["id"].rpartition("/")[2] or c["id"])}</div>'
+                   + _subtree(rows, c["id"], depth + 1) for c in nodes.children(rows, nid))
+
+
+def _index(cfg, st, s, rows=None):
+    rows = nodes.listing() if rows is None else rows
     cards = []
-    for name, inst in sorted(cfg["instances"].items()):
+    for node, name in roots(cfg, rows):
+        if not name:  # 도는 루트지만 대시보드 주소가 없다
+            cards.append(f'<div class="inst"><h2>{html.escape(node["id"])}</h2><span class="tag ok">도는 중</span>'
+                         f'<div class="sub">{html.escape(node["path"])}</div>{_subtree(rows, node["id"])}'
+                         f'<div class="sub">대시보드 주소 없음 — <code>taskforce hub add {html.escape(nodes.instance_of(node["id"]))} --url …</code></div></div>')
+            continue
+        inst = cfg["instances"][name]
+        tree = f'<div class="sub">{html.escape(node["path"])}</div>{_subtree(rows, node["id"])}' if node else ""
         x = st.get(name, {})
         n = html.escape(name)
         if x.get("alive"):
@@ -450,8 +478,8 @@ def _index(cfg, st, s):
                     f'<div><b>{int(x.get("doing", 0))}</b>처리 중</div></div>')
         else:
             info = f'<span class="tag bad">응답 없음</span> <span class="sub">{html.escape(str(x.get("error", "")))}</span>'
-        cards.append(f'<a class="inst" href="/{n}/"><h2>{n}</h2>{info}<div class="sub">{html.escape(inst["url"])}</div></a>')
-    body = "".join(cards) or '<p class="sub">등록된 인스턴스가 없어요 — <code>taskforce hub add &lt;이름&gt; --url http://127.0.0.1:8787</code></p>'
+        cards.append(f'<a class="inst" href="/{n}/"><h2>{n}</h2>{info}<div class="sub">{html.escape(inst["url"])}</div>{tree}</a>')
+    body = "".join(cards) or '<p class="sub">도는 tf도, 등록된 인스턴스도 없어요 — <code>taskforce hub add &lt;이름&gt; --url http://127.0.0.1:8787</code></p>'
     return f"""<header><h1>taskforce hub</h1><form method="post" action="/logout"><input type="hidden" name="csrf" value="{html.escape(s['csrf'])}">
 <button class="ghost" type="submit">로그아웃</button></form></header><p class="sub">인스턴스를 누르면 그 대시보드로 가요. 30초마다 새로 고쳐요.</p>
 <div class="list">{body}</div><meta http-equiv="refresh" content="30">"""

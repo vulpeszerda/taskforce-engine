@@ -4,6 +4,10 @@ import textwrap
 
 from taskforce.core import Engine
 
+# 테스트 엔진이 사람의 노드 목록(~/.config/taskforce/nodes.toml)에 올라가지 않게, 바깥 엔진의 TF_NODE도 물려받지 않게(issue #78)
+os.environ["TASKFORCE_NODES"] = os.path.join(tempfile.mkdtemp(prefix="tf-nodes-"), "nodes.toml")
+os.environ.pop("TF_NODE", None)
+
 
 def project():
     d = tempfile.mkdtemp(prefix="tf-")

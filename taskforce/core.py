@@ -68,6 +68,8 @@ class Engine:
             c = tomllib.load(f)
         self.cfg = {
             "layer": c.get("layer", "/"),
+            "instance": c.get("instance", ""),  # 노드 ID의 앞부분(issue #78) — 없으면 부모의 것, 그것도 없으면 폴더 이름
+            "parent": c.get("parent", ""),      # init 때 TF_NODE가 있었으면 그 값(부모 노드 ID)
             "leader": "/" + c.get("leader", "Leader"),
             "auditor": "/" + c.get("auditor", "AU"),
             "registrar": "/" + c.get("registrar", "DV"),
@@ -100,13 +102,18 @@ class Engine:
                                      self._hook_resumed) if specs else None
 
     @staticmethod
-    def init(project, layer="/"):
+    def init(project, layer="/", instance=None, parent=None):
+        """층을 만든다. 실행 환경에 TF_NODE(부모 노드 ID)가 있으면 부모로 기록하고 인스턴스 이름을 물려받는다(issue #78)."""
         d = os.path.join(os.path.abspath(project), ".taskforce")
         os.makedirs(d, exist_ok=True)
         p = os.path.join(d, "config.toml")
         if not os.path.exists(p):
+            parent = os.environ.get("TF_NODE", "") if parent is None else parent
+            instance = instance or parent.rpartition(":")[0] or os.path.basename(os.path.abspath(project))
+            head = f'layer = "{layer}"\ninstance = {json.dumps(instance, ensure_ascii=False)}' + \
+                (f"\nparent = {json.dumps(parent, ensure_ascii=False)}" if parent else "")
             with open(p, "w", encoding="utf-8") as f:
-                f.write(DEFAULT_CONFIG.replace('layer = "/"', f'layer = "{layer}"'))
+                f.write(DEFAULT_CONFIG.replace('layer = "/"', head))
         gi = os.path.join(d, ".gitignore")
         if not os.path.exists(gi):
             with open(gi, "w") as f:

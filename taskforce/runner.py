@@ -9,6 +9,7 @@ import sys
 import time
 import tomllib
 
+from . import nodes
 from .core import ERROR_MAX, TFError, _now_iso
 
 TEMPFAIL = 75  # EX_TEMPFAIL — 일시적인 환경 실패(사용량 한도·인증·네트워크). 실패로 세지 않고 쉬었다 다시(issue #48)
@@ -56,7 +57,8 @@ class Runner:
         # 모듈의 "python3"·"tf"가 엔진과 같은 파이썬(venv 설치본)을 가리키게 엔진 파이썬의 bin을 PATH 맨 앞에(issue #29)
         env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", "")
         env.update({"TF_ADDR": "/" + mid, "TF_TOKEN": token, "TF_API": self.api, "TF_HOME": home, "TF_RUN": rid, "TF_LAYER": self.e.cfg["layer"],
-                    "TF_MODULE_ROOT": home})
+                    "TF_MODULE_ROOT": home,
+                    "TF_NODE": nodes.node_id(self.e)})  # 안에서 뜨는 tf가 부모로 삼는다(issue #78)
         env.update(self._secrets(man["run"]["secrets"]))
         out_path = os.path.join(self.e.dir, "runs", rid + ".out")
         out = open(out_path, "wb")
