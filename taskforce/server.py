@@ -101,6 +101,8 @@ class Service:
             return self.e.request_restart(actor, args.get("reason", ""))
         if op == "attach_put":
             return self.e.attach_put(actor, base64.b64decode(args["data"]), args.get("name"), args.get("mime"))
+        if op == "share":
+            return self.e.share(actor, args["ref"], args.get("name"))
         if op == "attach_get":
             return base64.b64encode(self.e.attach_get(actor, args["ref"])).decode()
         if op not in OPS:

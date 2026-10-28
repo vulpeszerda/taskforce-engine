@@ -358,7 +358,9 @@ class _Handler(BaseHTTPRequestHandler):
         except (OSError, http.client.HTTPException) as ex:
             return self._send(502, {"error": f"{name} 대시보드에 닿지 않아요({type(ex).__name__}) — taskforce dashboard가 떠 있는지 보세요"})
         try:
-            extra = [(k, r.getheader(k)) for k in ("Location",) if r.getheader(k)]
+            # CSP sandbox·내려받기 표시도 넘긴다 — 첨부 HTML이 허브 출처에서 스크립트로 돌지 않게(issue #102)
+            extra = [(k, r.getheader(k)) for k in ("Location", "Content-Security-Policy", "Content-Disposition")
+                     if r.getheader(k)]
             self._head(r.status, r.getheader("Content-Type"), r.getheader("Content-Length"), extra)
             while chunk := r.read(65536):
                 self.wfile.write(chunk)

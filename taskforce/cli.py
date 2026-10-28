@@ -39,6 +39,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf amend <id> [--body JSON] [--priority P1] [--refs A,B] [--attach R]   # refs·첨부는 준 목록으로 통째로 바꿈
   tf cancel <id> [reason] · tf supersede <id> [--kind K] [--body JSON] [--to ADDR]
   tf attach <file> · tf fetch <ref> <out>
+  tf share <file>                                                       # 첨부하고 config share 명령으로 링크({ref, url}, 없으면 url=null)
   tf pause <module> [--reason ..] · tf resume <module> [--reason ..]   # Leader만
   tf restart [reason]                                                  # 등록 담당·Leader만 — 엔진 재시작 요청
   tf charter [module] [--pack <팩>]                                    # R&R(CHARTER.md) 등록본·홈(·팩) 비교와 sha256
@@ -319,6 +320,7 @@ def tf_main(argv=None):
     p = sub.add_parser("restart"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("attach"); p.add_argument("file")
     p = sub.add_parser("fetch"); p.add_argument("ref"); p.add_argument("out")
+    sub.add_parser("share").add_argument("file")  # 첨부하고 공유 링크까지(issue #102)
     a = ap.parse_args(argv)
     lst = lambda vs: [x for v in vs for x in v.split(",") if x] or None  # noqa: E731
 
@@ -395,6 +397,10 @@ def tf_main(argv=None):
         elif a.cmd == "attach":
             with open(a.file, "rb") as f:
                 r = c.call("attach_put", data=base64.b64encode(f.read()).decode(), name=a.file)
+        elif a.cmd == "share":
+            with open(a.file, "rb") as f:
+                ref = c.call("attach_put", data=base64.b64encode(f.read()).decode(), name=os.path.basename(a.file))
+            r = c.call("share", ref=ref, name=os.path.basename(a.file))
         elif a.cmd == "fetch":
             with open(a.out, "wb") as f:
                 f.write(base64.b64decode(c.call("attach_get", ref=a.ref)))

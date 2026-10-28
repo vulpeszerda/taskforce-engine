@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import threading
 import time
 import tomllib
@@ -42,6 +43,10 @@ events_keep = "90d"       # 관찰 기록 보존
 attach_keep = "30d"       # 닫힌 티켓의 첨부 보존(참조가 남아 있으면 유지)
 backup_every = "1d"       # tickets.db 사본 주기
 backup_keep = 7           # 남길 사본 수
+
+# 첨부 공유(issue #102) — 파일 경로를 마지막 인자로 받아 공유 링크를 stdout 첫 줄에 내는 명령. 사람만 바꾼다.
+# 있으면 `tf share <파일>`이 첨부하고 링크를 돌려준다(없으면 첨부만 하고 링크는 없다).
+# share = ["share-file"]
 
 # 훅 — 관찰 기록 사건을 바깥 프로그램에 전달(docs/ENGINE.md 5-1절). 사람만 바꾼다.
 # [[hooks]]
@@ -83,7 +88,11 @@ class Engine:
             "attach_keep": mf.parse_duration(c.get("attach_keep", "30d")),
             "backup_every": mf.parse_duration(c.get("backup_every", "1d")),
             "backup_keep": int(c.get("backup_keep", 7)),
+            "share": c.get("share") or None,  # issue #102
         }
+        if self.cfg["share"] is not None and not (isinstance(self.cfg["share"], list) and
+                                                  all(isinstance(x, str) and x for x in self.cfg["share"])):
+            raise TFError("config.toml share는 문자열 목록(명령과 인자)이어야 해요")
         self.clock = clock
         self.store = Store(os.path.join(self.dir, "tickets.db"), clock)
         self.lock = threading.RLock()
@@ -117,7 +126,7 @@ class Engine:
         gi = os.path.join(d, ".gitignore")
         if not os.path.exists(gi):
             with open(gi, "w") as f:
-                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nbackups/\nhomes/\napi.sock\nrules.inherited.md\ngoals.inherited.md\n")
+                f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nshared/\nbackups/\nhomes/\napi.sock\nrules.inherited.md\ngoals.inherited.md\n")
         return Engine(project)
 
     # ------------------------------------------------------------------ 관찰 기록
@@ -1279,6 +1288,29 @@ class Engine:
                        (h, len(data), mime, actor, self.clock()))
         self.event("attachment.stored", ref="sha256:" + h, size=len(data), by=actor, new=new)
         return "sha256:" + h
+
+    def share(self, actor, ref, name=None):
+        """첨부를 config의 share 명령으로 공유하고 링크를 돌려준다(issue #102) — 사람에게 가는 보고서용.
+        명령이 없으면 url은 None. 명령에는 첨부 사본(shared/<해시 앞 12자>/<name>)의 경로를 넘긴다
+        — 첨부 참조만 받아서, 모듈이 홈 밖의 아무 파일이나 공유하지 못하게 한다."""
+        self._check_attachments([ref])
+        if not self.cfg["share"]:
+            return {"ref": ref, "url": None}
+        h = ref[7:]
+        d = os.path.join(self.dir, "shared", h[:12])
+        path = os.path.join(d, os.path.basename(name or "") or h[:12])
+        if not os.path.exists(path):
+            os.makedirs(d, exist_ok=True)
+            shutil.copyfile(os.path.join(self.attach_dir, h), path)
+        try:
+            r = subprocess.run(self.cfg["share"] + [path], cwd=self.project, capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as ex:
+            raise TFError(f"공유 명령을 실행하지 못했어요: {ex}")
+        url = next((x.strip() for x in r.stdout.splitlines() if x.strip()), "")
+        if r.returncode != 0 or not url:
+            raise TFError(f"공유 명령이 실패했어요(종료 코드 {r.returncode}): {r.stderr.strip()[-300:]}")
+        self.event("attachment.shared", ref=ref, by=actor, url=url)
+        return {"ref": ref, "url": url}
 
     def _check_attachments(self, refs):
         """첨부 참조는 attach_put이 준 `sha256:<64자 hex>`만 — 경로 같은 다른 값이 hash 칸에 들어가지 않게(issue #93)."""
