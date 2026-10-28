@@ -109,18 +109,18 @@ class Guard(Base):
         self.assertEqual(len(self.events("module.charter_drift")), 1)
         inc = [x for x in self.e.queue("/Leader") if x["kind"] == "incident"]
         self.assertEqual(len(inc), 1)
-        self.assertIn("CHARTER.md", self.e.get("/Leader", inc[0]["id"])["body"]["reason"])
+        self.assertIn("CHARTER.md", self.e.get("/Leader", inc[0]["id"])["data"]["reason"])
 
     def test_update_needs_leader_approval_with_matching_charter(self):
         new = "미션: 기록과 회상을 맡는다."
         write(self.home, "CHARTER.md", new)
         with self.assertRaisesRegex(TFError, "등록 담당"):
             self.e.update_charter("/Leader", "ST", self.decision(charter=h12(new)))
-        with self.assertRaisesRegex(TFError, "body.charter"):
+        with self.assertRaisesRegex(TFError, "data.charter"):
             self.e.update_charter("/DV", "ST", self.decision())
         with self.assertRaisesRegex(TFError, "달라요"):
             self.e.update_charter("/DV", "ST", self.decision(charter=h12("다른 내용")))
-        with self.assertRaisesRegex(TFError, "body.module"):
+        with self.assertRaisesRegex(TFError, "data.module"):
             self.e.update_charter("/DV", "ST", self.decision(mid="DV", charter=h12(new)))
         tid = self.decision(charter=h12(new))
         r = self.e.update_charter("/DV", "ST", tid)
@@ -143,7 +143,7 @@ class Guard(Base):
         tid = self.decision(charter=h12(new))
         self.e.update_charter("/DV", "ST", tid)
         drift, other = (self.e.get("/Leader", i) for i in inc)
-        self.assertEqual((drift["body"]["kind"], drift["status"]), ("charter_drift", "cancelled"))
+        self.assertEqual((drift["data"]["kind"], drift["status"]), ("charter_drift", "cancelled"))
         self.assertIn(tid, drift["result"])
         self.assertEqual(other["status"], "todo")
 
@@ -178,7 +178,7 @@ class Guard(Base):
     def test_upgrade_with_new_charter_needs_charter_approval(self):
         new = "미션: 기록을 맡는다(갱신)."
         write(self.pack, "CHARTER.md", new)
-        with self.assertRaisesRegex(TFError, "body.charter"):
+        with self.assertRaisesRegex(TFError, "data.charter"):
             self.e.upgrade_approved("/DV", self.pack, self.decision())
         r = self.e.upgrade_approved("/DV", self.pack, self.decision(charter=h12(new)))
         self.assertTrue(r["charter_changed"])

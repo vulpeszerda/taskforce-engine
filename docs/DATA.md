@@ -27,7 +27,9 @@
 | `kind` | TEXT | 받는 쪽이 선언한 종류 |
 | `priority` | TEXT | `P0`~`P3` |
 | `status` | TEXT | `todo` · `doing` · `done` · `dropped` · `cancelled` |
-| `body` | JSON | 받는 쪽 스키마로 검증된 내용 |
+| `title` | TEXT | 한 줄 요약(80자까지, issue #105) |
+| `body` | TEXT | 마크다운 본문 |
+| `data` | JSON | 기계용 값 — 받는 쪽 스키마로 검증된 내용(issue #105 이전의 `body`) |
 | `result` | TEXT | 완료·포기 요약(주인이 적음) |
 | `trace` | TEXT | 1절 형식 |
 | `deadline` | 시각 | 선택 |

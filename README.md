@@ -11,7 +11,7 @@ tf를 개선하는 인스턴스 **tftf**(`~/workspace/tftf`)가 이 레포의 is
 | `taskforce/server.py` | ② 티켓 API(로컬 HTTP · 유닉스 소켓) + 하트비트 루프 |
 | `taskforce/core.py` | ③ 검사기 · ④ 전이기 · ⑤ 레지스트리 · ⑦ 시간 사건 · ⑧ 첨부 · ⑨ 관찰 기록 |
 | `taskforce/runner.py` | ⑥ 실행기(oneshot) — 토큰·환경변수 주입, 종료 처리, 실패 규칙 |
-| `taskforce/manifest.py` · `schema.py` | module.toml 읽기 · body 검증(JSON Schema 부분집합) |
+| `taskforce/manifest.py` · `schema.py` | module.toml 읽기 · data 검증(JSON Schema 부분집합) |
 | `taskforce/client.py` · `cli.py` | 모듈용 클라이언트 · CLI `taskforce` / `tf` |
 | `taskforce/dashboard.py` · `humanboard.py` | 사람 창구 — 티켓 대시보드(로컬 웹) · 사람의 답 처리 규칙 |
 | `taskforce/hub.py` | 대시보드 허브 — 로그인 + 여러 인스턴스의 대시보드를 한 주소에서 |
@@ -50,6 +50,26 @@ taskforce hub serve [--port 8700]                 # 대시보드 허브 — 로�
 taskforce nodes [--all] [--tree]                  # 이 기계에서 도는 tf 노드(루트·안쪽 층) — 트리로
 ```
 
+### 티켓 = 제목 + 마크다운 본문 + 기계용 값 (issue #105)
+
+티켓은 사람(대시보드·moonlet 같은 사람 창구)과 모듈이 함께 읽는 글이다. 그래서 읽을 글과 기계가 쓰는 값을 나눈다.
+
+| 필드 | 무엇 | 엔진이 보는 것 |
+|---|---|---|
+| `title` | 한 줄 요약(무엇을, 왜) | 필수 · 줄바꿈 없음 · 80자까지 |
+| `body` | 마크다운 본문(배경·할 일·근거) | 필수 · 비어 있으면 안 됨 |
+| `data` | 기계가 읽는 JSON(번호·해시·옵션) | 받는 쪽 kind 스키마로 검사 |
+| `result` | 끝낼 때 쓰는 마크다운, 첫 줄은 한 문장 요약 | — |
+
+```bash
+tf send /DV engine-fix --title "issue #94 고치기 — --refs 반복이 사라짐" --body-file note.md --data '{"issue": 94}'
+echo "## 배경 …" | tf send /Leader report --title "오늘 한 일" --body-file -
+tf done DV-7 --result-file result.md
+```
+
+엔진은 형식만 보고 글의 내용은 판단하지 않는다. `title`·`body` 없이 JSON만 보내는 옛 호출(`tf send <to> <kind> '<JSON>'`)은
+그 JSON을 `data`로 받고 제목·본문을 data에서 채운다. 이전에 만든 티켓도 엔진이 처음 열 때 같은 규칙으로 옮긴다.
+
 ### 노드 트리 (issue #78)
 
 모듈은 자기 안에 하위 tf(안쪽 층)를 띄울 수 있다. 엔진은 모듈 안을 모른다(블랙박스). 그래서 부모가 자식을 찾지 않고, **자식이 스스로 부모를 알린다**.
@@ -80,7 +100,7 @@ flowchart TD
 | 새 지시 | Leader에게 `directive`를 보낸다(참고 티켓·우선순위 선택) |
 | 보드 | 모듈마다 한 줄, 열은 할 일(todo)·하는 중(doing)·막힘(블로커가 남은 todo)·끝남(최근 5개). doing 티켓은 `progress` 한 줄이 3초마다 갱신된다. 모듈 멈춤·재개 버튼 |
 | 내가 보낸 지시 | 상태·결과를 보고, 끝나지 않은 지시를 취소한다(doing이면 취소 요청만 남김) |
-| 티켓 상세 | 티켓을 누르면 body·결과·블로커·참고·진행 스레드(모듈·엔진·사람이 이어 쓴 글, 실행 에러는 빨간 줄)·이력(log). 스레드에 사람이 글을 남길 수 있다 |
+| 티켓 상세 | 티켓을 누르면 큰 제목, 마크다운으로 그린 본문·결과, 접어 둔 data, 블로커·참고·진행 스레드(모듈·엔진·사람이 이어 쓴 글, 실행 에러는 빨간 줄)·이력(log). 스레드에 사람이 글을 남길 수 있다 |
 
 - 기본은 `127.0.0.1`에만 연다. 바깥(휴대폰 등)에서 쓰려면 아래 대시보드 허브를 앞에 둔다.
 - 모든 처리는 사람(`@outer`) 이름으로 엔진 규칙을 그대로 거친다. 처리 요청(POST)은 전용 헤더와 JSON 본문을 요구하고 Host를 확인한다 — 다른 웹사이트가 브라우저를 통해 몰래 보내는 요청을 막는다.
@@ -213,7 +233,7 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 홈 = 모듈 디렉터리(코드·매니페스트·역할·작업 파일·안쪽 층 `inner/`). 모듈이 이력을 원하면 홈 안에서 자기 git을 쓴다.
 엔진은 깨울 때마다 홈의 `module.toml`을 다시 읽는다 — **내부(`run`·`timers`)는 바로 반영**, **계약(`accepts`·`secrets`)은 등록값 유지**
 (바뀌었으면 Leader에 incident). 계약 반영은 등록 담당(DV)이 `update_contract`로 — 받는 종류 **추가는 Leader 승인**,
-**빼기·형식 변경·secrets는 사람 승인**이 필요하고 엔진이 승인 티켓(done 된 decision, body.module)을 기계적으로 확인한다.
+**빼기·형식 변경·secrets는 사람 승인**이 필요하고 엔진이 승인 티켓(done 된 decision, data.module)을 기계적으로 확인한다.
 새 모듈 설치(`install` API)는 사람 승인 필요. 그래서 모듈이 자기 실행 방식·내부 구조(중첩 포함)를 다시 등록 없이 스스로 바꿀 수 있다
 (tests/test_self_restructure.py).
 
@@ -230,7 +250,7 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 | — | 플레이북(일하는 절차) | 홈의 `MODULE.md` | 모듈 자신 |
 
 - `tf rules`(사람은 `taskforce rules <project> [module]`)가 그 모듈 기준으로 쌓은 결과를 출처·우선순위와 함께 준다. claude 모듈은 SDK가 실행마다 이것을 플레이북보다 앞에 넣는다.
-- R&R은 설치 때 엔진에 등록본으로 저장된다. 홈에서 고쳐도 등록본을 쓰고 Leader에 incident가 간다. 승인(`decision`의 `body.module`·`body.charter` = sha256 앞 12자, Leader 자신은 사람 승인) 뒤 반영되면 사건 `module.charter_updated` — Leader가 사람 보고에 반드시 넣는다.
+- R&R은 설치 때 엔진에 등록본으로 저장된다. 홈에서 고쳐도 등록본을 쓰고 Leader에 incident가 간다. 승인(`decision`의 `data.module`·`data.charter` = sha256 앞 12자, Leader 자신은 사람 승인) 뒤 반영되면 사건 `module.charter_updated` — Leader가 사람 보고에 반드시 넣는다.
 - 규칙·목표가 바뀌면 사건 `module.rules_changed`·`module.goals_changed`가 남는다.
 - 안쪽 층이 있으면 연결부가 바깥 규칙 + 그 모듈의 R&R·규칙을 `rules.inherited.md`로, 목표를 안쪽 Leader의 기본 목표(`goals.inherited.md`)로 내려 준다.
 - 엔진은 쌓아서 전달만 하고, 충돌은 AU가 감사에서 본다(tests/test_rules.py · tests/test_charter.py).

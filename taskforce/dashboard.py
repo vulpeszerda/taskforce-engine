@@ -8,11 +8,11 @@ inbox 카드는 첫 줄 요약으로 접어 두고, 펼치면 본문을 마크�
 
     GET  /api/board            모듈별 티켓(todo·doing·막힘·끝남), 사람 inbox, 내가 보낸 지시
     GET  /api/summary          층 이름·사람 대기 수·처리 중 수(허브의 인스턴스 카드용)
-    GET  /api/ticket/<id>      티켓 상세(body·blockers·refs·thread·log)
+    GET  /api/ticket/<id>      티켓 상세(title·body·data·blockers·refs·thread·log, md = body를 그린 HTML)
     GET  /api/attachment/sha256:<해시>  첨부 보기 — HTML은 sandbox로 열고, 나머지는 내려받기(issue #102)
     GET  /api/events?since=N  seq N 다음 사건(없으면 최대 25초 기다림, since가 없으면 지금 위치만)
     POST /api/answer           {id, choice, note}      사람에게 온 결정·보고에 답하기(human apply와 같은 규칙)
-    POST /api/send             {text, refs, priority}  Leader에게 새 지시
+    POST /api/send             {text, title?, refs, priority}  Leader에게 새 지시(title 없으면 text 첫 줄)
     POST /api/cancel           {id, reason}            내가 보낸 지시 취소
     POST /api/note             {id, text}              티켓 진행 스레드에 글 이어 쓰기(issue #46)
     POST /api/pause|resume     {module, reason}        모듈 멈춤·재개(issue #27)
@@ -37,6 +37,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import humanboard, nodes
 from .core import Engine, TFError
+from .store import TITLE_MAX
 
 HOST = "127.0.0.1"
 DONE_PER_MODULE = 5
@@ -56,14 +57,11 @@ def norm_prefix(p):
     return p
 
 
-def _title(body, limit=120):
-    """티켓 한 줄 제목 — body에서 사람이 읽을 만한 필드를 고른다."""
-    for k in ("title", "question", "summary", "text", "problem", "action"):
-        v = body.get(k) if isinstance(body, dict) else None
-        if isinstance(v, str) and v.strip():
-            v = " ".join(v.split())
-            return v if len(v) <= limit else v[:limit - 1] + "…"
-    return ""
+def short_title(text):
+    """사람이 쓴 지시의 제목 — 첫 줄(마크다운 머리 기호는 뗀다), 길면 자른다(issue #105)."""
+    first = next((x.strip().lstrip("#>*- ").strip() for x in text.splitlines() if x.strip()), "")
+    first = " ".join(first.split()) or "사람의 지시"
+    return first if len(first) <= TITLE_MAX else first[:TITLE_MAX - 1] + "…"
 
 
 _ESC = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})
@@ -128,10 +126,9 @@ def md(text):
 
 
 def _row(e, r):
-    body = json.loads(r["body"])
     blocked = e.store.open_blockers(r["id"]) if r["status"] not in TERMINAL else []
     return {"id": r["id"], "from": r["from_addr"], "to": r["to_addr"], "kind": r["kind"], "priority": r["priority"],
-            "status": r["status"], "title": _title(body), "progress": r["progress"], "progress_at": r["progress_at"],
+            "status": r["status"], "title": r["title"], "progress": r["progress"], "progress_at": r["progress_at"],
             "blocked_by": blocked, "result": r["result"], "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
 
@@ -163,12 +160,11 @@ def board(e):
     for r in db.execute("SELECT * FROM tickets WHERE to_addr IN ('@up','@up:AU') AND status IN ('todo','doing') "
                         "ORDER BY priority, created_at"):
         t = _row(e, r)
-        body = json.loads(r["body"])
-        t.update(body=body, choices=list(humanboard.choices(r["kind"])),
+        t.update(body=r["body"], data=json.loads(r["data"]), md=md(r["body"]),
+                 choices=list(humanboard.choices(r["kind"])),
                  via="AU 직통" if r["to_addr"] == "@up:AU" else r["from_addr"],
                  attachments=[a["hash"] for a in db.execute(  # 보고서 HTML 등(issue #102)
-                     "SELECT hash FROM ticket_attachments WHERE ticket_id=? ORDER BY rowid", (r["id"],))],
-                 md={k: md(v) for k, v in body.items() if isinstance(v, str)} if isinstance(body, dict) else {})
+                     "SELECT hash FROM ticket_attachments WHERE ticket_id=? ORDER BY rowid", (r["id"],))])
         inbox.append(t)
     mine = [_row(e, r) for r in db.execute(
         "SELECT * FROM tickets WHERE from_addr='@outer' ORDER BY created_at DESC LIMIT ?", (MINE_LIMIT,))]
@@ -223,7 +219,9 @@ def summary(e):
 
 
 def ticket(e, tid):
-    return e.get("@outer", tid)
+    """티켓 상세 — 화면이 그리도록 body·result의 마크다운을 HTML로 바꾼 것(md·result_md)도 싣는다."""
+    t = e.get("@outer", tid)
+    return {**t, "md": md(t["body"]), "result_md": md(t["result"]) if t["result"] else ""}
 
 
 def _brief(n):
@@ -296,7 +294,9 @@ def _act(e, action, data):
         if not text:
             raise TFError("지시 내용이 비어 있어요")
         refs = [r for r in (data.get("refs") or []) if r]
-        tid = e.send("@outer", e.cfg["leader"], "directive", {"text": text, **({"refs": refs} if refs else {})},
+        title = (data.get("title") or "").strip() or short_title(text)
+        tid = e.send("@outer", e.cfg["leader"], "directive", text, title=title,
+                     data={"text": text, **({"refs": refs} if refs else {})},
                      priority=data.get("priority") or None, refs=refs)
         return {"id": tid}
     if action == "cancel":
@@ -455,7 +455,7 @@ section{background:var(--card);border:1px solid var(--line);border-radius:14px;p
 .t:hover{border-color:var(--acc)}.id{font-weight:800;color:var(--acc);margin-right:4px;cursor:pointer}.t .pg,.pg{display:block;color:var(--ok);font-size:12.5px}.t .tt{display:block;font-size:12.5px;color:var(--sub)}
 .card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px;min-width:0}
 details.card>summary{cursor:pointer;list-style:none}details.card>summary::-webkit-details-marker{display:none}
-details.card>summary .tt{display:block;font-weight:700;margin-top:2px}details.card>summary::after{content:"펼치기 ▾";color:var(--acc);font-size:12.5px;font-weight:700}
+details.card>summary .tt{display:block;font-weight:700;margin-top:2px}details.card>summary .ttl,.ttl{font-size:16px;line-height:1.45}details.card>summary::after{content:"펼치기 ▾";color:var(--acc);font-size:12.5px;font-weight:700}
 details.card[open]>summary::after{content:"접기 ▴"}.card dd.md{white-space:normal}
 .md h4{font-size:14px;margin:10px 0 2px}.md p,.md ul,.md ol{margin:4px 0}.md ul,.md ol{padding-left:20px}
 code{background:var(--soft);border-radius:4px;padding:0 3px;font-size:12.5px}.md pre{white-space:pre;overflow-x:auto;overflow-wrap:normal}.md pre code{padding:0;background:none}
@@ -514,21 +514,18 @@ function chip(t,n){const b=t.blocked_by&&t.blocked_by.length?`<span class="tt">�
  const st=['dropped','cancelled'].includes(t.status)?` <span class="tag warn">${esc(t.status)}</span>`:'';
  return `<a class="t" onclick="openTicket('${esc(t.id)}'${nq(n)})"><span class="id">${esc(t.id)}</span><span class="tag">${esc(t.kind)}</span> <span class="sub">${esc(t.priority)} · ${esc(t.from)}</span>${st}`+
   (t.title?`<span class="tt">${esc(t.title)}</span>`:'')+(t.progress?`<span class="pg">▶ ${esc(t.progress)} <span class="sub">${ts(t.progress_at)}</span></span>`:'')+b+'</a>'}
-const first=s=>String(s||'').split('\n').map(x=>x.replace(/^[\s#>*|-]+/,'').trim()).find(Boolean)||'';
 function renderCounts(d){const n=k=>d.modules.reduce((a,m)=>a+m[k].length,0);
  document.getElementById('counts').innerHTML=`사람 대기 <b>${d.inbox.length}</b> · 처리 중 <b>${n('doing')}</b> · 막힘 <b>${n('blocked')}</b>`}
 let inboxKey='';
 function renderInbox(items){const key=items.map(t=>t.id).join(',');document.getElementById('inbox-n').textContent=`(${items.length})`;
  if(key===inboxKey)return;inboxKey=key;const el=document.getElementById('inbox');
  if(!items.length){el.innerHTML='<p class="sub">대기 중인 것이 없어요.</p>';return}
- el.innerHTML=items.map(t=>{const b=t.body||{},m=t.md||{};
-  const f=[['질문','question'],['추천','recommendation'],['근거','reasons'],['모듈','module'],['요약','summary']].filter(x=>m[x[1]]).map(x=>[x[0],m[x[1]]]);
-  const op=(b.options||[]).map(o=>typeof o==='string'?o:JSON.stringify(o)).join('\n');if(op)f.splice(3,0,['선택지',`<p style="white-space:pre-wrap">${esc(op)}</p>`]);
-  const at=t.attachments||[];if(at.length)f.unshift(['첨부',at.map((h,i)=>`<a href="${B}/api/attachment/${esc(h)}" target="_blank" rel="noopener">첨부 ${i+1} 열기</a>`).join(' · ')]);
+ el.innerHTML=items.map(t=>{const at=t.attachments||[];
+  const al=at.length?`<p>${at.map((h,i)=>`<a href="${B}/api/attachment/${esc(h)}" target="_blank" rel="noopener">첨부 ${i+1} 열기</a>`).join(' · ')}</p>`:'';
   return `<details class="card" data-id="${esc(t.id)}"><summary>${idl(t.id)}
   <span class="tag">${esc(t.kind)}</span> <span class="tag">${esc(t.priority)}</span> <b>${esc(t.via)}</b> <span class="sub">${ts(t.created_at)}</span>
-  <span class="tt">${esc(first(b.question||b.summary)||t.title)}</span></summary>
-  <dl>${f.map(x=>`<dt>${esc(x[0])}</dt><dd class="md">${x[1]}</dd>`).join('')}</dl>
+  <span class="tt ttl">${esc(t.title)}</span></summary>
+  ${al}<div class="md">${t.md||''}</div>
   <div class="chips">${t.choices.map(c=>`<label><input type="radio" name="c-${esc(t.id)}" value="${esc(c)}">${esc(c)}</label>`).join('')}</div>
   <textarea placeholder="결과·조건·코멘트"></textarea><div class="row"><button onclick="answer('${esc(t.id)}')">답하기</button></div></details>`}).join('')}
 function renderDoing(mods){const all=mods.flatMap(m=>m.doing.map(t=>({...t,mod:m.address})));document.getElementById('doing-n').textContent=`(${all.length})`;
@@ -576,9 +573,11 @@ async function openTicket(id,node){const r=await fetch(B+(node?'/api/inner/ticke
  const bl=t.blockers.map(b=>`${idl(b.blocker_id,node)} ${b.resolved_at?esc(b.outcome)+' '+ts(b.resolved_at):'<span class="tag warn">기다리는 중</span>'}`).join('<br>');
  document.getElementById('detail-box').innerHTML=`<div class="row close" style="justify-content:space-between;margin:0;background:var(--card)"><h2 style="margin:0">${esc(t.id)} <span class="tag">${esc(t.kind)}</span> <span class="tag">${esc(t.status)}</span></h2>
  <button class="ghost" onclick="closeDetail()">닫기</button></div>
+ <h2 class="ttl" style="margin:8px 0 2px;font-size:20px">${esc(t.title)}</h2>
  <div class="sub">${esc(t.from_addr)} → ${esc(t.to_addr)} · ${esc(t.priority)} · trace ${esc(t.trace)} · 만든 때 ${ts(t.created_at)} · 바뀐 때 ${ts(t.updated_at)}</div>
  ${t.progress?`<p style="color:var(--ok)">▶ ${esc(t.progress)} <span class="sub">${ts(t.progress_at)}</span></p>`:''}
- <h3>body</h3><pre>${esc(JSON.stringify(t.body,null,2))}</pre>${t.result?`<h3>결과</h3><pre>${esc(t.result)}</pre>`:''}
+ <div class="md">${t.md||''}</div>${t.result?`<h3>결과</h3><div class="md">${t.result_md||''}</div>`:''}
+ ${t.data&&Object.keys(t.data).length?`<details><summary class="sub">data(기계용 값)</summary><pre>${esc(JSON.stringify(t.data,null,2))}</pre></details>`:''}
  ${bl?`<h3>블로커</h3><p>${bl}</p>`:''}${t.refs.length?`<h3>참고</h3><p>${t.refs.map(esc).join(', ')}</p>`:''}
  <h3>진행 스레드</h3>${(t.thread||[]).map(x=>`<div class="th ${esc(x.type)}"><span class="who">${esc(x.author)}</span> <span class="tag${x.type==='error'?' bad':''}">${esc(x.type)}</span> <span class="sub">${ts(x.at)}</span><div class="txt">${esc(x.text)}</div></div>`).join('')||'<p class="sub">없음</p>'}
  ${node?`<p class="sub">안쪽 층(${esc(node)}) — 읽기 전용</p>`:`<textarea id="n-text" placeholder="스레드에 남길 글(여러 줄 가능)"></textarea><div class="row"><button onclick="addNote('${esc(t.id)}')">남기기</button></div>`}

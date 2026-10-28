@@ -58,7 +58,7 @@ class Contract(unittest.TestCase):
 
     def test_approval_must_name_module(self):
         self._edit_home(None, '\n[[accepts]]\nkind = "summary"\n')
-        with self.assertRaisesRegex(TFError, "body.module"):
+        with self.assertRaisesRegex(TFError, "data.module"):
             self.e.update_contract("/DV", "ST", self._decision(False, mid="Leader"))
 
     def test_new_module_install_needs_human(self):

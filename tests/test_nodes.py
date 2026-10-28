@@ -144,7 +144,7 @@ class InnerView(unittest.TestCase):
         todo = next(m for m in b["modules"] if m["address"] == "/Leader")["todo"]
         self.assertEqual([x["id"] for x in todo], [self.tid])
         st, full = self.get(f"/api/inner/ticket/{self.tid}?node=tftf:/DV")
-        self.assertEqual((st, full["body"]["text"]), (200, "안쪽 일"))
+        self.assertEqual((st, full["data"]["text"]), (200, "안쪽 일"))
         self.assertEqual(self.get("/api/inner/board?node=tftf:/DV/Leader")[0], 200)  # 여러 겹도
 
     def test_inner_only_for_descendants_and_no_writes(self):

@@ -8,7 +8,7 @@
 
 1. **한 인터페이스, 모든 층** — 바깥 층은 모듈을 블랙박스로 본다. 모듈은 자기 홈 안에서 같은 플랫폼(런타임)을 다시 띄워 하위 모듈을 둘 수 있다.
 2. **면적 최소** — 주소 · 매니페스트 · 티켓 봉투 · 티켓 API · 기본 서비스(큐·timer·첨부·디렉터리) · 실행 규약. 이 밖은 없다.
-3. **플랫폼은 판단하지 않는다** — 봉투 검사 · 상태 전이 · 전달 · 실행만. 내용(body)의 의미는 받는 모듈이 해석한다.
+3. **플랫폼은 판단하지 않는다** — 봉투 검사 · 상태 전이 · 전달 · 실행만. 내용(body·data)의 의미는 받는 모듈이 해석한다.
    (이 문서에서 **플랫폼 = 엔진**, 즉 버스·런타임·하트비트·연결부를 이루는 코드다. Leader·AU 같은 코어 모듈은 LLM을 쓰더라도 플랫폼이 아니라 **모듈**이다 — 판단은 전부 모듈에 있다.)
 4. **실패에 강하다, 시간은 판단하지 않는다** — 꺼낸 티켓은 그 실행에 묶이고, 실행이 죽으면 자동으로 큐로 돌아온다. "이 일이 너무 오래 걸리나"는 고정값으로 정하지 않는다 — 보낸 쪽이 원하면 `deadline`을 주고, 넘겼을 때 어떻게 할지는 기다리는 쪽이 판단한다(4-1).
 5. **전송 방식 중립** — 연산은 추상으로 정의한다. CLI·HTTP·stdin JSON 바인딩은 참고 구현.
@@ -50,7 +50,7 @@ secrets   = []                     # 필요한 비밀의 이름만. 값은 실�
 
 [[accepts]]                        # 받는 종류(kind) — 이름·형식은 받는 모듈이 정한다
 kind      = "pain"
-schema    = "schemas/pain.json"    # body 검증(JSON Schema)
+schema    = "schemas/pain.json"    # data 검증(JSON Schema)
 
 [[accepts]]
 kind      = "variant-request"
@@ -77,7 +77,7 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
 - **매니페스트는 계약과 내부로 나뉜다(T-0094)** — 엔진은 깨울 때마다 홈의 `module.toml`을 다시 읽는다.
   - **내부**(`run`·`timers`·`prefix`): 바로 반영(`prefix`는 새 티켓부터). 모듈이 자기 실행 방식·내부 구조(taskforce 중첩 포함)를 다시 등록 없이 스스로 바꾼다.
   - **계약**(`accepts`·`secrets`·`id`): 등록값을 쓴다. 홈에서 바꾸면 그 층 Leader에 incident가 가고, 승인 후 등록 담당(DV)이 반영한다 —
-    **받는 종류 추가는 Leader 승인, 빼기·형식 변경·secrets는 사람 승인**. 엔진이 차이와 승인 티켓(done 된 decision, `body.module`)을 기계적으로 확인한다. `id`는 바꿀 수 없다(새 모듈로 설치).
+    **받는 종류 추가는 Leader 승인, 빼기·형식 변경·secrets는 사람 승인**. 엔진이 차이와 승인 티켓(done 된 decision, `data.module`)을 기계적으로 확인한다. `id`는 바꿀 수 없다(새 모듈로 설치).
 
 ### 2-2. 모듈 홈의 규칙 문서 — R&R · 규칙 · 목표 · 플레이북 (issue #54)
 
@@ -103,14 +103,14 @@ flowchart TD
 ```
 
 - **R&R 지키기**(계약과 같은 방식): 설치·처음 등록 때 홈의 `CHARTER.md`를 엔진이 등록본으로 저장한다(`module.charter_registered`). 다시 등록해도 덮어쓰지 않는다.
-  홈에서 고쳐도 등록본을 쓰고, 그 층 Leader에 incident를 보낸다(`module.charter_drift`, 같은 내용이면 한 번, body.kind = `charter_drift`).
+  홈에서 고쳐도 등록본을 쓰고, 그 층 Leader에 incident를 보낸다(`module.charter_drift`, 같은 내용이면 한 번, data.kind = `charter_drift`).
   등록본이 바뀌면(반영·업그레이드) 그 모듈의 끝나지 않은 이 incident는 엔진이 취소한다(이미 꺼냈으면 취소 요청).
-- **R&R 변경 승인**: 그 층 Leader가 done 한 `decision`(또는 `@up`으로 올라간 decision)에 `body.module`과 `body.charter`가 있어야 한다.
-  `body.charter` = 승인한 `CHARTER.md` 전문 또는 sha256 앞 12자 이상 — 엔진이 반영할 내용과 같은지 확인한다(승인한 것과 다른 내용이 들어가지 않게).
+- **R&R 변경 승인**: 그 층 Leader가 done 한 `decision`(또는 `@up`으로 올라간 decision)에 `data.module`과 `data.charter`가 있어야 한다.
+  `data.charter` = 승인한 `CHARTER.md` 전문 또는 sha256 앞 12자 이상 — 엔진이 반영할 내용과 같은지 확인한다(승인한 것과 다른 내용이 들어가지 않게).
   **Leader 자신의 R&R은 사람 승인**(`@up`). 반영은 등록 담당이 `update_charter`로, 그러면 엔진이 `module.charter_updated`(누가·승인 티켓·sha256·첫 줄 요약)를 남긴다.
   **Leader는 이 사건을 사람에게 가는 보고(매일 보고 또는 `@up` report)에 반드시 넣는다.**
 - **옛 설치본 옮기기**: `CHARTER.md` 없이 설치된 모듈은 R&R 없이 동작한다. 홈에 `CHARTER.md`를 두면 incident(`first: true`)가 가고,
-  Leader 승인 뒤 `update_charter`가 첫 등록을 한다. 팩에 `CHARTER.md`가 생긴 경우 `install --upgrade`도 같은 승인(`body.charter`)으로 등록본을 바꾼다.
+  Leader 승인 뒤 `update_charter`가 첫 등록을 한다. 팩에 `CHARTER.md`가 생긴 경우 `install --upgrade`도 같은 승인(`data.charter`)으로 등록본을 바꾼다.
 - **규칙·목표**: 모듈이 홈에서 바로 고친다. 엔진은 깨울 때마다 비교해 바뀌었으면 `module.rules_changed`·`module.goals_changed`(글자 수·첫 줄 요약)를 남긴다 — Leader·AU가 본다.
 - **안쪽 층**(8절): 연결부가 바깥 `rules`의 `inheritable`(바깥 쌓인 규칙 + 이 모듈의 R&R + 이 모듈의 규칙)을 안쪽 `rules.inherited.md`로,
   `goals`를 안쪽 `goals.inherited.md`로 내려 준다. 안쪽 Leader에 `GOALS.md`가 없으면 이것이 기본 목표가 된다.
@@ -128,9 +128,11 @@ flowchart TD
 | `status` | todo · doing · done · dropped · cancelled | 전이 규칙(4절) |
 | `blockers` | **이 티켓이 끝나기를 기다리는 다른 티켓들(여러 개 가능)** — 같은 층의 어느 모듈 큐에 있든. **전부** 끝나야 이 티켓을 다시 꺼낼 수 있다 | 이 티켓의 주인(받는 쪽) |
 | `refs` | (선택) 이 티켓이 기대는 **전제** 티켓들 — 그 티켓이 취소·포기·대체되면 "전제 변경" 알림(4-2) | 보낸 쪽 |
-| `body` | 내용 — 받는 쪽 스키마로 검증, 의미는 받는 쪽이 해석 | 보낸 쪽 |
+| `title` | **필수.** 한 줄 요약(무엇을, 왜) — 줄바꿈 없이 80자까지(issue #105) | 보낸 쪽 |
+| `body` | **필수.** 사람과 모듈이 함께 읽는 **마크다운 글** — 배경·할 일·근거. 비어 있으면 안 된다 | 보낸 쪽 |
+| `data` | (선택) 기계가 읽는 JSON 값(번호·해시·옵션 등) — **받는 쪽 스키마로 검증**, 의미는 받는 쪽이 해석. 없으면 `{}` | 보낸 쪽 |
 | `attachments` | 첨부 참조 목록 | 보낸 쪽 |
-| `result` | 완료·포기 결과 요약 — 받는 쪽은 항상 적는다 | 받는 쪽 |
+| `result` | 완료·포기 결과 — 마크다운 글, **첫 줄은 한 문장 요약**. 받는 쪽은 항상 적는다 | 받는 쪽 |
 | `progress` · `progress_at` | doing 중 "지금 하는 일" 한 줄(최대 200자, 줄바꿈 없음)과 갱신 시각. 갱신할 때마다 log에 `progress`로 쌓여 이력이 되고, 끝나면(done·dropped·cancelled) 비운다(issue #37) | 받는 쪽(주인) |
 | `log` | 이 티켓에 붙는 사건 기록 — **블로커가 해소되면 그 티켓의 결과·첨부가 여기 복사된다** | 플랫폼 |
 | `thread` | **진행 스레드** — 사람·모듈이 읽는 글을 시간순으로 이어 쓴 기록(issue #46). 항목 = `seq`·`at`·`author`·`type`(`note`·`progress`·`error`·`system`)·`text`(여러 줄, 최대 4000자). 이어 쓰기만 되고 고치거나 지울 수 없다. 엔진이 실행 시작·끝, 상태 전이, 블로커, 기한, 실패와 그 에러를 자동으로 붙인다(DATA 2절) | 주인·보낸 쪽(`note`), 사람, 플랫폼 |
@@ -138,6 +140,12 @@ flowchart TD
 | `run` | 이 티켓을 잡고 있는 실행 ID(doing일 때) | 플랫폼 |
 | `deadline` | (선택) 보낸 쪽의 희망 기한 — 넘겨도 멈추지 않는다(4-1) | 보낸 쪽 |
 | `created_at` · `started_at` · `updated_at` | 시각 | 플랫폼 |
+
+**글과 값을 나눈다(issue #105)** — 사람이 읽을 것은 `title`·`body`, 기계가 읽을 것은 `data`에 둔다.
+플랫폼은 형식만 본다: `title`이 비었거나 여러 줄이거나 80자를 넘으면, `body`가 비었으면 거절한다. 글을 잘 썼는지는 판단하지 않는다(원칙 3).
+- **옛 형식**: `title`·`body` 없이 JSON만 보내면(옛 `body`가 JSON이던 호출) 그 값을 `data`로 보고, `title`·`body`를 data에서 채운다
+  — `title`은 `title`·`summary`·`question`·`text`·`reason`·`problem`·`action` 칸 중 처음 있는 것의 첫 줄(없으면 "<kind> 티켓"),
+  `body`는 data의 칸을 마크다운 목록으로. issue #105 이전에 만든 티켓도 엔진이 처음 열 때 같은 규칙으로 옮긴다.
 
 **종류(kind)는 전부 받는 모듈의 어휘** — 플랫폼은 형식(스키마)만 검사한다(T-0014). 플랫폼이 미리 정해 둔 종류는 없다.
 - **timer**: 때가 되면 `@timer`가 보낸 티켓이 내 backlog에 들어온다. kind = 구독 이름(예 `retro`).
@@ -224,11 +232,11 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `progress(id, text)` | 진행 상태 한 줄 갱신 — 주인만, doing일 때만. 이전 값들은 log와 스레드(`progress` 항목)에 남는다(`tf progress <id> "<한 줄>"`) |
 | `note(id, text)` | 진행 스레드에 글 이어 쓰기 — 그 티켓의 주인·보낸 쪽만(사람은 어느 티켓이든), 여러 줄, 최대 4000자. 끝난 티켓에도 쓸 수 있다. 관찰 기록에 `ticket.note`(작성자·종류·첫 줄만)(`tf note <id> "<글>"`, issue #46) |
 | `logs(run)` | 실행 로그 전문(stdout·stderr, 아주 길면 끝부분) — 그 실행의 모듈·그 층 Leader·AU만(`tf logs <R-…>`, 사람은 `taskforce logs <project> <R-…>`) |
-| `done(id, result, attachments?)` · `drop(id, reason)` | 끝내기 · 포기 |
+| `done(id, result, attachments?)` · `drop(id, reason)` | 끝내기 · 포기 — result는 마크다운, 첫 줄은 한 문장 요약(`tf done <id> --result-file <파일>`도 된다) |
 | `block(id, ticket)` · `unblock(id, ticket)` | 이미 있는 티켓을 블로커로 걸기 · 풀기 |
-| `send(to, kind, body, blocks?, priority?, attachments?, deadline?)` | 보내기(`to`의 매니페스트로 kind·schema 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에 |
-| `escalate(body, blocks?)` | `send(@up, decision, …)`의 줄임 — Leader만 |
-| `amend(id, body?, priority?, deadline?, refs?, attachments?)` | 고치기(refs·attachments는 준 목록으로 통째로 바꿈) — todo면 바로 반영, doing이면 "변경 요청"으로 log에 붙이고 주인을 깨움(반영 여부는 주인이) |
+| `send(to, kind, title, body, data?, blocks?, priority?, attachments?, deadline?)` | 보내기(`to`의 매니페스트로 kind 검사, data를 schema로 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에. CLI: `tf send /DV engine-fix --title "…" --body-file note.md --data '{"issue": 94}'`(`--body-file -`이면 표준 입력) |
+| `escalate(title, body, data?, blocks?)` | `send(@up, decision, …)`의 줄임 — Leader만 |
+| `amend(id, title?, body?, data?, priority?, deadline?, refs?, attachments?)` | 고치기(준 것만 바꾸고, refs·attachments는 준 목록으로 통째로 바꿈) — todo면 바로 반영, doing이면 "변경 요청"으로 log에 붙이고 주인을 깨움(반영 여부는 주인이) |
 | `cancel(id, reason)` | 취소 — todo면 바로 cancelled, doing이면 "취소 요청"(주인이 정리 후 drop) |
 | `supersede(id, 새 티켓 내용)` | 바꿔 끼우기 — 새 티켓을 만들고 옛 티켓을 cancelled, 걸려 있던 블로커는 새 티켓으로 옮김 |
 | `get(id)` | 내가 보냈거나 받은 티켓 조회(`log`·`thread` 포함) |
@@ -300,7 +308,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 **원칙: 티켓을 끝낼 수 있는 건 그 티켓의 주인뿐이다.** 바깥에서 주인은 M3이고, M3 안에서 M3를 대표하는 것은 **안쪽 Leader**다. 그래서 바깥 티켓의 완료는 안쪽 Leader가 결정한다.
 
 ```
-바깥 T(to M3) 도착 → 연결부가 안쪽 Leader inbox에 거울 T′ 생성 (우선순위·body·첨부·trace 그대로)
+바깥 T(to M3) 도착 → 연결부가 안쪽 Leader inbox에 거울 T′ 생성 (우선순위·title·body·data·첨부·trace 그대로)
 안쪽 Leader가 T′를 꺼냄 → 직접 처리하거나, 하위 모듈에 t1·t2를 던지고 T′의 블로커로 건다 (3-1 규칙 그대로)
 t1·t2 종료 → T′ 블로커 해소(결과가 T′ log에) → 안쪽 Leader가 T′를 다시 꺼내 결과를 합쳐 done
 T′ done → 연결부가 T를 done (결과·첨부 그대로) → 바깥에서 T를 블로커로 건 티켓들이 풀림

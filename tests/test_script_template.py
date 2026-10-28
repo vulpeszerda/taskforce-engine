@@ -48,10 +48,12 @@ class ScriptTemplateTest(unittest.TestCase):
         self.assertIn("work", m["accepts"])
 
     def test_improve_forwarded_to_code_owner_from_charter(self):
-        body = {"observation": "o", "suggestion": "s"}
-        code, c = self.run_with([{"id": "XX-1", "kind": "improve", "body": body}])
+        t = {"id": "XX-1", "kind": "improve", "title": "개선 제안", "body": "## 관찰\n\no",
+             "data": {"observation": "o", "suggestion": "s"}}
+        code, c = self.run_with([t])
         self.assertEqual(code, 0)
-        self.assertIn(("send", {"to": "/DV", "kind": "improve", "body": body, "refs": ["XX-1"]}), c.calls)
+        self.assertIn(("send", {"to": "/DV", "kind": "improve", "title": t["title"], "body": t["body"],
+                                "data": t["data"], "refs": ["XX-1"]}), c.calls)
         done = [a for op, a in c.calls if op == "done"]
         self.assertEqual(done[0]["id"], "XX-1")
         self.assertIn("/DV", done[0]["result"])
@@ -59,7 +61,7 @@ class ScriptTemplateTest(unittest.TestCase):
     def test_missing_owner_drops_improve(self):
         with open("CHARTER.md", "w", encoding="utf-8") as f:
             f.write("# R&R\n")
-        code, c = self.run_with([{"id": "XX-2", "kind": "improve", "body": {}}])
+        code, c = self.run_with([{"id": "XX-2", "kind": "improve", "title": "개선 제안", "body": "본문", "data": {}}])
         self.assertEqual(code, 1)
         self.assertFalse([1 for op, _ in c.calls if op == "send"])
         self.assertTrue([1 for op, a in c.calls if op == "drop" and a["id"] == "XX-2"])

@@ -23,9 +23,10 @@ def owner():
 
 
 def forward_improve(c, t):
-    """개선 제안을 코드 담당에게 넘긴다 — 같은 body, 근거로 원래 티켓을 refs에."""
+    """개선 제안을 코드 담당에게 넘긴다 — 같은 title·body·data, 근거로 원래 티켓을 refs에."""
     to = owner()
-    tid = c.call("send", to=to, kind="improve", body=t.get("body") or {}, refs=[t["id"]])
+    tid = c.call("send", to=to, kind="improve", title=t["title"], body=t["body"], data=t.get("data") or {},
+                 refs=[t["id"]])
     return f"코드 담당 {to}에 넘김({tid})"
 
 
