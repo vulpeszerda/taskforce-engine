@@ -15,7 +15,7 @@
 
 ## 레포 지도
 ```
-taskforce/        # 엔진(core·store·runner·server·bridge·cron·humanboard) · CLI(taskforce, tf) · sdk/(claude 모듈 템플릿)
+taskforce/        # 엔진(core·store·runner·server·bridge·cron·humanboard·dashboard) · CLI(taskforce, tf) · sdk/(claude 모듈 템플릿)
   packs/          #   코어 6모듈 기본 틀(Leader·AU·AR·DV·ST·LN) — 패키지 데이터. taskforce install <project> <이름>으로 인스턴스 홈에 복사
 tests/            # PYTHONPATH=.:tests python3 -m unittest discover -s tests
 docs/             # 설계 기준 문서

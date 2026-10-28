@@ -13,6 +13,7 @@ tf를 개선하는 인스턴스 **tftf**(`~/workspace/tftf`)가 이 레포의 is
 | `taskforce/runner.py` | ⑥ 실행기(oneshot) — 토큰·환경변수 주입, 종료 처리, 실패 규칙 |
 | `taskforce/manifest.py` · `schema.py` | module.toml 읽기 · body 검증(JSON Schema 부분집합) |
 | `taskforce/client.py` · `cli.py` | 모듈용 클라이언트 · CLI `taskforce` / `tf` |
+| `taskforce/dashboard.py` · `humanboard.py` | 사람 창구 — 티켓 대시보드(로컬 웹) · 사람의 답 처리 규칙 |
 | `taskforce/sdk/claude.py` | (SDK) headless claude 러너 — 격리(`--setting-sources ""` 등), 멈춤 감지, 사용량 수집 |
 | `taskforce/sdk/agent_module.py` | (SDK) claude 에이전트 모듈 템플릿 — `command = [python, "-m", "taskforce.sdk.agent_module"]`, 역할은 모듈 루트 `MODULE.md` |
 | `taskforce/bridge.py` | 연결부 — 안쪽 층을 품은 daemon 모듈의 진입점(`python -m taskforce.bridge`, 설정은 모듈 루트의 `inner.toml`) |
@@ -42,9 +43,26 @@ taskforce run <project>                           # 엔진 시작(한 층 = 프�
 taskforce human <project> send "시장 조사해줘"     # 사람 → Leader (directive)
 taskforce human <project> inbox                   # 최상위 @up이 사람에게 온 것
 taskforce human <project> answer T-000012 "채택"   # 답하면 기다리던 티켓의 블로커가 풀림
-taskforce human <project> board --out board.html  # 결정 보드 HTML(대기 결정·보고, 내가 맡긴 일, 처리됨)
-taskforce human <project> apply answers.txt       # 보드의 "답변 모아 복사" 텍스트를 한 번에 처리
+taskforce human <project> apply answers.txt       # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
+taskforce dashboard <project> [--port 8787]       # 티켓 대시보드 — http://127.0.0.1:8787/
 ```
+
+### 대시보드 (issue #39)
+
+`taskforce dashboard <project>`는 사람이 필요할 때 띄우는 로컬 웹 화면이다(엔진 하트비트가 띄우지 않는다). 사람용 티켓 처리 창구로,
+옛 정적 HTML 결정 보드(`human board`)를 대신한다. 엔진(`taskforce run`)과 따로 떠도 같은 `tickets.db`를 본다.
+
+| 화면 | 할 수 있는 것 |
+|---|---|
+| 사람 inbox | Leader·AU가 올린 결정(`decision`)·보고(`report`)에 답한다 — 결정은 채택·수정 채택·기각·보류, 보고는 확인 + 코멘트. 답하면 기다리던 티켓의 블로커가 풀린다(`human apply`와 같은 규칙, 보류는 코멘트만 남김) |
+| 새 지시 | Leader에게 `directive`를 보낸다(참고 티켓·우선순위 선택) |
+| 보드 | 모듈마다 한 줄, 열은 할 일(todo)·하는 중(doing)·막힘(블로커가 남은 todo)·끝남(최근 5개). doing 티켓은 `progress` 한 줄이 3초마다 갱신된다. 모듈 멈춤·재개 버튼 |
+| 내가 보낸 지시 | 상태·결과를 보고, 끝나지 않은 지시를 취소한다(doing이면 취소 요청만 남김) |
+| 티켓 상세 | 티켓을 누르면 body·결과·블로커·참고·이력(log, progress 이력 포함) |
+
+- 기본은 `127.0.0.1`에만 연다. 외부 공개는 별도 결정이다.
+- 모든 처리는 사람(`@outer`) 이름으로 엔진 규칙을 그대로 거친다. 처리 요청(POST)은 전용 헤더와 JSON 본문을 요구하고 Host를 확인한다 — 다른 웹사이트가 브라우저를 통해 몰래 보내는 요청을 막는다.
+- 외부 의존 없이 파이썬 표준 라이브러리 + 정적 HTML/JS 한 장(`taskforce/dashboard.py`). JSON API는 그 파일 머리 주석 참고.
 
 모듈 안에서는 `tf next · take · done · send <to> <kind> <json> --blocks <id>` 등(환경변수 `TF_API`·`TF_TOKEN` 자동).
 `curl --unix-socket`으로도 같은 API를 부를 수 있다 — 파이썬이 아닌 모듈도 된다(tests/test_flow.py의 bash 모듈).
@@ -94,5 +112,5 @@ cron은 **엔진이 도는 머신의 지역 시각** 기준이고, 범위·목�
 - 연결부의 첨부 전달 — 안쪽·바깥 층 사이에 결과 텍스트만 넘기고 첨부는 넘기지 않는다(`bridge.py`)
 - 샌드박스·네트워크 차단 — 다른 모듈 홈·DB 파일 보호는 "실수 방지" 수준의 약속(ENGINE.md 4·10절, OPERATIONS D8)
 - 여러 기계에 나눠 돌리기, 사용량 제한(ENGINE.md 10절, T-0061)
-- 사람 창구의 Discord 연동 — 지금은 CLI + HTML 결정 보드(OPERATIONS D10, ENGINE.md 7절)
+- 사람 창구의 Discord 연동 — 지금은 CLI + 로컬 대시보드(OPERATIONS D10, ENGINE.md 7절)
 - SDK의 codex·grok 어댑터 — 지금은 headless claude 러너만(OPERATIONS D7)

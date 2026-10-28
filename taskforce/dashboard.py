@@ -1,0 +1,280 @@
+"""티켓 대시보드(issue #39) — 진행 상태를 보고 그 자리에서 처리하는 사람용 창구.
+
+`taskforce dashboard <project> [--port 8787]`로 사람이 필요할 때 띄운다(하트비트가 돌리지 않는다 — 엔진 #20과 같은 경계).
+기본은 127.0.0.1에만 연다. 외부 공개는 별도 결정이다.
+화면은 정적 HTML/JS 한 장이고, 아래 JSON API를 짧은 주기로 불러 doing 티켓의 progress를 갱신한다.
+
+    GET  /api/board            모듈별 티켓(todo·doing·막힘·끝남), 사람 inbox, 내가 보낸 지시
+    GET  /api/ticket/<id>      티켓 상세(body·blockers·refs·log)
+    POST /api/answer           {id, choice, note}      사람에게 온 결정·보고에 답하기(human apply와 같은 규칙)
+    POST /api/send             {text, refs, priority}  Leader에게 새 지시
+    POST /api/cancel           {id, reason}            내가 보낸 지시 취소
+    POST /api/pause|resume     {module, reason}        모듈 멈춤·재개(issue #27)
+
+모든 처리는 사람(@outer) 이름으로 엔진 API를 그대로 부른다 — 권한 규칙은 엔진이 지킨다.
+POST는 X-Taskforce 헤더와 JSON 본문을 요구하고 Host를 확인한다(다른 사이트가 브라우저를 통해 보내는 요청 차단).
+"""
+import json
+import re
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import humanboard
+from .core import TFError
+
+HOST = "127.0.0.1"
+DONE_PER_MODULE = 5
+MINE_LIMIT = 20
+TERMINAL = ("done", "dropped", "cancelled")
+_TID = re.compile(r"^[A-Z][A-Z0-9]*-\d+$")
+
+
+def _title(body, limit=120):
+    """티켓 한 줄 제목 — body에서 사람이 읽을 만한 필드를 고른다."""
+    for k in ("title", "question", "summary", "text", "problem", "action"):
+        v = body.get(k) if isinstance(body, dict) else None
+        if isinstance(v, str) and v.strip():
+            v = " ".join(v.split())
+            return v if len(v) <= limit else v[:limit - 1] + "…"
+    return ""
+
+
+def _row(e, r):
+    body = json.loads(r["body"])
+    blocked = e.store.open_blockers(r["id"]) if r["status"] not in TERMINAL else []
+    return {"id": r["id"], "from": r["from_addr"], "to": r["to_addr"], "kind": r["kind"], "priority": r["priority"],
+            "status": r["status"], "title": _title(body), "progress": r["progress"], "progress_at": r["progress_at"],
+            "blocked_by": blocked, "result": r["result"], "created_at": r["created_at"], "updated_at": r["updated_at"]}
+
+
+def column(t):
+    """보드의 열 — todo / doing / blocked(막힘) / closed(끝남)."""
+    if t["status"] in TERMINAL:
+        return "closed"
+    if t["status"] == "todo" and t["blocked_by"]:
+        return "blocked"
+    return t["status"]
+
+
+def board(e):
+    db = e.store.db
+    cols = ("todo", "doing", "blocked", "closed")
+    mods = {"/" + m["id"]: {"address": "/" + m["id"], "summary": m["manifest"].get("summary", ""),
+                            "paused": e.paused(m["id"]) or False, **{c: [] for c in cols}} for m in e.store.modules()}
+    for r in db.execute("SELECT * FROM tickets WHERE status IN ('todo','doing') AND to_addr NOT IN ('@up','@up:AU') "
+                        "ORDER BY priority, created_at"):
+        t = _row(e, r)
+        # 모듈이 아닌 주소(빠진 모듈 등)도 보이게 — 멈춤 버튼은 없다(paused=None)
+        mods.setdefault(t["to"], {"address": t["to"], "summary": "", "paused": None, **{c: [] for c in cols}})
+        mods[t["to"]][column(t)].append(t)
+    for addr, m in mods.items():
+        m["closed"] = [_row(e, r) for r in db.execute(
+            "SELECT * FROM tickets WHERE to_addr=? AND status IN ('done','dropped','cancelled') "
+            "ORDER BY updated_at DESC LIMIT ?", (addr, DONE_PER_MODULE))]
+    inbox = []
+    for r in db.execute("SELECT * FROM tickets WHERE to_addr IN ('@up','@up:AU') AND status IN ('todo','doing') "
+                        "ORDER BY priority, created_at"):
+        t = _row(e, r)
+        t.update(body=json.loads(r["body"]), choices=list(humanboard.choices(r["kind"])),
+                 via="AU 직통" if r["to_addr"] == "@up:AU" else r["from_addr"])
+        inbox.append(t)
+    mine = [_row(e, r) for r in db.execute(
+        "SELECT * FROM tickets WHERE from_addr='@outer' ORDER BY created_at DESC LIMIT ?", (MINE_LIMIT,))]
+    return {"layer": e.cfg["layer"], "leader": e.cfg["leader"], "now": time.time(),
+            "modules": list(mods.values()), "inbox": inbox, "mine": mine}
+
+
+def ticket(e, tid):
+    return e.get("@outer", tid)
+
+
+def act(e, action, data):
+    """처리 하나 — 사람(@outer) 이름으로 엔진을 부른다. 실패는 TFError."""
+    if action == "answer":
+        t = e.store.ticket(str(data.get("id", "")))
+        if not t or t["to_addr"] not in ("@up", "@up:AU"):
+            raise TFError("사람에게 온 티켓이 아니에요")
+        choice = data.get("choice")
+        if choice not in humanboard.choices(t["kind"]):
+            raise TFError(f"{t['kind']}에는 {list(humanboard.choices(t['kind']))} 중 하나로 답해요")
+        c, how = humanboard.answer(e, t["id"], choice, data.get("note", ""))
+        if c == "건너뜀":
+            raise TFError(how)
+        return {"id": t["id"], "choice": c, "done": how}
+    if action == "send":
+        text = (data.get("text") or "").strip()
+        if not text:
+            raise TFError("지시 내용이 비어 있어요")
+        refs = [r for r in (data.get("refs") or []) if r]
+        tid = e.send("@outer", e.cfg["leader"], "directive", {"text": text, **({"refs": refs} if refs else {})},
+                     priority=data.get("priority") or None, refs=refs)
+        return {"id": tid}
+    if action == "cancel":
+        t = e.cancel("@outer", str(data.get("id", "")), data.get("reason", ""))
+        return {"id": t["id"], "status": t["status"]}
+    if action in ("pause", "resume"):
+        return getattr(e, action)("@outer", str(data.get("module", "")).lstrip("/"), data.get("reason", ""))
+    raise TFError(f"모르는 처리예요: {action}")
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version = "taskforce-dashboard"
+
+    def log_message(self, fmt, *args):  # 요청마다 찍지 않는다
+        pass
+
+    def _send(self, code, payload, ctype="application/json; charset=utf-8"):
+        data = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False, default=str).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _host_ok(self):
+        port = self.server.server_address[1]
+        return self.headers.get("Host", "") in {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    def do_GET(self):
+        if not self._host_ok():
+            return self._send(403, {"error": "허용되지 않은 Host예요"})
+        e = self.server.engine
+        try:
+            if self.path in ("/", "/index.html"):
+                return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
+            if self.path == "/api/board":
+                return self._send(200, board(e))
+            m = re.match(r"^/api/ticket/([^/?]+)$", self.path)
+            if m and _TID.match(m.group(1)):
+                return self._send(200, ticket(e, m.group(1)))
+            return self._send(404, {"error": "없는 경로예요"})
+        except TFError as ex:
+            return self._send(400, {"error": str(ex)})
+
+    def do_POST(self):
+        if not self._host_ok():
+            return self._send(403, {"error": "허용되지 않은 Host예요"})
+        if self.headers.get("X-Taskforce") != "dashboard" or \
+                not self.headers.get("Content-Type", "").startswith("application/json"):
+            return self._send(403, {"error": "대시보드 화면에서 보낸 요청이 아니에요"})
+        m = re.match(r"^/api/(answer|send|cancel|pause|resume)$", self.path)
+        if not m:
+            return self._send(404, {"error": "없는 경로예요"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            data = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError
+        except ValueError:
+            return self._send(400, {"error": "본문이 JSON 객체가 아니에요"})
+        try:
+            return self._send(200, act(self.server.engine, m.group(1), data))
+        except TFError as ex:
+            return self._send(400, {"error": str(ex)})
+
+
+class Dashboard(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, engine, port=8787):
+        self.engine = engine
+        super().__init__((HOST, port), _Handler)
+
+    @property
+    def url(self):
+        return f"http://{HOST}:{self.server_address[1]}/"
+
+
+PAGE = r"""<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>taskforce 대시보드</title><style>
+:root{--bg:#f6f6f3;--card:#fff;--ink:#1d1d1f;--sub:#62666b;--line:#e2e2dd;--soft:#f0f0ec;--acc:#2f6fed;--acc-soft:#e8f0ff;--ok:#1f8a5b;--warn:#b7791f;--bad:#c53030}
+@media (prefers-color-scheme: dark){:root{--bg:#131315;--card:#1c1c1f;--ink:#ececee;--sub:#a2a2aa;--line:#2f2f35;--soft:#25252a;--acc:#7ea6ff;--acc-soft:#1c2740;--ok:#6fd3a0;--warn:#f6c26b;--bad:#ff8a8a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+.wrap{max-width:1280px;margin:0 auto;padding:24px 18px 80px}h1{font-size:22px;margin:4px 0}h2{font-size:17px;margin:0 0 8px}.sub{color:var(--sub);font-size:12.5px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-top:16px}
+.tag{font-size:11.5px;padding:1px 8px;border-radius:999px;background:var(--acc-soft);color:var(--acc);font-weight:700;white-space:nowrap}
+.tag.warn{background:transparent;border:1px solid var(--warn);color:var(--warn)}.tag.bad{background:transparent;border:1px solid var(--bad);color:var(--bad)}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--sub);font-size:12px;font-weight:700}
+td.col{width:22%}.mod{font-weight:800}.t{display:block;border:1px solid var(--line);border-radius:10px;padding:5px 8px;margin:0 0 6px;cursor:pointer;background:var(--card)}
+.t:hover{border-color:var(--acc)}.t .id{font-weight:800;color:var(--acc);margin-right:4px}.t .pg{display:block;color:var(--ok);font-size:12.5px}.t .tt{display:block;font-size:12.5px;color:var(--sub)}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px}.card dt{font-weight:700;color:var(--sub);font-size:12px;margin-top:4px}.card dd{margin:0;white-space:pre-wrap}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.chips label{cursor:pointer;font-size:13px;border:1px solid var(--line);border-radius:999px;padding:3px 11px}
+.chips input{display:none}.chips label:has(input:checked){border-color:var(--acc);background:var(--acc-soft);color:var(--acc);font-weight:800}
+textarea,input[type=text],select{width:100%;font:inherit;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:6px 8px}textarea{min-height:52px}
+button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:6px 14px;cursor:pointer;background:var(--acc);color:#fff}button.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc);padding:2px 10px;font-size:12px}
+.row{display:flex;gap:8px;align-items:center;margin-top:8px}#msg{position:fixed;right:16px;bottom:16px;background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:10px;display:none}
+#detail{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto}
+#detail .box{background:var(--card);border-radius:14px;padding:18px 20px;max-width:820px;width:100%}pre{white-space:pre-wrap;background:var(--soft);border-radius:8px;padding:8px;font-size:12.5px;margin:4px 0}
+.log td{font-size:12.5px}
+</style></head><body><div class="wrap">
+<span class="tag" id="layer"></span> <span class="sub" id="upd"></span>
+<h1>taskforce 대시보드</h1><p class="sub">티켓 진행 상태를 보고, 사람에게 온 결정·보고에 답하고, Leader에게 지시를 보내요. 몇 초마다 저절로 새로 고쳐요.</p>
+<section><h2>사람 inbox <span class="sub" id="inbox-n"></span></h2><div id="inbox"></div></section>
+<section><h2>새 지시 → <span id="leader"></span></h2><textarea id="d-text" placeholder="무엇을, 왜"></textarea>
+<div class="row"><input type="text" id="d-refs" placeholder="참고 티켓(쉼표로, 선택)" style="max-width:260px">
+<select id="d-pri" style="max-width:120px"><option value="">우선순위</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option></select>
+<button onclick="sendDirective()">보내기</button></div></section>
+<section><h2>보드</h2><table><thead><tr><th>모듈</th><th>할 일(todo)</th><th>하는 중(doing)</th><th>막힘</th><th>끝남(최근)</th></tr></thead><tbody id="board"></tbody></table></section>
+<section><h2>내가 보낸 지시</h2><table><thead><tr><th>티켓</th><th>지시</th><th>상태</th><th>결과</th><th></th></tr></thead><tbody id="mine"></tbody></table></section>
+</div><div id="detail" onclick="if(event.target===this)this.style.display='none'"><div class="box" id="detail-box"></div></div><div id="msg"></div>
+<script>
+const H={'Content-Type':'application/json','X-Taskforce':'dashboard'};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ts=v=>v?new Date(v*1000).toLocaleString('ko-KR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+const ST={done:'',dropped:'warn',cancelled:'warn',todo:'',doing:''};
+function toast(t){const m=document.getElementById('msg');m.textContent=t;m.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>m.style.display='none',3500)}
+async function post(path,data){const r=await fetch('/api/'+path,{method:'POST',headers:H,body:JSON.stringify(data)});const j=await r.json();
+ if(!r.ok){toast('거절: '+j.error);throw new Error(j.error)}return j}
+function chip(t){const b=t.blocked_by&&t.blocked_by.length?`<span class="tt">막힘: ${esc(t.blocked_by.join(', '))}</span>`:'';
+ const st=['dropped','cancelled'].includes(t.status)?` <span class="tag warn">${esc(t.status)}</span>`:'';
+ return `<a class="t" onclick="openTicket('${esc(t.id)}')"><span class="id">${esc(t.id)}</span><span class="tag">${esc(t.kind)}</span> <span class="sub">${esc(t.priority)} · ${esc(t.from)}</span>${st}`+
+  (t.title?`<span class="tt">${esc(t.title)}</span>`:'')+(t.progress?`<span class="pg">▶ ${esc(t.progress)} <span class="sub">${ts(t.progress_at)}</span></span>`:'')+b+'</a>'}
+let inboxKey='';
+function renderInbox(items){const key=items.map(t=>t.id).join(',');document.getElementById('inbox-n').textContent=`(${items.length})`;
+ if(key===inboxKey)return;inboxKey=key;const el=document.getElementById('inbox');
+ if(!items.length){el.innerHTML='<p class="sub">대기 중인 것이 없어요.</p>';return}
+ el.innerHTML=items.map(t=>{const b=t.body||{};const f=[['질문',b.question],['추천',b.recommendation],['근거',b.reasons],
+  ['선택지',(b.options||[]).map(o=>typeof o==='string'?o:JSON.stringify(o)).join('\n')],['모듈',b.module],['요약',b.summary]].filter(x=>x[1]);
+  return `<div class="card" data-id="${esc(t.id)}"><span class="t" style="display:inline;border:0;padding:0" onclick="openTicket('${esc(t.id)}')"><span class="id">${esc(t.id)}</span></span>
+  <span class="tag">${esc(t.kind)}</span> <span class="tag">${esc(t.priority)}</span> <b>${esc(t.via)}</b> <span class="sub">${ts(t.created_at)}</span>
+  <dl>${f.map(x=>`<dt>${esc(x[0])}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl>
+  <div class="chips">${t.choices.map(c=>`<label><input type="radio" name="c-${esc(t.id)}" value="${esc(c)}">${esc(c)}</label>`).join('')}</div>
+  <textarea placeholder="결과·조건·코멘트"></textarea><div class="row"><button onclick="answer('${esc(t.id)}')">답하기</button></div></div>`}).join('')}
+function renderBoard(mods){document.getElementById('board').innerHTML=mods.map(m=>{const p=m.paused;
+ const pb=p===null?'':p?`<span class="tag bad">멈춤</span> <button class="ghost" onclick="toggle('${esc(m.address)}','resume')">재개</button><div class="sub">${esc(p.by||'')} ${esc(p.reason||'')}</div>`
+  :`<button class="ghost" onclick="toggle('${esc(m.address)}','pause')">멈춤</button>`;
+ return `<tr><td><div class="mod">${esc(m.address)}</div><div class="sub">${esc(m.summary||'')}</div>${pb}</td>`+
+  ['todo','doing','blocked','closed'].map(c=>`<td class="col">${m[c].map(chip).join('')}</td>`).join('')+'</tr>'}).join('')}
+function renderMine(rows){document.getElementById('mine').innerHTML=rows.map(t=>`<tr><td><a class="t" style="display:inline;border:0;padding:0" onclick="openTicket('${esc(t.id)}')"><span class="id">${esc(t.id)}</span></a></td>
+ <td>${esc(t.title)}${t.progress?`<div class="sub" style="color:var(--ok)">▶ ${esc(t.progress)}</div>`:''}</td><td>${esc(t.status)}${t.blocked_by.length?' · 막힘':''}</td><td>${esc(t.result)}</td>
+ <td>${['todo','doing'].includes(t.status)?`<button class="ghost" onclick="cancelTicket('${esc(t.id)}')">취소</button>`:''}</td></tr>`).join('')}
+async function refresh(){try{const r=await fetch('/api/board');const d=await r.json();
+ document.getElementById('layer').textContent=d.layer+' 층';document.getElementById('leader').textContent=d.leader;
+ document.getElementById('upd').textContent='갱신 '+ts(d.now);renderInbox(d.inbox);renderBoard(d.modules);renderMine(d.mine)}
+ catch(e){document.getElementById('upd').textContent='연결 끊김 — 다시 시도 중'}}
+async function answer(id){const c=document.querySelector(`[data-id="${id}"]`),r=c.querySelector('input:checked');
+ if(!r){toast('답을 골라 주세요');return}await post('answer',{id,choice:r.value,note:c.querySelector('textarea').value});
+ toast(id+' 처리했어요');inboxKey='';refresh()}
+async function sendDirective(){const text=document.getElementById('d-text').value.trim();if(!text){toast('지시를 적어 주세요');return}
+ const refs=document.getElementById('d-refs').value.split(',').map(s=>s.trim()).filter(Boolean);
+ const j=await post('send',{text,refs,priority:document.getElementById('d-pri').value});document.getElementById('d-text').value='';
+ document.getElementById('d-refs').value='';toast(j.id+' 보냈어요');refresh()}
+async function cancelTicket(id){const reason=prompt(id+'를 취소할까요? 이유:');if(reason===null)return;
+ const j=await post('cancel',{id,reason});toast(j.status==='cancelled'?id+' 취소했어요':id+'는 진행 중이라 취소 요청만 남겼어요');refresh()}
+async function toggle(addr,act){const reason=prompt(addr+(act==='pause'?' 멈춤':' 재개')+' — 이유(선택):');if(reason===null)return;
+ await post(act,{module:addr,reason});toast(addr+(act==='pause'?' 멈췄어요':' 다시 켰어요'));refresh()}
+async function openTicket(id){const r=await fetch('/api/ticket/'+encodeURIComponent(id));const t=await r.json();if(!r.ok){toast(t.error);return}
+ const bl=t.blockers.map(b=>`<a class="t" style="display:inline;border:0;padding:0" onclick="openTicket('${esc(b.blocker_id)}')"><span class="id">${esc(b.blocker_id)}</span></a> ${b.resolved_at?esc(b.outcome)+' '+ts(b.resolved_at):'<span class="tag warn">기다리는 중</span>'}`).join('<br>');
+ document.getElementById('detail-box').innerHTML=`<div class="row" style="justify-content:space-between;margin:0"><h2>${esc(t.id)} <span class="tag">${esc(t.kind)}</span> <span class="tag">${esc(t.status)}</span></h2>
+ <button class="ghost" onclick="document.getElementById('detail').style.display='none'">닫기</button></div>
+ <div class="sub">${esc(t.from_addr)} → ${esc(t.to_addr)} · ${esc(t.priority)} · trace ${esc(t.trace)} · 만든 때 ${ts(t.created_at)} · 바뀐 때 ${ts(t.updated_at)}</div>
+ ${t.progress?`<p style="color:var(--ok)">▶ ${esc(t.progress)} <span class="sub">${ts(t.progress_at)}</span></p>`:''}
+ <h3>body</h3><pre>${esc(JSON.stringify(t.body,null,2))}</pre>${t.result?`<h3>결과</h3><pre>${esc(t.result)}</pre>`:''}
+ ${bl?`<h3>블로커</h3><p>${bl}</p>`:''}${t.refs.length?`<h3>참고</h3><p>${t.refs.map(esc).join(', ')}</p>`:''}
+ <h3>이력(log)</h3><table class="log">${t.log.map(l=>`<tr><td style="white-space:nowrap">${ts(l.at)}</td><td>${esc(l.type)}</td><td><pre>${esc(JSON.stringify(l.data,null,1))}</pre></td></tr>`).join('')||'<tr><td class="sub">없음</td></tr>'}</table>`;
+ document.getElementById('detail').style.display='flex'}
+refresh();setInterval(refresh,3000);
+</script></body></html>"""
