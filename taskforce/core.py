@@ -29,6 +29,7 @@ NOTE_MAX = 4000  # 진행 스레드 항목 하나의 최대 길이(issue #46)
 ERROR_MAX = 2000  # 실행 실패 때 스레드에 싣는 에러 메시지 최대 길이
 LOG_MAX = 200_000  # 실행 로그 열람(run_logs) 때 stdout·stderr를 끝에서 이만큼(바이트)까지
 UP_KINDS = ("decision", "report")  # 바깥(사람)이 받는 종류(DATA 5절)
+UPGRADE_CRON = "17 4,16 * * *"  # 자동 업그레이드 기본 주기 — 하루 두 번(issue #122)
 
 DEFAULT_CONFIG = """# taskforce 층 설정 (OPERATIONS D12 기본값)
 layer = "/"
@@ -49,6 +50,10 @@ backup_keep = 7           # 남길 사본 수
 # 첨부 공유(issue #102) — 파일 경로를 마지막 인자로 받아 공유 링크를 stdout 첫 줄에 내는 명령. 사람만 바꾼다.
 # 있으면 `tf share <파일>`이 첨부하고 링크를 돌려준다(없으면 첨부만 하고 링크는 없다).
 # share = ["share-file"]
+
+# 자동 업그레이드(issue #122) — 이 주기로 새 tf를 확인해 올리고, 새 버전이 안 뜨면 되돌린다. 없으면 하루 두 번.
+# [upgrade]
+# cron = "17 4,16 * * *"
 
 # 훅 — 관찰 기록 사건을 바깥 프로그램에 전달(docs/ENGINE.md 5-1절). 사람만 바꾼다.
 # [[hooks]]
@@ -91,11 +96,18 @@ class Engine:
             "backup_every": mf.parse_duration(c.get("backup_every", "1d")),
             "backup_keep": int(c.get("backup_keep", 7)),
             "share": c.get("share") or None,  # issue #102
+            "upgrade_cron": (c.get("upgrade") or {}).get("cron", UPGRADE_CRON),  # issue #122
         }
         if self.cfg["share"] is not None and not (isinstance(self.cfg["share"], list) and
                                                   all(isinstance(x, str) and x for x in self.cfg["share"])):
             raise TFError("config.toml share는 문자열 목록(명령과 인자)이어야 해요")
+        try:
+            cron.parse(self.cfg["upgrade_cron"])
+        except cron.CronError as ex:
+            raise TFError(f"config.toml [upgrade] cron이 잘못됐어요: {ex}")
         self.clock = clock
+        self.auto_upgrade = False  # 주기 확인은 엔진을 띄운 `taskforce run`만 켠다(issue #122)
+        self._upgrading = None
         self.lock = threading.RLock()
         self.events_path = os.path.join(self.dir, "events.jsonl")
         self.attach_dir = os.path.join(self.dir, "attachments")
@@ -584,7 +596,7 @@ class Engine:
     def request_restart(self, actor, reason=""):
         """재시작을 예약한다. 요청한 실행은 기다리지 않고 바로 끝내면 된다.
         예약되면 새 실행을 시작하지 않고(티켓·타이머 티켓은 쌓인다), oneshot 실행이 모두 끝나면 서비스가 다시 뜬다."""
-        if actor not in (self.cfg["registrar"], self.cfg["leader"], "@outer"):
+        if actor not in (self.cfg["registrar"], self.cfg["leader"], "@outer", "@engine"):  # @engine: 자동 업그레이드(#122)
             raise TFError(f"재시작 요청은 등록 담당({self.cfg['registrar']})·Leader·사람만 해요")
         req = {"by": actor, "reason": reason or None, "at": _now_iso(self.clock())}
         with self.lock, self.store.tx():
@@ -628,34 +640,139 @@ class Engine:
         r["pending"] = r["new_version"] or bool(r["packs"])
         return r
 
-    def upgrade(self, actor, reason=""):
-        """새 버전이면 venv에 다시 설치 → 설치본이 latest와 같은지 확인 → 재시작 요청. 등록 담당·사람만.
-        같지 않으면 재시작하지 않고 실패를 돌려준다(되돌리기는 하지 않는다). 끝나면 base = latest."""
-        if actor not in (self.cfg["registrar"], "@outer"):
+    def upgrade(self, actor, reason="", auto=False):
+        """새 버전이면 venv에 다시 설치 → 설치본이 latest와 같은지 확인 → 재시작 요청. 등록 담당·사람·엔진(주기 확인)만.
+        설치가 안 되거나 설치본이 다르면 이전 커밋으로 다시 설치하고 실패를 돌려준다(issue #122).
+        재시작 뒤 새 버전을 시험하고 안 되면 되돌리는 것은 upgrade_switch. auto(주기 확인)는 새 버전만 올리고
+        팩 변경을 넘긴 지점(base)은 그대로 둔다 — 팩 변경은 DV의 upgrade-check가 Leader에 알린다(issue #120)."""
+        if actor not in (self.cfg["registrar"], "@outer", "@engine"):
             raise TFError(f"업그레이드는 등록 담당({self.cfg['registrar']})만 해요")
         c = self.upgrade_check("@outer")
+        if auto and not c["new_version"]:
+            return None
         if c["new_version"]:
             try:
                 upgrade_mod.reinstall(c["url"], c["ref"])
                 now = (upgrade_mod.installed() or {}).get("commit")
+                err = None if now == c["latest"] else f"설치본 {(now or '없음')[:7]} ≠ 새 버전 {c['latest'][:7]}"
             except upgrade_mod.UpgradeError as ex:
-                self.event("engine.upgrade_failed", by=actor, reason=str(ex), latest=c["latest"])
-                raise TFError(f"다시 설치하지 못했어요: {ex}")
-            if now != c["latest"]:
-                msg = f"설치본 {(now or '없음')[:7]} ≠ 새 버전 {c['latest'][:7]} — 재시작하지 않았어요"
-                self.event("engine.upgrade_failed", by=actor, reason=msg, latest=c["latest"])
-                raise TFError(msg)
+                err = f"다시 설치하지 못했어요: {ex}"
+            if err:
+                self._upgrade_failed(actor, c, err + " — 재시작하지 않았어요")
+                raise TFError(err + " — 재시작하지 않았어요")
+            self._upgrade_marker({"from": c["installed"], "to": c["latest"], "url": c["url"], "by": actor,
+                                  "packs": c["packs"]})
         with self.lock, self.store.tx():
             if c["new_version"]:
                 self.store.meta_set("upgrade:previous", c["installed"])  # 되돌릴 때 쓸 이전 설치본
-            self.store.meta_set("upgrade:base", c["latest"])
-        self.event("engine.upgraded", by=actor, **{k: c[k] for k in ("installed", "latest", "base", "packs")},
-                   reinstalled=c["new_version"])
+            if not auto:
+                self.store.meta_set("upgrade:base", c["latest"])
         restart = None
-        if c["new_version"]:
+        if c["new_version"]:  # engine.upgraded는 새 버전이 뜬 뒤에 남긴다(upgrade_started)
             restart = self.request_restart(actor, reason or f"tf {c['installed'][:7]} → {c['latest'][:7]}")
+        else:
+            self.event("engine.upgraded", by=actor, **{k: c[k] for k in ("installed", "latest", "base", "packs")},
+                       reinstalled=False)
         return {"from": c["installed"], "to": c["latest"], "reinstalled": c["new_version"], "restart": restart,
                 "commits": c["commits"], "packs": c["packs"]}
+
+    # 재시작을 넘어 이어지는 업그레이드 기록 — DB가 아니라 파일(되돌릴 때 DB를 사본으로 바꾸므로)
+    def _upgrade_marker(self, m=None, remove=False):
+        p = os.path.join(self.dir, "upgrade.json")
+        if remove:
+            if os.path.exists(p):
+                os.remove(p)
+        elif m is not None:
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(m, f, ensure_ascii=False)
+            os.replace(p + ".tmp", p)
+        else:
+            try:
+                with open(p, encoding="utf-8") as f:
+                    return json.load(f)
+            except (OSError, ValueError):
+                return None
+
+    def _upgrade_failed(self, actor, c, reason):
+        """이전 커밋으로 다시 설치하고 실패를 남긴다 — 관찰 기록 engine.upgrade_failed, Leader에 incident(issue #122)."""
+        frm, to = c["installed"], c["latest"]
+        try:
+            upgrade_mod.reinstall(c["url"], frm)
+            rolled = (upgrade_mod.installed() or {}).get("commit") == frm
+        except upgrade_mod.UpgradeError as ex:
+            rolled, reason = False, f"{reason} / 되돌리기 실패: {ex}"
+        self.event("engine.upgrade_failed", by=actor, reason=reason, installed=frm, latest=to, rolled_back=rolled)
+        if self._mod(self.cfg["leader"]):
+            title = f"tf 업그레이드 실패 {frm[:7]} → {to[:7]}" + (" — 이전 버전으로 되돌렸다" if rolled else " — 되돌리지 못함")
+            body = (f"엔진이 tf를 `{frm[:7]}`에서 `{to[:7]}`로 올리다 실패했어요.\n\n{reason}\n\n"
+                    + ("이전 버전으로 다시 설치했어요. 다음 주기에 다시 시도해요."
+                       if rolled else "**이전 버전으로 되돌리지 못했어요** — 설치본을 사람이 확인해야 해요."))
+            self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
+                             {"module": "@engine", "reason": reason})
+
+    def upgrade_tick(self, now):
+        """[upgrade] cron 주기마다 새 버전 확인·올리기를 별도 스레드로(다시 설치가 몇 분 걸려 하트비트를 막지 않게)."""
+        if not self.auto_upgrade or (self._upgrading and self._upgrading.is_alive()) or self.restart_request():
+            return
+        due = self.store.meta_get("upgrade:next_at")
+        if due is not None and now < due:
+            return
+        with self.store.tx():
+            self.store.meta_set("upgrade:next_at", cron.next_after(self.cfg["upgrade_cron"], now))
+        if due is None:  # 처음 — 다음 주기부터
+            return
+        self._upgrading = threading.Thread(target=self._auto_upgrade, daemon=True)
+        self._upgrading.start()
+
+    def _auto_upgrade(self):
+        try:
+            if upgrade_mod.installed():  # 소스 실행·편집 설치는 올릴 것이 없다
+                self.upgrade("@engine", auto=True)
+        except TFError as ex:  # 설치 실패는 upgrade가 이미 남겼다 — 확인 실패(네트워크 등)만 기록하고 다음 주기에
+            if not str(ex).endswith("재시작하지 않았어요"):
+                self.event("engine.upgrade_failed", by="@engine", reason=str(ex), rolled_back=False)
+
+    def upgrade_switch(self):
+        """재시작 직전(도는 실행이 다 끝나 엔진이 멈춘 뒤, 다시 뜨기 전) — `taskforce run`이 부른다(issue #122).
+        업그레이드 재시작이면 DB 사본을 뜨고 새 설치본을 별도 프로세스로 시험한다(엔진 열기·board 읽기).
+        안 되면 지금 메모리에 있는 이 코드가 되돌린다: 이전 커밋으로 다시 설치 → 새 엔진이 DB를 옮겼으면 사본 복원.
+        그다음 부른 쪽이 다시 뜬다(성공이면 새 버전, 실패면 이전 버전)."""
+        m = self._upgrade_marker()
+        if not m or m.get("verified"):
+            return None
+        os.makedirs(self.backup_dir, exist_ok=True)
+        backup = os.path.join(self.backup_dir, f"pre-upgrade-{m['from'][:7]}-"
+                              + time.strftime("%Y%m%d-%H%M%S", time.localtime(self.clock())) + ".db")
+        self.store.backup(backup)  # 보존 정리(tickets-*)와 이름이 달라 지워지지 않는다
+        version = self.store.version()
+        err = upgrade_mod.verify(self.project)
+        if err is None:
+            self._upgrade_marker({**m, "verified": True, "backup": backup})
+            return {"ok": True, "backup": backup}
+        self._upgrade_marker(remove=True)
+        restored = self.store.version() != version
+        if restored:  # 새 엔진이 DB 스키마를 올렸다 — 이전 엔진은 열지 못하니 사본으로
+            path = self.store.path
+            self.store.db.conn.close()
+            for x in ("-wal", "-shm"):
+                if os.path.exists(path + x):
+                    os.remove(path + x)
+            shutil.copyfile(backup, path)
+            self.store = Store(path, self.clock)
+        self._upgrade_failed(m["by"], {"installed": m["from"], "latest": m["to"], "url": m["url"]},
+                             f"새 버전 시험 실패(엔진 열기·board 읽기): {err}"
+                             + (f" — DB를 사본 {os.path.basename(backup)}으로 되돌림" if restored else ""))
+        return {"ok": False, "reason": err, "db_restored": restored}
+
+    def upgrade_started(self):
+        """다시 뜬 엔진이 engine.started 뒤에 부른다 — 시험을 통과한 업그레이드면 engine.upgraded(from → to)."""
+        m = self._upgrade_marker()
+        if not m:
+            return None
+        self._upgrade_marker(remove=True)
+        self.event("engine.upgraded", by=m["by"], installed=m["from"], latest=m["to"], packs=m.get("packs"),
+                   backup=m.get("backup"), reinstalled=True)
+        return m
 
     PACKS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "packs")
 
@@ -1525,6 +1642,7 @@ class Engine:
                     newp = {"P3": "P2", "P2": "P1"}[t["priority"]]
                     db.execute("UPDATE tickets SET priority=?, waiting_since_active=? WHERE id=?", (newp, active, t["id"]))
                     self.event("ticket.changed", ticket=t["id"], by="@engine", fields={"aging": newp})
+        self.upgrade_tick(now)
         self.housekeep(now)
         self._changed()
 

@@ -1,10 +1,12 @@
 """인스턴스 자가 업그레이드(issue #120) — tf 설치본과 설치할 때 따라간 곳(보통 main)을 커밋으로 비교하고, 다시 설치한다.
 
-엔진은 판단하지 않는다 — 올릴지는 Leader가 정한다. 여기는 기계적인 일만:
+새 버전은 엔진이 [upgrade] cron 주기로 스스로 올리고, 안 되면 되돌린다(issue #122 — core.Engine.upgrade·upgrade_switch).
+여기는 기계적인 일만:
 - installed(): pip가 남긴 direct_url.json에서 설치본(url·ref·commit)
 - latest(): git ls-remote로 따라가는 곳의 지금 커밋
 - compare(): 두 커밋 사이 커밋 목록과 바뀐 코어 팩 파일(GitHub이면 gh api로, 못 하면 error만)
 - reinstall(): 이 엔진을 띄운 파이썬(sys.executable)의 venv에 다시 설치
+- verify(): 새 설치본으로 엔진을 열고 board를 읽어 보기(별도 프로세스)
 """
 import json
 import re
@@ -68,5 +70,17 @@ def compare(url, base, head):
 
 
 def reinstall(url, ref):
+    """ref = 브랜치·태그·커밋. 되돌릴 때는 이전 설치본의 커밋을 준다(issue #122)."""
     spec = f"git+{url}" + ("" if ref == "HEAD" else f"@{ref}")
     _run([sys.executable, "-m", "pip", "install", "-q", "--force-reinstall", "--no-deps", spec], 600)
+
+
+def verify(project):
+    """새로 설치된 tf를 별도 프로세스로 띄워 엔진을 열고(DB 마이그레이션 포함) board를 읽어 본다(issue #122).
+    -I: 작업 디렉터리·PYTHONPATH의 소스가 아니라 설치본을 시험한다. 성공이면 None, 아니면 이유."""
+    code = "import sys; from taskforce.cli import engine_main; sys.exit(engine_main(sys.argv[1:]))"
+    try:
+        _run([sys.executable, "-I", "-c", code, "human", project, "board"], 300)
+    except UpgradeError as ex:
+        return str(ex)
+    return None

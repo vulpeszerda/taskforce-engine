@@ -18,6 +18,8 @@ OLD, NEW = "a" * 40, "b" * 40
 
 
 def events(e, type_):
+    if not os.path.exists(e.events_path):
+        return []
     with open(e.events_path, encoding="utf-8") as f:
         return [json.loads(x) for x in f if json.loads(x)["type"] == type_]
 
@@ -125,6 +127,8 @@ class Upgrade(unittest.TestCase):
         self.assertTrue(r["reinstalled"])
         self.assertEqual(self.e.restart_request()["by"], "/DV")
         self.assertEqual((self.e.store.meta_get("upgrade:base"), self.e.store.meta_get("upgrade:previous")), (NEW, OLD))
+        self.assertEqual(self.e._upgrade_marker()["to"], NEW)  # 재시작 직전 시험(upgrade_switch)이 이어받는다
+        self.assertFalse(events(self.e, "engine.upgraded"))  # 새 버전이 뜬 뒤에 남긴다
 
     def test_mismatch_does_not_restart(self):
         self.head = NEW
@@ -134,6 +138,29 @@ class Upgrade(unittest.TestCase):
         self.assertIsNone(self.e.restart_request())
         self.assertEqual(self.e.store.meta_get("upgrade:base"), OLD)
         self.assertEqual(len(events(self.e, "engine.upgrade_failed")), 1)
+        self.assertEqual(self.reinstalled[-1], ("ssh://git@github.com/o/r.git", OLD))  # 이전 커밋으로 다시 설치(issue #122)
+        self.assertIsNone(self.e._upgrade_marker())
+
+    def test_reinstall_failure_rolls_back_and_reports_incident(self):
+        self.e.install("Leader")
+        self.head = NEW
+
+        def reinstall(url, ref):
+            self.reinstalled.append(ref)
+            if ref == "main":
+                self.inst["commit"] = "c" * 40  # 반쯤 설치되고 실패
+                raise upgrade.UpgradeError("pip 실패")
+            self.inst["commit"] = ref
+        with mock.patch.object(upgrade, "reinstall", reinstall):
+            with self.assertRaises(TFError):
+                self.e.upgrade("/DV")
+        self.assertEqual((self.reinstalled, self.inst["commit"]), (["main", OLD], OLD))
+        ev = events(self.e, "engine.upgrade_failed")[-1]
+        self.assertTrue(ev["rolled_back"])
+        self.assertIn("pip 실패", ev["reason"])
+        inc = self.e.store.db.execute("SELECT title FROM tickets WHERE kind='incident' AND to_addr='/Leader'").fetchall()
+        self.assertEqual(len(inc), 1)
+        self.assertIn("되돌렸다", inc[0]["title"])
 
     def test_permissions(self):
         with self.assertRaises(TFError):
@@ -145,6 +172,110 @@ class Upgrade(unittest.TestCase):
         with mock.patch.object(upgrade, "installed", lambda: None):
             with self.assertRaises(TFError):
                 self.e.upgrade_check("@outer")
+
+
+class AutoUpgrade(unittest.TestCase):
+    """issue #122 — [upgrade] cron 주기 확인, 재시작 직전 시험(upgrade_switch)과 되돌리기, 다시 뜬 뒤 기록."""
+    setUp = Upgrade.setUp
+
+    def bump(self, url, ref):
+        self.reinstalled.append(ref)
+        self.inst["commit"] = NEW if ref == "main" else ref
+
+    def tick(self, due_passed=True):
+        self.e.upgrade_tick(1_000_000)  # 처음 — 다음 시각만 정한다
+        if due_passed:
+            self.e.upgrade_tick(1_000_000 + 86400)
+        if self.e._upgrading:
+            self.e._upgrading.join(5)
+
+    def test_off_unless_run(self):
+        self.head = NEW
+        self.tick()
+        self.assertIsNone(self.e.store.meta_get("upgrade:next_at"))
+
+    def test_first_tick_only_schedules(self):
+        self.e.auto_upgrade = True
+        self.head = NEW
+        self.tick(due_passed=False)
+        self.assertGreater(self.e.store.meta_get("upgrade:next_at"), 1_000_000)
+        self.assertEqual(self.reinstalled, [])
+
+    def test_cron_due_upgrades_and_keeps_pack_base(self):
+        self.e.auto_upgrade = True
+        self.head = NEW
+        with mock.patch.object(upgrade, "reinstall", self.bump):
+            self.tick()
+        self.assertEqual(self.reinstalled, ["main"])
+        self.assertEqual(self.e.restart_request()["by"], "@engine")
+        self.assertEqual(self.e.store.meta_get("upgrade:base"), OLD)  # 팩 변경은 DV upgrade-check가 계속 알린다
+
+    def test_cron_due_nothing_new(self):
+        self.e.auto_upgrade = True
+        self.tick()
+        self.assertEqual((self.reinstalled, self.e.restart_request()), ([], None))
+        self.assertFalse(events(self.e, "engine.upgraded"))
+
+    def test_bad_cron_rejected(self):
+        with open(os.path.join(self.e.dir, "config.toml"), "a") as f:
+            f.write('\n[upgrade]\ncron = "매일"\n')
+        with self.assertRaises(TFError):
+            Engine(self.dir)
+
+    def prepare_switch(self):
+        self.head = NEW
+        with mock.patch.object(upgrade, "reinstall", self.bump):
+            self.e.upgrade("@engine", auto=True)
+
+    def test_switch_ok_then_started_records_upgraded(self):
+        self.prepare_switch()
+        with mock.patch.object(upgrade, "verify", lambda project: None):
+            r = self.e.upgrade_switch()
+        self.assertTrue(r["ok"] and os.path.exists(r["backup"]))
+        self.assertTrue(os.path.basename(r["backup"]).startswith("pre-upgrade-"))
+        self.assertIsNone(self.e.upgrade_switch())  # 시험을 통과했으면 다시 하지 않는다
+        e2 = Engine(self.dir)  # 새 버전으로 다시 뜸
+        e2.upgrade_started()
+        ev = events(e2, "engine.upgraded")[-1]
+        self.assertEqual((ev["installed"], ev["latest"], ev["reinstalled"]), (OLD, NEW, True))
+        self.assertIsNone(e2._upgrade_marker())
+
+    def test_switch_failure_rolls_back_install_and_db(self):
+        self.e.install("Leader")
+        self.prepare_switch()
+        before = self.e.store.version()
+
+        def verify(project):  # 새 엔진이 DB를 옮기고 나서 board 읽기에 실패했다
+            con = sqlite3.connect(self.e.store.path)
+            con.execute(f"PRAGMA user_version={before + 1}")
+            con.commit()
+            con.close()
+            return "board 실패"
+        with mock.patch.object(upgrade, "verify", verify), mock.patch.object(upgrade, "reinstall", self.bump):
+            r = self.e.upgrade_switch()
+        self.assertEqual((r["ok"], r["db_restored"]), (False, True))
+        self.assertEqual((self.reinstalled[-1], self.inst["commit"]), (OLD, OLD))
+        self.assertEqual(self.e.store.version(), before)
+        self.assertIsNone(self.e._upgrade_marker())
+        ev = events(self.e, "engine.upgrade_failed")[-1]
+        self.assertTrue(ev["rolled_back"])
+        self.assertIn("board 실패", ev["reason"])
+        e2 = Engine(self.dir)  # 이전 엔진으로 다시 뜰 수 있다 — incident는 복원된 DB에 남는다
+        self.assertEqual(len(e2.store.db.execute("SELECT 1 FROM tickets WHERE kind='incident'").fetchall()), 1)
+        e2.upgrade_started()
+        self.assertFalse(events(e2, "engine.upgraded"))
+
+    def test_switch_failure_without_migration_keeps_db(self):
+        self.prepare_switch()
+        with mock.patch.object(upgrade, "verify", lambda project: "import 실패"), \
+                mock.patch.object(upgrade, "reinstall", self.bump):
+            r = self.e.upgrade_switch()
+        self.assertEqual((r["ok"], r["db_restored"]), (False, False))
+        self.assertEqual(self.inst["commit"], OLD)
+
+    def test_restart_path_without_marker_is_noop(self):
+        self.assertIsNone(self.e.upgrade_switch())
+        self.assertIsNone(self.e.upgrade_started())
 
 
 class PackFiles(unittest.TestCase):

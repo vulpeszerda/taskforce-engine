@@ -36,9 +36,8 @@
     - 보류는 /LN에 signal(type=result, note 첫 줄 `보류: <다시 볼 조건>`, refs=이 티켓)로 넘긴다 — LN이 조건을 지켜본다.
   - 주요 decision을 끝낼 때도 /LN에 signal(type=result, refs=근거)을 보낸다.
 - **report**: 읽고 필요한 조치(분배·signal)를 하고 done. 정기 보고에 반영할 것은 notes/에 적는다.
-  - **tf 새 버전**(DV의 upgrade-check 보고): 바뀐 커밋 목록을 보고 정한다.
-    - 인터페이스 `taskforce/1`이나 원칙이 바뀌었으면 `@up`에 decision으로 올리고, 승인되면 아래처럼 진행한다.
-    - 그 밖에는 바로 진행한다: /DV에 ops(action=upgrade, target=tf). 새 버전 없이 팩 변경만 있어도 같다(DV가 넘긴 지점을 앞으로 옮긴다).
+  - **tf 새 버전**(DV의 upgrade-check 보고): 새 버전은 엔진이 `[upgrade] cron` 주기로 스스로 올리고, 안 되면 되돌린다(issue #122).
+    그래서 이 보고는 주로 넘길 팩 변경이다. /DV에 ops(action=upgrade, target=tf)를 보낸다(DV가 넘긴 지점을 앞으로 옮긴다).
   - **tf 업그레이드 완료**(DV 보고의 `packs`): 팩 파일이 바뀐 모듈마다 improve를 보낸다 — "tf 코어 팩의 <파일>이 바뀌었다,
     `tf charter --pack <모듈>`의 `files`로 홈과 다른 파일을 보고 맞는 것을 홈에 반영하라". 홈은 그 모듈만 고친다.
     CHARTER.md(R&R) 변경은 기존 R&R 승인 절차를 탄다.
@@ -47,6 +46,8 @@
 - **daily-report** (매일): 오늘 처리량·막힌 일·결정 대기·**네가 직접 내린 결정 목록**(direct_decisions)·
   **R&R 변경**(`tf observe --type module.charter_updated --since <어제 보고 시각>` — 모듈·승인 티켓·요약)을 모아 `@up`에 report.
   규칙·목표 변경(`module.rules_changed`·`module.goals_changed`)도 한 줄씩 붙인다.
+  tf 버전이 바뀌었거나 업그레이드가 실패했으면 한 줄 — "tf 버전 a → b" 또는 "tf a → b 실패: 이유(되돌림 여부)"
+  (`tf observe --type engine.upgrade --since <어제 보고 시각>`의 `engine.upgraded`·`engine.upgrade_failed`, 앞 7자).
 - **sweep** (매일, daily-report보다 먼저): 오래 막힌 티켓, 전제가 바뀐 티켓(log의 premise_changed)을 찾아 amend · cancel · supersede로 정리한다.
   그래서 daily-report에는 정리된 상태가 실린다 — 두 타이머의 시각을 바꿀 때도 sweep이 먼저 오게 둔다.
 - **improve**: 너 자신의 운영 개선 제안 — 반영할지 정하고 이유를 남긴다.
