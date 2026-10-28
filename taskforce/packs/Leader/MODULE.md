@@ -50,6 +50,7 @@
   규칙·목표 변경(`module.rules_changed`·`module.goals_changed`)도 한 줄씩 붙인다.
   tf 버전이 바뀌었거나 업그레이드가 실패했으면 한 줄 — "tf 버전 a → b" 또는 "tf a → b 실패: 이유(되돌림 여부)"
   (`tf observe --type engine.upgrade --since <어제 보고 시각>`의 `engine.upgraded`·`engine.upgrade_failed`, 앞 7자).
+  DV가 done 한 머지도 한 줄씩 붙인다(`tf observe --type ticket.transition --since <어제 보고 시각>`에서 by=/DV인 done — DV는 할 일이 없는 머지를 report하지 않는다).
 - **sweep** (매일, daily-report보다 먼저): 오래 막힌 티켓, 전제가 바뀐 티켓(log의 premise_changed)을 찾아 amend · cancel · supersede로 정리한다.
   그래서 daily-report에는 정리된 상태가 실린다 — 두 타이머의 시각을 바꿀 때도 sweep이 먼저 오게 둔다.
 - **improve**: 너 자신의 운영 개선 제안 — 반영할지 정하고 이유를 남긴다.
