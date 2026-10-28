@@ -27,6 +27,7 @@ POST는 X-Taskforce 헤더와 JSON 본문을 요구하고 Host를 확인한다(�
 허브를 거친 처리(X-Taskforce-Via: hub)는 티켓 진행 스레드와 관찰 기록(human.via_hub)에 "허브 경유"로 남긴다.
 board·summary·act는 명령줄 `taskforce human … board|summary|cancel`(issue #79)도 그대로 쓴다.
 """
+import base64
 import json
 import re
 import time
@@ -170,6 +171,44 @@ def board(e):
         "SELECT * FROM tickets WHERE from_addr='@outer' ORDER BY created_at DESC LIMIT ?", (MINE_LIMIT,))]
     return {"layer": e.cfg["layer"], "leader": e.cfg["leader"], "now": time.time(),
             "modules": list(mods.values()), "inbox": inbox, "mine": mine}
+
+
+STATUS_GROUPS = {"open": ("todo", "doing"), "closed": TERMINAL}
+TICKETS_LIMIT, TICKETS_MAX = 20, 100
+
+
+def _cursor(r):
+    return base64.urlsafe_b64encode(json.dumps([r["updated_at"], r["id"]]).encode()).decode()
+
+
+def tickets(e, to=None, statuses=None, before=None, limit=TICKETS_LIMIT):
+    """티켓 목록 한 페이지(issue #87) — updated_at 최신순(같으면 id). next를 before로 넘기면 이어 준다.
+    커서는 (updated_at, id)라 그 사이 새 티켓이 생겨도 겹치거나 빠지지 않는다."""
+    if not 1 <= limit <= TICKETS_MAX:
+        raise TFError(f"--limit은 1~{TICKETS_MAX}이어야 해요")
+    where, args = [], []
+    if to:
+        where.append("to_addr=?")
+        args.append(to)
+    if statuses:
+        want = set()
+        for s in statuses:
+            if s not in STATUS_GROUPS and s not in ("todo", "doing") + TERMINAL:
+                raise TFError(f"모르는 상태예요: {s}")
+            want.update(STATUS_GROUPS.get(s, (s,)))
+        where.append(f"status IN ({','.join('?' * len(want))})")
+        args += sorted(want)
+    if before:
+        try:
+            u, tid = json.loads(base64.urlsafe_b64decode(before.encode()))
+            u, tid = float(u), str(tid)
+        except (ValueError, TypeError):
+            raise TFError("잘못된 커서예요")
+        where.append("(updated_at < ? OR (updated_at = ? AND id < ?))")
+        args += [u, u, tid]
+    rows = e.store.db.execute("SELECT * FROM tickets" + (" WHERE " + " AND ".join(where) if where else "")
+                              + " ORDER BY updated_at DESC, id DESC LIMIT ?", (*args, limit + 1)).fetchall()
+    return {"tickets": [_row(e, r) for r in rows[:limit]], "next": _cursor(rows[limit - 1]) if len(rows) > limit else None}
 
 
 def summary(e):

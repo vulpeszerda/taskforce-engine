@@ -140,6 +140,7 @@ tf를 import하지 않으니 인스턴스마다 tf 버전이 달라도 된다 �
 |---|---|---|
 | 보드(모듈별 티켓·진행 한 줄·사람 inbox) | `taskforce human <인스턴스> board` | 대시보드 `/api/board`와 같은 JSON |
 | 요약(사람 대기·처리 중 수) | `taskforce human <인스턴스> summary` | `/api/summary`와 같은 JSON |
+| 티켓 목록(페이지 · 더 보기) | `human … tickets [--to /M] [--status 상태…] [--before 커서] [--limit N]` | `{"tickets": [...], "next": 커서 \| null}` |
 | 사람 inbox · 티켓 하나 | `human … inbox` · `human … show <id>` | JSON |
 | 지시 보내기 · 취소 | `human … send <text>` · `human … cancel <id> [이유]` | `{"id": …}` · 취소된 티켓 |
 | 답하기 · 스레드에 쓰기 | `human … answer <id> <결과> [--drop]` · `human … note <id> <text>` | JSON |
@@ -147,6 +148,9 @@ tf를 import하지 않으니 인스턴스마다 tf 버전이 달라도 된다 �
 | 실시간 사건 | `taskforce watch <인스턴스> [--since-seq N]` | 한 줄에 JSON 하나씩 계속 |
 | 상태 · 실행 로그 | `taskforce status <인스턴스>` · `taskforce logs <인스턴스> <R-…>` | JSON · 로그 전문 |
 
+- `tickets`(issue #87)는 `updated_at` 최신순(같으면 id)으로 `--limit`건(기본 20, 최대 100)을 준다. 항목 모양은 `board`의 티켓과 같다.
+  `--status`는 여러 개 가능하고 `open`(todo·doing)·`closed`(done·dropped·cancelled) 묶음도 된다.
+  다음 페이지는 받은 `next`를 `--before`로 넘긴다 — 더 없으면 `next`가 `null`. 커서가 (updated_at, id) 기준이라 그 사이 새 티켓이 생겨도 겹치거나 빠지지 않는다.
 - `human` 명령은 성공하면 stdout에 JSON 하나, 실패하면 **종료 코드 1**과 stderr에 `{"error": "…"}`.
 - `--via <이름> --user <누구>`(명령 이름 앞)를 주면 허브와 같은 방식으로 기록이 남는다 — 처리한 티켓 스레드에 "<이름> 경유로 처리", 관찰 기록 `human.via_hub`(via 필드에 이름).
 
@@ -155,6 +159,10 @@ taskforce human ~/workspace/tftf --via moonlet --user roy send "시장 조사해
 # {"id": "T-000321"}
 taskforce human ~/workspace/tftf summary
 # {"layer": "/", "now": 1793163908.1, "inbox": 2, "doing": 1}
+taskforce human ~/workspace/tftf tickets --to /DV --status closed --limit 2
+# {"tickets": [{"id": "DV-47", "from": "/EW", "to": "/DV", "status": "done", …}, {"id": "DV-46", …}], "next": "WzE3OTMx…"}
+taskforce human ~/workspace/tftf tickets --to /DV --status closed --limit 2 --before WzE3OTMx…
+# 이어서 다음 2건 — 마지막 페이지면 "next": null
 taskforce human ~/workspace/tftf cancel T-999999
 # (종료 코드 1, stderr) {"error": "T-999999 티켓이 없어요"}
 ```
