@@ -28,6 +28,7 @@ OPS = {
     "inbox": ("queue", set()),
     "backlog": ("queue", set()),
     "next": ("next", set()),
+    "claim": ("claim", set()),
 }
 
 
@@ -108,6 +109,8 @@ class Service:
             return self.e.next(actor)
         if op == "take":
             return self.e.take(actor, a["id"], run_id=run)
+        if op == "claim":  # next + take를 한 번에(issue #52) — 동시 실행끼리 같은 티켓을 잡지 않게
+            return self.e.claim(actor, run_id=run)
         if op == "send":
             return self.e.send(actor, run=run, **a)
         if "id" in a:

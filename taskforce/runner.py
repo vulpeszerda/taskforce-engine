@@ -77,6 +77,19 @@ class Runner:
     def running_modules(self):
         return {p["module"] for p in self.procs.values()}
 
+    def running_count(self, mid):
+        return sum(1 for p in self.procs.values() if p["module"] == mid)
+
+    def _idle_runs(self, mid):
+        """그 모듈의 실행 중 아직 티켓을 쥐지 않은 것 — 막 떠서 곧 next·take 할 실행."""
+        rids = [rid for rid, p in self.procs.items() if p["module"] == mid]
+        if not rids:
+            return 0
+        held = {r["run_id"] for r in self.e.store.db.execute(
+            f"SELECT DISTINCT run_id FROM tickets WHERE status='doing' AND run_id IN ({','.join('?' * len(rids))})",
+            rids)}
+        return sum(1 for rid in rids if rid not in held)
+
     def oneshot_running(self):
         """끝나기를 기다려야 하는 실행 수 — daemon은 스스로 끝나지 않으니 재시작 때 종료 정리로 끈다."""
         return sum(1 for p in self.procs.values() if p.get("mode") != "daemon")
@@ -208,17 +221,26 @@ class Runner:
             e.refresh(m["id"])
 
     def dispatch(self):
-        """4. 디스패치 — oneshot은 꺼낼 티켓이 있을 때, daemon은 늘 떠 있게(모듈당 1, 층 전체 상한 안에서)."""
+        """4. 디스패치 — oneshot은 꺼낼 티켓이 있을 때, daemon은 늘 떠 있게.
+        모듈마다 run.concurrency(기본 1, daemon은 1)까지, 층 전체 상한 max_concurrency 안에서(issue #52).
+        oneshot은 아직 티켓을 쥐지 않은 실행 수보다 꺼낼 티켓이 많을 때만 하나 더 띄운다 — 일 없는 실행을 만들지 않는다."""
         if self.e.restart_request():  # 재시작 예약 중에는 새 실행을 시작하지 않는다(issue #33)
             return
-        busy = self.running_modules()
         for m in self.e.store.modules():
+            mid = m["id"]
+            if self.e.store.meta_get(f"paused:{mid}", False):
+                continue
+            run = m["manifest"]["run"]
+            limit = 1 if run["mode"] == "daemon" else max(1, int(run.get("concurrency", 1)))
+            while len(self.procs) < self.e.cfg["max_concurrency"] and self.running_count(mid) < limit:
+                if run["mode"] != "daemon" and self.e.work_count(mid) <= self._idle_runs(mid):
+                    break
+                if self.start(mid) not in self.procs:  # 띄우지 못함(start_failed) — 이번 박자에는 더 안 띄운다
+                    break
+                run = self.e.store.module(mid)["manifest"]["run"]  # start가 홈을 다시 읽음 — 바뀐 값으로
+                limit = 1 if run["mode"] == "daemon" else max(1, int(run.get("concurrency", 1)))
             if len(self.procs) >= self.e.cfg["max_concurrency"]:
                 break
-            if m["id"] in busy or self.e.store.meta_get(f"paused:{m['id']}", False):
-                continue
-            if m["manifest"]["run"]["mode"] == "daemon" or self.e.has_work(m["id"]):
-                self.start(m["id"])
 
     def shutdown(self, grace=5.0):
         """모듈 프로세스 그룹에 SIGTERM → grace초 안에 안 끝나면 SIGKILL(issue #24)."""

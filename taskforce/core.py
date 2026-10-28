@@ -594,7 +594,8 @@ class Engine:
         out = []
         for m in self.store.modules():
             d = {"address": "/" + m["id"], "version": m["version"], "summary": m["manifest"]["summary"],
-                 "accepts": {k: v for k, v in m["manifest"]["accepts"].items()}, "paused": False}
+                 "accepts": {k: v for k, v in m["manifest"]["accepts"].items()}, "paused": False,
+                 "concurrency": m["manifest"]["run"].get("concurrency", 1)}
             p = self.paused(m["id"])
             if p:
                 d.update(paused=True, paused_by=p["by"], paused_reason=p["reason"], paused_at=p["at"])
@@ -819,6 +820,13 @@ class Engine:
             self.event("ticket.transition", ticket=tid, **{"from": "todo", "to": "doing"}, by=actor, run=run_id)
         return self.store.ticket_full(tid)
 
+    def claim(self, actor, run_id=None):
+        """next + take를 한 번에(issue #52) — 같은 모듈의 실행 여럿이 동시에 불러도 한 티켓은 한 실행만 쥔다.
+        꺼낼 것이 없으면 None."""
+        with self.lock:
+            t = self.next(actor)
+            return self.take(actor, t["id"], run_id=run_id) if t else None
+
     def progress(self, actor, tid, text):
         """지금 하는 일 한 줄(issue #37) — 주인만, doing일 때만. 값마다 log에 progress로 쌓아 이력을 남긴다.
         끝나면(_close) 비운다 — 마지막 값은 log에 남아 있다."""
@@ -1037,6 +1045,13 @@ class Engine:
 
     def has_work(self, mid):
         return self.next("/" + mid) is not None
+
+    def work_count(self, mid):
+        """꺼낼 수 있는 티켓 수(next와 같은 조건) — 동시 실행 수만큼 깨울 때 일 없는 실행을 만들지 않으려고(issue #52)."""
+        return self.store.db.execute(
+            "SELECT COUNT(*) FROM tickets t WHERE t.to_addr=? AND t.status='todo' AND "
+            "(t.wake_once=1 OR NOT EXISTS (SELECT 1 FROM blockers b WHERE b.ticket_id=t.id AND b.resolved_at IS NULL))",
+            ("/" + mid,)).fetchone()[0]
 
     # ------------------------------------------------------------------ 첨부 (⑧)
     def attach_put(self, actor, data, name=None, mime=None):

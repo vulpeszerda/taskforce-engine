@@ -162,7 +162,7 @@ def engine_main(argv=None):
 def tf_main(argv=None):
     ap = argparse.ArgumentParser(prog="tf", description="taskforce 티켓 API(모듈용)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for n in ("next", "inbox", "backlog", "dir", "alive", "rules"):
+    for n in ("next", "claim", "inbox", "backlog", "dir", "alive", "rules"):
         sub.add_parser(n)
     sub.add_parser("wait").add_argument("--timeout", type=float, default=20)
     for n in ("take", "show"):
@@ -196,7 +196,7 @@ def tf_main(argv=None):
     lst = lambda s: [x for x in s.split(",") if x] or None  # noqa: E731
     try:
         c = Client()
-        if a.cmd in ("next", "inbox", "backlog", "alive"):
+        if a.cmd in ("next", "claim", "inbox", "backlog", "alive"):
             r = c.call(a.cmd)
         elif a.cmd == "wait":
             r = c.call("wait", timeout=a.timeout)
