@@ -1076,7 +1076,9 @@ class Engine:
         db.execute("UPDATE tickets SET status=?, result=?, run_id=NULL, superseded_by=?, progress=NULL, progress_at=NULL, "
                    "updated_at=? WHERE id=?", (status, result, superseded_by, now, t["id"]))
         self.event("ticket.transition", ticket=t["id"], **{"from": t["status"], "to": status}, by=by)
-        self.system_note(t["id"], f"{by}가 끝냄({t['status']} → {status})" + (f": {result}" if result else ""))
+        # 전문은 result 칸에 있으니 스레드에는 앞부분만(issue #97)
+        short = result if not result or len(result) <= 200 else result[:200] + "…"
+        self.system_note(t["id"], f"{by}가 끝냄({t['status']} → {status})" + (f": {short}" if short else ""))
         atts = [r["hash"] for r in db.execute("SELECT hash FROM ticket_attachments WHERE ticket_id=?", (t["id"],))]
         waiters = [r["ticket_id"] for r in db.execute(
             "SELECT ticket_id FROM blockers WHERE blocker_id=? AND resolved_at IS NULL", (t["id"],))]
