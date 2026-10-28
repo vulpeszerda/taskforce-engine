@@ -222,8 +222,13 @@ class Runner:
                 self.fail_streak[mid] = 0  # 다시 켜면 처음부터 센다
                 e.incident(mid, "연속 2회 실패해 실행을 멈췄어요(resume이나 재등록하면 다시 깨움)", run=rid)
             for tid in held:
-                if code != 0 and e.store.ticket(tid)["status"] == "dropped":
-                    e.incident(mid, f"실행 2회 실패로 {tid}를 포기 처리", run=rid, ticket=tid)
+                t = e.store.ticket(tid)
+                if code != 0 and t["status"] == "dropped":
+                    if t["from_addr"] == "@engine" and t["kind"] == "incident":
+                        # incident 처리 실패로 또 incident를 보내면 끝없이 이어진다 — 사건만 남긴다(issue #81)
+                        e.event("incident", module=mid, run=rid, reason=f"실행 2회 실패로 {tid}(incident)를 포기 처리")
+                    else:
+                        e.incident(mid, f"실행 2회 실패로 {tid}를 포기 처리", run=rid, ticket=tid)
 
     def _end_tempfail(self, rid, mid, code, summary, failure, msg):
         """종료 코드 75 — 환경 때문에 못 한 것. 잡고 있던 티켓은 실패로 세지 않고 todo로, 모듈은 잠시 쉰다(issue #48).

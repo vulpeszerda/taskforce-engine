@@ -77,7 +77,7 @@ class Flow(unittest.TestCase):
         md, mp = module(self.dir, "ST", ["record", "recall"], command=["./run"])
         script(md, "run", ST)
         self.e.register(mp)
-        md, mp = module(self.dir, "Broken", ["ops"], command=["./run"])
+        md, mp = module(self.dir, "Broken", ["ops", "incident"], command=["./run"])
         script(md, "run", BROKEN)
         self.e.register(mp)
         md, mp = module(self.dir, "Crash", ["ops"], command=["./run"])
@@ -122,6 +122,14 @@ class Flow(unittest.TestCase):
         inc = self.e.store.db.execute("SELECT * FROM tickets WHERE kind='incident'").fetchall()
         self.assertTrue(inc)
         self.assertTrue(self.wait(lambda: self.e.store.ticket(inc[0]["id"])["status"] == "done"))
+
+    def test_dropped_incident_sends_no_new_incident(self):
+        # incident 처리에 실패해도 새 incident를 보내지 않는다 — 연쇄 방지(issue #81)
+        t = self.e.engine_send("@engine", "/Broken", "incident", {"module": "X", "reason": "r"})
+        self.assertTrue(self.wait(lambda: self.e.store.ticket(t)["status"] == "dropped"))
+        time.sleep(0.3)
+        inc = self.e.store.db.execute("SELECT id FROM tickets WHERE kind='incident'").fetchall()
+        self.assertEqual([r["id"] for r in inc], [t])
 
     def test_crash_before_take_pauses_module(self):
         t = self.e.send("/Leader", "/Crash", "ops", {"action": "x"}, _trusted=True)
