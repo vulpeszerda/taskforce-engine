@@ -13,6 +13,7 @@ from unittest import mock
 
 from taskforce import cli, hub
 from taskforce.core import Engine, TFError
+from taskforce.writing import DEFAULT_RULES
 from taskforce.dashboard import Dashboard
 
 from helpers import module, project
@@ -138,11 +139,14 @@ class HumanView(unittest.TestCase):
 
 class PackRules(unittest.TestCase):
     def test_leader_and_au_use_html_and_share(self):
+        # 형식 원본은 층 규칙 틀 한 곳, 코어 팩은 가리키기만 한다(issue #115)
+        for s in ("tf share", "data.url", "viewport", "[보고 열기]"):
+            self.assertIn(s, DEFAULT_RULES, s)
         for m in ("Leader", "AU"):
             with open(os.path.join(Engine.PACKS_DIR, m, "MODULE.md")) as f:
                 text = f.read()
-            self.assertIn("tf share", text, m)
             self.assertIn("HTML", text, m)
+            self.assertIn("사람(@up)에게 가는 보고 형식", text, m)
 
 
 if __name__ == "__main__":

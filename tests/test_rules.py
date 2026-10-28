@@ -101,6 +101,7 @@ class DefaultRules(unittest.TestCase):  # issue #106
         main(["init", d])
         e = Engine(d)
         self.assertIn("티켓 글쓰기 기준", e.rules()["text"])
+        self.assertIn("사람(@up)에게 가는 보고 형식", e.rules()["text"])  # issue #115
         write(e, "rules.md", "고쳐 쓴 규칙")
         main(["init", d])  # 다시 init해도 고친 것을 덮지 않는다
         self.assertIn("고쳐 쓴 규칙", e.rules()["text"])
