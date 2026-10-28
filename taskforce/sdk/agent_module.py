@@ -5,6 +5,7 @@
   allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write"]   # 기본은 tf + 파일 도구
   model = "sonnet"
   stall = "10m"
+  thread_notes_max = 8000                         # 프롬프트에 넣는 내 note 전체 길이 상한(issue #135)
   [gates]                                         # 받는 종류별 사전 확인(issue #120) — 종료 코드 0이면 claude 없이
   upgrade-check = ["tf", "engine-upgrade", "--check"]   # 그 출력으로 done, 아니면 출력을 티켓의 gate로 넘겨 claude가 처리
 실행 한 번에 티켓 하나:
@@ -35,7 +36,9 @@ TF_GUIDE = """
 - 진행 상태: 단계가 바뀔 때마다 tf progress <티켓ID> "<지금 하는 일 한 줄>"로 갱신하라(200자 이내, 줄바꿈 없이).
   예: tf progress T-1 "테스트 72개 중 40개 통과 확인 중". 사람이 대시보드에서 이 한 줄로 진행을 본다.
 - 진행 스레드: 중요한 단계·막힌 이유·결정한 것은 tf note <티켓ID> "<여러 줄 가능>"으로 남겨라(최대 4000자).
-  한 줄 progress와 달리 덮어쓰이지 않고 이어 쌓인다. 앞선 실행의 note·실패 에러는 티켓의 thread에 있다.
+  한 줄 progress와 달리 덮어쓰이지 않고 이어 쌓인다. 티켓 보기에는 스레드에서 고른 것만 들어 있다:
+  comments(요청 쪽 — 사람·보낸 쪽의 note) · notes(앞선 실행의 내 note, 최근 것부터) · errors(앞선 실행의 실패 에러).
+  **comments는 티켓 body를 보충·수정하는 요청 쪽 지시로 읽어라.** 스레드 전문은 tf show <티켓ID>.
 - 남의 도움이 필요하면 새 티켓을 만들어 지금 티켓의 블로커로 건다:
   tf send <주소> <종류> --title "<한 줄 요약>" --body-file <마크다운 파일> [--data '<JSON>'] --blocks <티켓ID>
   (짧으면 --body "<마크다운>", 표준 입력은 --body-file -)
@@ -88,6 +91,40 @@ def system_prompt(role, rules_text):
     return head + role + "\n" + TF_GUIDE + "\n" + WRITING_GUIDE
 
 
+NOTES_MAX = 8000  # 프롬프트에 넣는 주인 note 전체 길이 상한(글자) — agent.toml thread_notes_max · TF_THREAD_NOTES_MAX
+
+
+def thread_view(t, notes_max=NOTES_MAX):
+    """진행 스레드에서 다음 실행에 필요한 것만 골라 프롬프트용으로 나눈다(issue #135). 저장된 스레드는 그대로다.
+    comments = 주인이 아닌 쪽(사람·보낸 쪽)의 note 전부 · notes = 주인 note, 최근 것부터 상한까지
+    · errors = 앞선 실행이 시작된 뒤의 error. system·progress는 log와 겹치므로 뺀다."""
+    th = t.get("thread") or []
+    item = lambda x: {k: x[k] for k in ("seq", "author", "text")}  # noqa: E731
+    owner = t.get("to_addr") or os.environ.get("TF_ADDR")
+    out = {}
+    comments = [item(x) for x in th if x["type"] == "note" and x["author"] != owner]
+    if comments:
+        out["comments"] = comments
+    mine = [x for x in th if x["type"] == "note" and x["author"] == owner]
+    kept, size = [], 0
+    for x in reversed(mine):
+        if kept and size + len(x["text"]) > notes_max:
+            break
+        kept.insert(0, item(x))
+        size += len(x["text"])
+    if kept:
+        out["notes"] = kept
+        if len(kept) < len(mine):
+            out["notes_omitted"] = f"앞의 {len(mine) - len(kept)}개 생략 — 전문은 tf show {t['id']}"
+    # 실행 시작 = 엔진의 "꺼냄(todo → doing)" 항목. 마지막 것은 지금 실행이라 그 앞 실행부터 본다.
+    starts = [x["seq"] for x in th if x["type"] == "system" and x["author"] == "@engine" and "(todo → doing)" in x["text"]]
+    since = starts[-2] if len(starts) > 1 else 0
+    errors = [item(x) for x in th if x["type"] == "error" and x["seq"] > since]
+    if errors:
+        out["errors"] = errors
+    return out
+
+
 def main():
     root = os.environ.get("TF_MODULE_ROOT") or os.getcwd()
     role = ""
@@ -129,8 +166,7 @@ def main():
                                   "refs", "attachments")}
     if gate_out is not None:
         view["gate"] = {"command": gate, "exit_code": code, "output": gate_out[-8000:]}
-    if t.get("thread"):  # 앞선 실행의 note·에러를 이어서 보게(issue #46)
-        view["thread"] = [{k: x[k] for k in ("seq", "author", "type", "text")} for x in t["thread"]]
+    view.update(thread_view(t, int(conf.get("thread_notes_max") or os.environ.get("TF_THREAD_NOTES_MAX", NOTES_MAX))))
     prompt = (f"다음 티켓을 처리해라.\n\n```json\n{json.dumps(view, ensure_ascii=False, indent=2)}\n```\n"
               f"내 주소는 {os.environ.get('TF_ADDR')}이다.")
     try:

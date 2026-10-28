@@ -1,6 +1,7 @@
 """티켓 진행 스레드(issue #46) — 모듈·사람·엔진이 이어 쓰는 기록, 실행 실패 에러도 여기에."""
 import contextlib
 import io
+import json
 import os
 import sys
 import threading
@@ -11,6 +12,7 @@ from taskforce import cli
 from taskforce.core import TFError
 from taskforce.dashboard import act
 from taskforce.runner import Runner
+from taskforce.sdk.agent_module import thread_view
 from taskforce.sdk.claude import AgentResult, classify
 from taskforce.server import OPS, Service
 
@@ -263,6 +265,57 @@ class FlowFailure(unittest.TestCase):
         self.assertLess(next(x["seq"] for x in th if x["type"] == "note"), errs[0]["seq"])
         rid = self.e.store.db.execute("SELECT id FROM runs WHERE module='Fail' ORDER BY id LIMIT 1").fetchone()["id"]
         self.assertIn("usage limit reached", self.e.run_logs("@outer", rid)["stderr"])
+
+
+class PromptView(unittest.TestCase):
+    """모듈 프롬프트에는 스레드를 골라 넣는다(issue #135) — 저장된 스레드·tf show는 그대로."""
+    def setUp(self):
+        self.dir, self.e = project()
+        for mid, acc in (("Leader", ["report"]), ("ST", ["recall"])):
+            self.e.register(module(self.dir, mid, acc)[1])
+
+    def fail_run(self, t, rid, msg):
+        with self.e.store.tx() as db:
+            db.execute("INSERT INTO runs(id,module,mode,token_hash,started_at,status) VALUES(?,?,?,?,?,?)",
+                       (rid, "ST", "oneshot", rid, self.e.clock(), "running"))
+        self.e.take("/ST", t, run_id=rid)
+        self.e.progress("/ST", t, "진행 한 줄")
+        Runner(self.e, "unix:/nowhere")._end(rid, "ST", 75, {"failure": "quota", "error": msg})  # 세지 않는 실패 — 다시 todo
+
+    def test_split_and_filter(self):
+        t = self.e.send("/Leader", "/ST", "recall", {"q": "x"})
+        self.e.note("@outer", t, "사람: 범위를 줄여라")
+        self.fail_run(t, "R-1", "첫 실패")
+        self.e.note("/ST", t, "결정: A로 간다")
+        self.e.note("/Leader", t, "보낸 쪽: 마감 당김")
+        self.fail_run(t, "R-2", "둘째 실패")
+        self.e.take("/ST", t, run_id="R-3")  # 지금 실행
+        full = self.e.store.ticket_full(t)
+        v = thread_view(full)
+        self.assertNotIn("thread", v)
+        self.assertEqual([c["author"] for c in v["comments"]], ["@outer", "/Leader"])
+        self.assertEqual([n["text"] for n in v["notes"]], ["결정: A로 간다"])
+        self.assertEqual(len(v["errors"]), 1)                      # 앞선 실행(R-2) 이후 것만
+        self.assertIn("둘째 실패", v["errors"][0]["text"])
+        flat = json.dumps(v, ensure_ascii=False)
+        self.assertNotIn("진행 한 줄", flat)                         # progress 없음
+        self.assertNotIn("꺼냄", flat)                               # system 없음
+        self.assertEqual(self.e.get("@outer", t)["thread"], self.e.store.thread(t))  # 사람이 보는 것은 전체 그대로
+        self.assertTrue(any(x["type"] == "system" for x in self.e.get("@outer", t)["thread"]))
+
+    def test_notes_cap_drops_oldest(self):
+        t = self.e.send("/Leader", "/ST", "recall", {"q": "x"})
+        for i in range(5):
+            self.e.note("/ST", t, f"{i}" * 100)
+        v = thread_view(self.e.store.ticket_full(t), notes_max=250)
+        self.assertEqual([n["text"][0] for n in v["notes"]], ["3", "4"])
+        self.assertIn("앞의 3개 생략", v["notes_omitted"])
+        self.assertIn(f"tf show {t}", v["notes_omitted"])
+        self.assertNotIn("notes_omitted", thread_view(self.e.store.ticket_full(t)))
+
+    def test_empty_thread(self):
+        t = self.e.send("/Leader", "/ST", "recall", {"q": "x"})
+        self.assertEqual(thread_view(self.e.store.ticket_full(t)), {})
 
 
 if __name__ == "__main__":
