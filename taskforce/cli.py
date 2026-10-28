@@ -11,12 +11,14 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce human <project> apply [file]                                # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
   taskforce dashboard <project> [--port 8787]                           # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
   taskforce status <project>
+  taskforce watch <project> [--on 접두어 …] [--since-seq N]           # 엔진 사건을 한 줄(JSON)씩 계속 출력 — 순번으로 이어 받기
   taskforce housekeep <project>                                         # 보존 정리·tickets.db 사본을 지금 바로
   taskforce pause <project> <module> [--reason ..] · taskforce resume <project> <module>   # 모듈 멈추기·다시 켜기
   taskforce restart <project> [--reason ..]                             # 도는 실행이 끝나면 엔진이 스스로 다시 뜸
 
 tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf next | inbox | backlog | dir | alive | rules
+  tf subscribe [--since-seq N] [--on 접두어 …] [--timeout 20]           # Leader·AU — seq N 다음 사건(없으면 기다림)
   tf take <id> · tf done <id> [result] · tf drop <id> [reason] · tf show <id>
   tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(이력은 log)
   tf send <to> <kind> [body-json] [--blocks ID] [--priority P1] [--refs A,B] [--deadline EPOCH]
@@ -40,6 +42,19 @@ def _print(x):
     print(json.dumps(x, ensure_ascii=False, indent=2, default=str))
 
 
+def watch(engine, on=None, since_seq=None, out=None, until=None, poll=1.0):
+    """엔진 사건을 한 줄(JSON)씩 계속 쓴다(issue #45). since_seq가 없으면 지금부터, 있으면 그 순번 다음부터.
+    엔진 서비스와 따로 떠도 된다 — 관찰 기록 파일을 순번으로 따라 읽는다. until(callable)이 참이면 멈춘다(테스트용)."""
+    out = out or sys.stdout
+    cur = engine.subscribe("@outer", since_seq, on)["seq"] if since_seq is None else since_seq
+    while not (until and until()):
+        r = engine.subscribe("@outer", cur, on, timeout=poll)
+        for ev in r["events"]:
+            out.write(json.dumps(ev, ensure_ascii=False) + "\n")
+        out.flush()
+        cur = r["seq"]
+
+
 def engine_main(argv=None):
     ap = argparse.ArgumentParser(prog="taskforce", description="taskforce 엔진")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -48,6 +63,8 @@ def engine_main(argv=None):
     p = sub.add_parser("install"); p.add_argument("project"); p.add_argument("pack"); p.add_argument("--force", action="store_true")
     p = sub.add_parser("run"); p.add_argument("project"); p.add_argument("--beat", type=float)
     p = sub.add_parser("status"); p.add_argument("project")
+    p = sub.add_parser("watch"); p.add_argument("project"); p.add_argument("--on", nargs="+", default=None)
+    p.add_argument("--since-seq", type=int, default=None)
     p = sub.add_parser("housekeep"); p.add_argument("project")
     for n in ("pause", "resume"):
         p = sub.add_parser(n); p.add_argument("project"); p.add_argument("module"); p.add_argument("--reason", default="")
@@ -86,6 +103,11 @@ def engine_main(argv=None):
             e = Engine(a.project)
             rows = e.store.db.execute("SELECT to_addr, status, COUNT(*) n FROM tickets GROUP BY to_addr, status").fetchall()
             _print({"modules": [m["address"] for m in e.directory()], "tickets": [dict(r) for r in rows]})
+        elif a.cmd == "watch":
+            try:
+                watch(Engine(a.project), a.on, a.since_seq)
+            except (KeyboardInterrupt, BrokenPipeError):
+                pass
         elif a.cmd == "dashboard":
             from .dashboard import Dashboard
             d = Dashboard(Engine(a.project), a.port)
@@ -140,6 +162,8 @@ def tf_main(argv=None):
     p = sub.add_parser("amend"); p.add_argument("id"); p.add_argument("--body"); p.add_argument("--priority")
     p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--kind"); p.add_argument("--body"); p.add_argument("--to")
     p = sub.add_parser("observe"); p.add_argument("--since"); p.add_argument("--limit", type=int, default=200); p.add_argument("--type")
+    p = sub.add_parser("subscribe"); p.add_argument("--since-seq", type=int); p.add_argument("--on", nargs="+")
+    p.add_argument("--timeout", type=float, default=20)
     p = sub.add_parser("update-contract"); p.add_argument("module"); p.add_argument("--approval", required=True)
     p = sub.add_parser("install"); p.add_argument("pack"); p.add_argument("--approval", required=True)
     p.add_argument("--upgrade", action="store_true")  # 이미 설치된 모듈의 코드를 팩으로 갱신(issue #26)
@@ -184,6 +208,8 @@ def tf_main(argv=None):
             r = c.call("supersede", id=a.id, kind=a.kind, body=json.loads(a.body) if a.body else None, to=a.to)
         elif a.cmd == "observe":
             r = c.call("observe", since=a.since, limit=a.limit, type=a.type)
+        elif a.cmd == "subscribe":
+            r = c.call("subscribe", since_seq=a.since_seq, on=a.on, timeout=a.timeout)
         elif a.cmd == "update-contract":
             r = c.call("update_contract", module=a.module, approval=a.approval)
         elif a.cmd == "install":

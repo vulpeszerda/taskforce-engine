@@ -4,6 +4,7 @@
 행위자(actor) 주소: 모듈은 "/<ID>", 바깥(층 0이면 사람)은 "@outer", 엔진은 "@engine", 정기 일정은 "@timer".
 """
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -40,7 +41,7 @@ backup_keep = 7           # 남길 사본 수
 
 # 훅 — 관찰 기록 사건을 바깥 프로그램에 전달(docs/ENGINE.md 5-1절). 사람만 바꾼다.
 # [[hooks]]
-# on = ["ticket.created", "ticket.transition", "ticket.progress"]
+# on = ["ticket.created", "ticket.transition", "ticket.progress"]   # "*"이면 엔진의 모든 사건
 # command = ["./hooks/notify.sh"]      # 또는 url = "http://127.0.0.1:8787/hook"
 """
 
@@ -84,12 +85,14 @@ class Engine:
         self.backup_dir = os.path.join(self.dir, "backups")
         os.makedirs(self.attach_dir, exist_ok=True)
         self._ev_lock = threading.Lock()  # 관찰 기록 추가와 보존 정리(파일 다시 쓰기)가 겹치지 않게
+        self._ev_cond = threading.Condition()  # 새 사건이 생기면 기다리던 구독(subscribe)을 깨운다
         self.on_change = None  # 실행기가 깨울 모듈을 알도록(선택)
         try:
             specs = hooks_mod.parse(c.get("hooks"))
         except ValueError as e:
             raise TFError(f"config.toml 훅 설정이 잘못됐어요: {e}")
-        self.hooks = hooks_mod.Hooks(specs, self.project, self._hook_failed) if specs else None
+        self.hooks = hooks_mod.Hooks(specs, self.project, self._hook_failed, self._hook_paused,
+                                     self._hook_resumed) if specs else None
 
     @staticmethod
     def init(project, layer="/"):
@@ -107,21 +110,161 @@ class Engine:
 
     # ------------------------------------------------------------------ 관찰 기록
     def event(self, type_, **fields):
-        rec = {"at": _now_iso(self.clock()), "type": type_, **fields}
-        line = json.dumps(rec, ensure_ascii=False) + "\n"
-        with self._ev_lock, open(self.events_path, "a", encoding="utf-8") as f:
-            f.write(line)
+        """관찰 기록 한 줄. 사건마다 층 안에서 1씩 늘어나는 순번 seq를 단다(issue #45) — 끊겼다 다시 붙는
+        구독(watch·subscribe)이 어디까지 받았는지 이 번호로 이어 간다. 순번은 파일 끝 줄에서 읽으므로
+        같은 층을 여는 다른 프로세스(taskforce pause 등)와도 파일 잠금으로 겹치지 않는다."""
+        with self._ev_lock:
+            f = self._open_events()
+            try:
+                seq, newline = self._tail_seq(f)
+                rec = {"seq": seq + 1, "at": _now_iso(self.clock()), "type": type_, **fields}
+                f.write((("" if newline else "\n") + json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8"))
+                f.flush()
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+                f.close()
+        with self._ev_cond:
+            self._ev_cond.notify_all()
         if self.hooks and self.hooks.wants(type_):
-            # 훅에는 티켓 요약을 함께 싣는다(issue #38). body·result 같은 내용은 싣지 않는다(DATA 3절).
             # 지금 스레드에서 읽어야 아직 커밋 전인 같은 트랜잭션의 변경까지 보인다.
-            if isinstance(fields.get("ticket"), str) and (t := self.store.ticket(fields["ticket"])):
-                rec["ticket_info"] = {"id": t["id"], "from": t["from_addr"], "to": t["to_addr"], "kind": t["kind"],
-                                      "status": t["status"], "progress": t["progress"], "priority": t["priority"]}
+            self._summarize(rec)
             self.hooks.dispatch(rec)
+
+    def _open_events(self):
+        """events.jsonl을 덧붙이기로 열고 잠근다. 잠그는 사이 보존 정리가 파일을 바꿔 끼웠으면 새 파일로 다시 연다."""
+        while True:
+            f = open(self.events_path, "a+b")
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                if os.fstat(f.fileno()).st_ino == os.stat(self.events_path).st_ino:
+                    return f
+            except FileNotFoundError:
+                pass
+            fcntl.flock(f, fcntl.LOCK_UN)
+            f.close()
+
+    @staticmethod
+    def _tail_seq(f):
+        """(마지막 사건의 seq, 파일이 줄바꿈으로 끝나는지). 순번이 생기기 전의 기록만 있으면 0."""
+        f.seek(0, os.SEEK_END)
+        pos = f.tell()
+        if pos == 0:
+            return 0, True
+        f.seek(pos - 1)
+        newline = f.read(1) == b"\n"
+        buf = b""
+        while pos > 0:
+            n = min(65536, pos)
+            pos -= n
+            f.seek(pos)
+            buf = f.read(n) + buf
+            lines = buf.split(b"\n")
+            buf = lines[0] if pos > 0 else b""
+            for line in reversed(lines[1:] if pos > 0 else lines):
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue  # 빈 줄·쓰다 만 줄
+                return (ev.get("seq") or 0) if isinstance(ev, dict) else 0, newline
+        return 0, newline
+
+    def last_seq(self):
+        if not os.path.exists(self.events_path):
+            return 0
+        with open(self.events_path, "rb") as f:
+            return self._tail_seq(f)[0]
+
+    def events_after(self, since_seq):
+        """seq가 since_seq보다 큰 사건(오래된 순). 파일 끝에서부터 거꾸로 읽어 since_seq에 닿으면 멈춘다 —
+        실시간 구독이 매번 파일 전체를 읽지 않게."""
+        if not os.path.exists(self.events_path):
+            return []
+        out = []
+        with open(self.events_path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            pos, buf = f.tell(), b""
+            while pos > 0:
+                n = min(65536, pos)
+                pos -= n
+                f.seek(pos)
+                buf = f.read(n) + buf
+                lines = buf.split(b"\n")
+                buf = lines[0] if pos > 0 else b""
+                for line in reversed(lines[1:] if pos > 0 else lines):
+                    try:
+                        ev = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(ev, dict) or not isinstance(ev.get("seq"), int) or ev["seq"] <= since_seq:
+                        out.reverse()
+                        return out
+                    out.append(ev)
+        out.reverse()
+        return out
+
+    def subscribe(self, actor, since_seq=None, on=None, timeout=20.0, limit=500):
+        """실시간 구독(issue #45) — 관찰 기록과 같은 권한(Leader·AU·사람). seq가 since_seq보다 큰 사건 중 on(type 앞부분
+        목록, "*"는 전부)에 맞는 것을 돌려준다. 없으면 생길 때까지 최대 timeout초 기다린다(롱 폴링).
+        돌려주는 seq까지 받은 것이니 다음에는 since_seq=seq로 부르면 빠짐없이 이어진다.
+        since_seq를 주지 않으면 지금 위치만 돌려준다(지금부터 받기)."""
+        if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
+            raise TFError("구독은 그 층의 Leader·AU만 할 수 있어요")
+        if isinstance(on, str):
+            on = [on]
+        on = [p for p in (on or []) if p] or ["*"]
+        if since_seq is None:
+            return {"events": [], "seq": self.last_seq()}
+        cur, limit = int(since_seq), max(1, int(limit))
+        end = time.monotonic() + max(0.0, min(float(timeout), 30.0))
+        while True:
+            got = []
+            for ev in self.events_after(cur):
+                if hooks_mod.match(on, ev.get("type", "")):
+                    got.append(ev)
+                cur = ev["seq"]
+                if len(got) >= limit:
+                    break
+            left = end - time.monotonic()
+            if got or left <= 0:
+                return {"events": got, "seq": cur}
+            with self._ev_cond:  # 같은 프로세스의 새 사건이면 곧바로 깨고, 다른 프로세스가 쓴 것은 1초마다 다시 본다
+                self._ev_cond.wait(timeout=min(left, 1.0))
+
+    def _summarize(self, rec):
+        """훅에 싣는 대상 요약(issue #38·#45). body·result·note 같은 내용은 싣지 않는다(DATA 3절)."""
+        if isinstance(rec.get("ticket"), str) and (t := self.store.ticket(rec["ticket"])):
+            rec["ticket_info"] = {"id": t["id"], "from": t["from_addr"], "to": t["to_addr"], "kind": t["kind"],
+                                  "status": t["status"], "progress": t["progress"], "priority": t["priority"]}
+        if isinstance(rec.get("run"), str) and (r := self.store.db.execute(
+                "SELECT * FROM runs WHERE id=?", (rec["run"],)).fetchone()):
+            try:
+                s = json.loads(r["summary"]) if r["summary"] else None
+            except ValueError:
+                s = None
+            s = s if isinstance(s, dict) else {}
+            rec["run_info"] = {"id": r["id"], "module": r["module"], "mode": r["mode"], "status": r["status"],
+                               "exit_code": r["exit_code"], "started_at": _now_iso(r["started_at"]),
+                               "ended_at": _now_iso(r["ended_at"]) if r["ended_at"] else None,
+                               "handled": s.get("handled"), "usage": s.get("usage")}
+        if isinstance(rec.get("module"), str) and (m := self.store.db.execute(
+                "SELECT id, version, manifest, active FROM modules WHERE id=?", (rec["module"],)).fetchone()):
+            p = self.paused(m["id"])
+            rec["module_info"] = {"id": m["id"], "version": m["version"], "active": bool(m["active"]),
+                                  "mode": json.loads(m["manifest"])["run"]["mode"], "paused": bool(p),
+                                  "paused_by": p and p["by"], "paused_reason": p and p["reason"]}
+        if rec["type"].startswith("engine."):
+            rec["engine_info"] = {"layer": self.cfg["layer"], "restart_pending": self.restart_request()}
 
     def _hook_failed(self, hook, ev, reason):
         self.event("hook.failed", hook=hook["index"], event_type=ev.get("type"), ticket=ev.get("ticket"),
                    reason=reason)
+
+    def _hook_paused(self, hook, failures, seconds):
+        self.event("hook.paused", hook=hook["index"], failures=failures, seconds=seconds,
+                   reason=f"연속 {failures}회 실패 — {seconds:g}초 쉬고 다시 보내요(쉬는 동안의 사건은 건너뜀)")
+
+    def _hook_resumed(self, hook, skipped):
+        self.event("hook.resumed", hook=hook["index"], skipped=skipped)
 
     # ------------------------------------------------------------------ 층 규칙 (issue #21)
     def rules(self):
@@ -265,7 +408,9 @@ class Engine:
                 raise TFError(f"{m['id']}는 이미 설치돼 있어요(홈: {home})")
             shutil.rmtree(home)
         shutil.copytree(src, home, ignore=shutil.ignore_patterns(".git", "__pycache__", ".taskforce", "inner"))
-        return self.register(os.path.join(home, "module.toml"))
+        mid = self.register(os.path.join(home, "module.toml"))
+        self.event("module.installed", module=mid, pack=src, replaced=force)
+        return mid
 
     # --- 계약 변경(INTERFACE 2절, T-0095): 받는 종류 추가는 Leader 승인, 빼기·변경·secrets는 사람 승인 ---
     def contract_diff(self, mid):
@@ -413,6 +558,8 @@ class Engine:
             if self.store.meta_get(f"contract_warned:{mid}") != sig:
                 with self.store.tx():
                     self.store.meta_set(f"contract_warned:{mid}", sig)
+                self.event("module.contract_drift", module=mid, by="@engine",
+                           reason="홈의 module.toml 계약이 등록값과 달라요(다시 등록 전까지 등록값으로 동작)")
                 self.incident(mid, "홈의 module.toml에서 계약(accepts·secrets·id)이 바뀌었어요 — 다시 등록 전까지 "
                                    "등록된 계약으로 동작해요. 받는 종류 추가는 Leader 승인, 빼기·변경·secrets는 사람 승인 후 "
                                    "등록 담당이 update_contract로 반영해요")
@@ -825,7 +972,8 @@ class Engine:
     def attach_put(self, actor, data, name=None, mime=None):
         h = hashlib.sha256(data).hexdigest()
         p = os.path.join(self.attach_dir, h)
-        if not os.path.exists(p):
+        new = not os.path.exists(p)
+        if new:
             with open(p + ".tmp", "wb") as f:
                 f.write(data)
             os.replace(p + ".tmp", p)
@@ -833,6 +981,7 @@ class Engine:
         with self.lock, self.store.tx() as db:
             db.execute("INSERT OR IGNORE INTO attachments(hash,size,mime,created_by,created_at) VALUES(?,?,?,?,?)",
                        (h, len(data), mime, actor, self.clock()))
+        self.event("attachment.stored", ref="sha256:" + h, size=len(data), by=actor, new=new)
         return "sha256:" + h
 
     def attach_get(self, actor, ref):
@@ -914,21 +1063,28 @@ class Engine:
         if not os.path.exists(self.events_path):
             return 0
         with self._ev_lock:
-            keep, dropped = [], 0
-            with open(self.events_path, encoding="utf-8") as f:
-                for line in f:
+            lk = self._open_events()  # 다른 프로세스의 덧붙이기와도 겹치지 않게 같은 파일 잠금
+            try:
+                keep, dropped = [], 0
+                with open(self.events_path, encoding="utf-8") as f:
+                    lines = f.readlines()
+                for i, line in enumerate(lines):
                     try:
                         at = datetime.datetime.strptime(json.loads(line)["at"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
                     except (ValueError, KeyError, TypeError):
                         at = None  # 읽지 못한 줄은 판단하지 않고 남긴다
-                    if at is not None and at < cutoff:
+                    # 마지막 줄은 늘 남긴다 — 다음 사건의 순번(seq)을 이 줄에서 잇는다(issue #45)
+                    if at is not None and at < cutoff and i < len(lines) - 1:
                         dropped += 1
                     else:
                         keep.append(line)
-            if dropped:
-                with open(self.events_path + ".tmp", "w", encoding="utf-8") as f:
-                    f.writelines(keep)
-                os.replace(self.events_path + ".tmp", self.events_path)
+                if dropped:
+                    with open(self.events_path + ".tmp", "w", encoding="utf-8") as f:
+                        f.writelines(keep)
+                    os.replace(self.events_path + ".tmp", self.events_path)
+            finally:
+                fcntl.flock(lk, fcntl.LOCK_UN)
+                lk.close()
         return dropped
 
     def _prune_attachments(self, cutoff):

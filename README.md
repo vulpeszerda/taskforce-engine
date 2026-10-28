@@ -100,6 +100,17 @@ claude 모듈은 SDK가 실행마다 규칙을 역할(`MODULE.md`)보다 앞에,
 cron은 **엔진이 도는 머신의 지역 시각** 기준이고, 범위·목록·간격(`*/15`, `9-18/3`)·월·요일 이름(`JAN`, `MON-FRI`)을 받는다.
 일과 요일을 둘 다 제한하면 표준 cron처럼 둘 중 하나만 맞아도 된다. 엔진이 꺼져 있던 동안 지난 일정은 켜질 때 한 번만 보낸다(tests/test_cron.py).
 
+## 엔진 사건 지켜보기 (watch·훅)
+
+엔진이 남기는 모든 사건(티켓·실행·모듈·엔진)에는 층 안에서 늘어나는 순번 `seq`가 붙는다. 사람은 붙어서 볼 수 있다:
+
+```sh
+taskforce watch . --on ticket.transition run      # 지금부터, 티켓 상태 변화와 실행 사건만 한 줄씩
+taskforce watch . --since-seq 4512                # 끊겼던 곳(마지막으로 본 seq) 다음부터 이어 받기
+```
+설정으로 바깥 프로그램을 불러 줄 수도 있다 — `config.toml`의 `[[hooks]]`(`on = ["*"]`이면 모든 사건, 대상 요약 `ticket_info`·`run_info`·`module_info`·`engine_info`를 함께 싣는다).
+모듈 중 Leader·AU는 `tf subscribe --since-seq N`으로 같은 것을 받는다(docs/ENGINE.md 5-1절, tests/test_watch.py).
+
 ## 보존과 백업 (OPERATIONS D12)
 
 하트비트가 하루 한 번 정리한다 — 관찰 기록(`events.jsonl`)은 `events_keep`(90일) 지난 줄을 지우고, 첨부는 **참조하는 티켓이 모두 닫히고

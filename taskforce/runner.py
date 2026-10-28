@@ -63,6 +63,7 @@ class Runner:
         except OSError as ex:
             out.close()
             err.close()
+            self.e.event("run.start_failed", run=rid, module=mid, reason=f"{type(ex).__name__}: {ex}"[:300])
             self._end(rid, mid, 127, {"note": f"실행 실패: {ex}"})
             return rid
         with self.e.lock, self.e.store.tx() as db:
@@ -101,6 +102,8 @@ class Runner:
                 except (ProcessLookupError, PermissionError):
                     pass
                 code = p["proc"].wait()
+                self.e.event("run.timeout", run=rid, module=p["module"], timeout=p["timeout"],
+                             reason="실행 시간 제한을 넘겨 끊었어요")
             if code is None:
                 continue
             p["out"].close()
@@ -163,9 +166,14 @@ class Runner:
             for r in db.execute("SELECT id, module FROM runs WHERE status='running'").fetchall():
                 if r["id"] in self.procs:
                     continue
+                held = [t["id"] for t in db.execute(
+                    "SELECT id FROM tickets WHERE run_id=? AND status='doing'", (r["id"],)).fetchall()]
                 db.execute("UPDATE runs SET status='lost', ended_at=? WHERE id=?", (e.clock(), r["id"]))
                 db.execute("UPDATE tickets SET status='todo', run_id=NULL WHERE run_id=? AND status='doing'", (r["id"],))
-                e.event("run.lost", run=r["id"], module=r["module"])
+                e.event("run.lost", run=r["id"], module=r["module"], reason="엔진 재시작 때 남아 있던 실행")
+                for tid in held:
+                    e.event("ticket.transition", ticket=tid, **{"from": "doing", "to": "todo"}, by="@engine",
+                            reason="engine restart")
         for m in e.store.modules():  # 꺼져 있던 동안 홈에서 바뀐 내부도 켜질 때 반영
             e.refresh(m["id"])
 
