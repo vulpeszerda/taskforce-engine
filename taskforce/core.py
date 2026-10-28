@@ -137,15 +137,60 @@ class Engine:
     # ------------------------------------------------------------------ 레지스트리
     def register(self, manifest_path):
         m = mf.load(manifest_path)
+        was_paused = self.store.meta_get(f"paused:{m['id']}", False)
         with self.lock, self.store.tx() as db:
             db.execute("INSERT INTO modules(id,version,manifest,root,registered_at,active) VALUES(?,?,?,?,?,1) "
                        "ON CONFLICT(id) DO UPDATE SET version=excluded.version, manifest=excluded.manifest, "
                        "root=excluded.root, active=1",
                        (m["id"], m["version"], json.dumps(m, ensure_ascii=False), m["root"], self.clock()))
             self.store.meta_set(f"paused:{m['id']}", False)
+            self.store.meta_set(f"pause_info:{m['id']}", None)
             self._set_timers(db, m["id"], m["timers"])
         self.event("module.registered", module=m["id"], version=m["version"])
+        if was_paused:
+            self.event("module.resumed", module=m["id"], by="@engine", reason="재등록")
         return m["id"]
+
+    # --- 멈추기·다시 켜기(issue #27): 사람(@outer)이나 그 층 Leader만. 누가·왜를 관찰 기록에 남긴다 ---
+    def paused(self, mid):
+        """멈춰 있으면 {"by","reason","at"}, 아니면 None."""
+        if not self.store.meta_get(f"paused:{mid}", False):
+            return None
+        return self.store.meta_get(f"pause_info:{mid}") or {"by": None, "reason": None, "at": None}
+
+    def set_paused(self, mid, by, reason=""):
+        """멈춤 표시 + module.paused 기록. 엔진(연속 실패)도 같은 길로 by="@engine"."""
+        info = {"by": by, "reason": reason or None, "at": _now_iso(self.clock())}
+        with self.lock, self.store.tx():
+            self.store.meta_set(f"paused:{mid}", True)
+            self.store.meta_set(f"pause_info:{mid}", info)
+        self.event("module.paused", module=mid, by=by, reason=reason or None)
+        return info
+
+    def pause(self, actor, mid, reason=""):
+        """모듈 실행을 멈춘다. 지금 떠 있는 실행은 끊지 않는다 — 다음 디스패치부터 깨우지 않는다.
+        멈춘 동안에도 티켓(타이머 티켓 포함)은 쌓이고, 다시 켜면 그대로 처리된다."""
+        if actor not in (self.cfg["leader"], "@outer"):
+            raise TFError("멈추기는 사람이나 그 층의 Leader만 해요")
+        if not self.store.module(mid):
+            raise TFError(f"{mid} 모듈이 없어요")
+        if self.paused(mid):
+            raise TFError(f"{mid}는 이미 멈춰 있어요")
+        return {"module": mid, "paused": True, **self.set_paused(mid, actor, reason)}
+
+    def resume(self, actor, mid, reason=""):
+        if actor not in (self.cfg["leader"], "@outer"):
+            raise TFError("다시 켜기는 사람이나 그 층의 Leader만 해요")
+        if not self.store.module(mid):
+            raise TFError(f"{mid} 모듈이 없어요")
+        if not self.paused(mid):
+            raise TFError(f"{mid}는 멈춰 있지 않아요")
+        with self.lock, self.store.tx():
+            self.store.meta_set(f"paused:{mid}", False)
+            self.store.meta_set(f"pause_info:{mid}", None)
+        self.event("module.resumed", module=mid, by=actor, reason=reason or None)
+        self._changed()
+        return {"module": mid, "paused": False}
 
     def install(self, pack_dir, force=False):
         """팩(원본 틀)을 .taskforce/homes/<ID>/로 복사해 홈을 만들고 등록한다.
@@ -333,8 +378,15 @@ class Engine:
         return cron.next_after(t["cron"], now) if t.get("cron") else now + t["every"]
 
     def directory(self):
-        return [{"address": "/" + m["id"], "version": m["version"], "summary": m["manifest"]["summary"],
-                 "accepts": {k: v for k, v in m["manifest"]["accepts"].items()}} for m in self.store.modules()]
+        out = []
+        for m in self.store.modules():
+            d = {"address": "/" + m["id"], "version": m["version"], "summary": m["manifest"]["summary"],
+                 "accepts": {k: v for k, v in m["manifest"]["accepts"].items()}, "paused": False}
+            p = self.paused(m["id"])
+            if p:
+                d.update(paused=True, paused_by=p["by"], paused_reason=p["reason"], paused_at=p["at"])
+            out.append(d)
+        return out
 
     # ------------------------------------------------------------------ 검사 도우미
     def _mod(self, addr):

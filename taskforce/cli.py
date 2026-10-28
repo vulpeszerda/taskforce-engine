@@ -10,6 +10,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce human <project> show <id>
   taskforce status <project>
   taskforce housekeep <project>                                         # 보존 정리·tickets.db 사본을 지금 바로
+  taskforce pause <project> <module> [--reason ..] · taskforce resume <project> <module>   # 모듈 멈추기·다시 켜기
 
 tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf next | inbox | backlog | dir | alive | rules
@@ -18,6 +19,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf block <id> <blocker> · tf unblock <id> <blocker>
   tf amend <id> [--body JSON] [--priority P1] · tf cancel <id> [reason] · tf supersede <id> [--kind K] [--body JSON] [--to ADDR]
   tf attach <file> · tf fetch <ref> <out>
+  tf pause <module> [--reason ..] · tf resume <module> [--reason ..]   # Leader만
 """
 import argparse
 import base64
@@ -42,6 +44,8 @@ def engine_main(argv=None):
     p = sub.add_parser("run"); p.add_argument("project"); p.add_argument("--beat", type=float)
     p = sub.add_parser("status"); p.add_argument("project")
     p = sub.add_parser("housekeep"); p.add_argument("project")
+    for n in ("pause", "resume"):
+        p = sub.add_parser(n); p.add_argument("project"); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("human"); p.add_argument("project")
     hs = p.add_subparsers(dest="hcmd", required=True)
     q = hs.add_parser("send"); q.add_argument("text"); q.add_argument("--refs", default=""); q.add_argument("--priority")
@@ -61,6 +65,8 @@ def engine_main(argv=None):
             print(Engine(a.project).install(a.pack, force=a.force))
         elif a.cmd == "housekeep":
             _print(Engine(a.project).housekeep(force=True))
+        elif a.cmd in ("pause", "resume"):
+            _print(getattr(Engine(a.project), a.cmd)("@outer", a.module, a.reason))
         elif a.cmd == "run":
             from .server import Service
             Service(Engine(a.project)).serve(beat=a.beat)
@@ -123,6 +129,8 @@ def tf_main(argv=None):
     p = sub.add_parser("update-contract"); p.add_argument("module"); p.add_argument("--approval", required=True)
     p = sub.add_parser("install"); p.add_argument("pack"); p.add_argument("--approval", required=True)
     p.add_argument("--upgrade", action="store_true")  # 이미 설치된 모듈의 코드를 팩으로 갱신(issue #26)
+    for n in ("pause", "resume"):
+        p = sub.add_parser(n); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("attach"); p.add_argument("file")
     p = sub.add_parser("fetch"); p.add_argument("ref"); p.add_argument("out")
     a = ap.parse_args(argv)
@@ -163,6 +171,8 @@ def tf_main(argv=None):
             r = c.call("update_contract", module=a.module, approval=a.approval)
         elif a.cmd == "install":
             r = c.call("upgrade" if a.upgrade else "install", pack=os.path.abspath(a.pack), approval=a.approval)
+        elif a.cmd in ("pause", "resume"):
+            r = c.call(a.cmd, module=a.module, reason=a.reason)
         elif a.cmd == "attach":
             with open(a.file, "rb") as f:
                 r = c.call("attach_put", data=base64.b64encode(f.read()).decode(), name=a.file)
