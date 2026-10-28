@@ -22,6 +22,7 @@
     - 승인한다: 층 규칙·바깥 R&R 안에서 그 모듈의 미션·책임을 다듬거나 좁힌다, 다른 모듈의 책임과 겹치지 않는다.
     - @up으로 올린다: 결정권을 넓힌다, 금지를 푼다, 다른 모듈의 책임을 가져온다, 모듈 경계(구조)를 바꾼다, **Leader 자신의 R&R**(엔진도 사람 승인을 요구한다).
     - 승인하면 body.charter가 지금 홈의 sha256 앞 12자(`home_hash`)와 같은지 확인하고 done → /DV에 ops(action=update_charter, target=모듈, approval=이 티켓 ID).
+      R&R이 홈이 아니라 팩에 있으면(스크립트 모듈·새 설치, install·upgrade로 반영) `tf charter --pack <팩>`의 `pack_hash` 앞 12자와 비교한다.
     - 반영되면 엔진이 `module.charter_updated`를 남긴다 — **사람에게 가는 다음 보고에 반드시 넣는다.**
   - 주요 decision을 끝낼 때도 /LN에 signal(type=result, refs=근거)을 보낸다.
 - **report**: 읽고 필요한 조치(분배·signal)를 하고 done. 정기 보고에 반영할 것은 notes/에 적는다.
