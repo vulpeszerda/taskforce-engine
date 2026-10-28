@@ -105,9 +105,9 @@
 | `timer.fired` | module · name |
 | `deadline.passed` | ticket |
 | `incident` | module · run · reason |
-| `module.registered` · `module.installed` · `module.deactivated` | module · version (pack · replaced) |
+| `module.registered` · `module.installed` · `module.deactivated` | module · version (pack · replaced · schema_warnings) |
 | `module.paused` · `module.resumed` | module · by · reason |
-| `module.refreshed` · `module.contract_drift` · `module.contract_updated` · `module.upgraded` | module · (fields · by · reason · approval) |
+| `module.refreshed` · `module.contract_drift` · `module.contract_updated` · `module.upgraded` | module · (fields · by · reason · approval · schema_warnings) |
 | `attachment.stored` | ref · size · by · new (내용은 싣지 않음) |
 | `rules.inherited` | chars |
 | `engine.started` · `engine.stopped` · `engine.restart_requested` · `engine.restarting` | (layer · hooks · by · reason · signal) |
@@ -134,6 +134,11 @@
 ## 5. 코어 종류의 body (D3 MODULES 기준)
 
 스키마는 JSON Schema로 모듈이 관리한다(`schemas/<kind>.json`). 아래는 필수 필드만 적은 요약이다.
+
+엔진은 JSON Schema의 일부만 검사한다(`taskforce/schema.py`): `type` · `required` · `properties` · `items` · `enum` · `minLength` · `maxLength`.
+설명용 키워드(`$schema` · `$id` · `$comment` · `title` · `description` · `default` · `examples`)는 무시해도 된다.
+그 밖의 키워드(`pattern`, `maxItems`, `additionalProperties` 등)는 검사되지 않는다 — install·upgrade·update-contract 때
+관찰 기록(`module.installed`·`module.upgraded`·`module.contract_updated`)과 결과의 `schema_warnings`로 알려 준다.
 
 | 종류 | 받는 곳 | 필수 | 선택 |
 |---|---|---|---|
