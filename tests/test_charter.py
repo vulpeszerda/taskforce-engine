@@ -132,6 +132,21 @@ class Guard(Base):
         with self.assertRaisesRegex(TFError, "바뀐 R&R이 없어요"):
             self.e.update_charter("/DV", "ST", tid)
 
+    def test_update_closes_stale_charter_incident(self):
+        """반영되면 그 모듈의 끝나지 않은 R&R incident를 엔진이 닫는다 — 다른 incident는 그대로(issue #69)."""
+        new = "미션: 기록과 회상을 맡는다."
+        write(self.home, "CHARTER.md", new)
+        self.e.refresh("ST")
+        self.e.incident("ST", "실행 실패")
+        inc = [x["id"] for x in self.e.queue("/Leader") if x["kind"] == "incident"]
+        self.assertEqual(len(inc), 2)
+        tid = self.decision(charter=h12(new))
+        self.e.update_charter("/DV", "ST", tid)
+        drift, other = (self.e.get("/Leader", i) for i in inc)
+        self.assertEqual((drift["body"]["kind"], drift["status"]), ("charter_drift", "cancelled"))
+        self.assertIn(tid, drift["result"])
+        self.assertEqual(other["status"], "todo")
+
     def test_full_text_also_accepted(self):
         new = "미션: 기록만."
         write(self.home, "CHARTER.md", new)
