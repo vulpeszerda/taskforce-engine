@@ -114,7 +114,11 @@ timeout = "5s"                    # 선택, 기본 5초
 | 비정상 종료 | 잡은 티켓 실패 1회, 2회째 dropped + incident | 같음 |
 | 종료 코드 75 | 잡은 티켓을 todo로(실패로 세지 않음) + 모듈 쉼(6-2절) | 같음 |
 
-- 주입: `TF_ADDR · TF_TOKEN · TF_API · TF_HOME · TF_RUN` + 매니페스트 `secrets`에 선언한 비밀(엔진 비밀 저장소에서).
+- 주입: `TF_ADDR · TF_TOKEN · TF_API · TF_HOME · TF_RUN · TF_NODE` + 매니페스트 `secrets`에 선언한 비밀(엔진 비밀 저장소에서).
+- 노드 목록(issue #78, `taskforce/nodes.py`): 엔진은 뜰 때 `~/.config/taskforce/nodes.toml`에 자기 항목(노드 ID·경로·부모·pid·시작·생존 시각)을 올리고,
+  하트비트마다 생존 시각만, 끝날 때 `state = "stopped"`. 부모 = 환경의 `TF_NODE`(없으면 init이 적은 `parent`, 그것도 없으면 루트).
+  연결부(bridge)가 띄우는 안쪽 엔진도, 모듈이 직접 띄우는 엔진도 같은 길로 등록된다 — 연결부는 따로 하는 일이 없다.
+  엔진은 자식을 추적하지 않는다. 목록 쓰기가 실패해도 엔진은 계속 돈다(`node.write_failed`).
 - 실행 로그: stdout·stderr는 `.taskforce/runs/<실행 ID>.out|.err`. `taskforce logs <project> <R-…>`·API `logs`로 본다(그 실행의 모듈·Leader·AU·사람).
 
 ### 6-1. 실행 실패를 티켓에 남기기 (issue #46)

@@ -13,6 +13,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce dashboard <project> [--port 8787] [--base-path /x] [--allow-host H]   # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
   taskforce hub [--config F] serve [--port 8700] [--host H] · add <이름> --url U · remove <이름> · list · passwd · cf-email add|remove <메일>
   taskforce status <project>
+  taskforce nodes [--all] [--tree]                                      # 이 기계에서 도는 tf 노드(루트·안쪽 층) — issue #78
   taskforce watch <project> [--on 접두어 …] [--since-seq N]           # 엔진 사건을 한 줄(JSON)씩 계속 출력 — 순번으로 이어 받기
   taskforce logs <project> <R-…> [--stream out|err]                    # 실행 로그 전문(stdout·stderr)
   taskforce housekeep <project>                                     # 보존 정리·tickets.db 사본을 지금 바로
@@ -87,6 +88,7 @@ def engine_main(argv=None):
     p.add_argument("--pack")  # 팩의 CHARTER.md와 pack_hash도 본다(issue #62)
     p = sub.add_parser("dashboard"); p.add_argument("project"); p.add_argument("--port", type=int, default=8787)
     p.add_argument("--base-path", default=""); p.add_argument("--allow-host", action="append", default=[])
+    p = sub.add_parser("nodes"); p.add_argument("--all", action="store_true"); p.add_argument("--tree", action="store_true")
     p = sub.add_parser("hub"); p.add_argument("--config", default=None)
     hb = p.add_subparsers(dest="hubcmd", required=True)
     q = hb.add_parser("serve"); q.add_argument("--port", type=int, default=8700); q.add_argument("--host", default="127.0.0.1")
@@ -163,6 +165,13 @@ def engine_main(argv=None):
                 pass
             finally:
                 d.server_close()
+        elif a.cmd == "nodes":
+            from . import nodes
+            rows = nodes.listing(a.all)
+            if a.tree:
+                print("\n".join(nodes.tree_lines(rows)) or "(도는 노드 없음)")
+            else:
+                _print(rows)
         elif a.cmd == "hub":
             return hub_main(a)
         elif a.cmd == "human":
