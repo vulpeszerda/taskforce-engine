@@ -100,8 +100,9 @@ class SelfRestructure(unittest.TestCase):
             f.write('\n[[accepts]]\nkind = "secret-new-kind"\n')
         self.e.refresh("M")
         self.assertNotIn("secret-new-kind", self.e.store.module("M")["manifest"]["accepts"])
-        inc = self.e.store.db.execute("SELECT body FROM tickets WHERE kind='incident'").fetchall()
-        self.assertTrue(any("계약" in r["body"] for r in inc))
+        # 서비스가 켜질 때의 refresh(recover)가 같은 변경을 먼저 보고 incident를 보낼 수도 있다 — 그 커밋을 기다린다
+        q = "SELECT body FROM tickets WHERE kind='incident'"
+        self.assertTrue(self.wait(lambda: any("계약" in r["body"] for r in self.e.store.db.execute(q).fetchall()), 5))
 
 
 if __name__ == "__main__":

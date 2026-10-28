@@ -8,11 +8,13 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce human <project> inbox                                       # 최상위 @up이 사람에게 온 것
   taskforce human <project> answer <id> <result> [--drop]               # 결정·보고 처리 → 기다리던 블로커가 풀림
   taskforce human <project> show <id>
+  taskforce human <project> note <id> <text>                            # 티켓 진행 스레드에 글 이어 쓰기
   taskforce human <project> apply [file]                                # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
   taskforce dashboard <project> [--port 8787]                           # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
   taskforce status <project>
   taskforce watch <project> [--on 접두어 …] [--since-seq N]           # 엔진 사건을 한 줄(JSON)씩 계속 출력 — 순번으로 이어 받기
-  taskforce housekeep <project>                                         # 보존 정리·tickets.db 사본을 지금 바로
+  taskforce logs <project> <R-…> [--stream out|err]                    # 실행 로그 전문(stdout·stderr)
+  taskforce housekeep <project>                                     # 보존 정리·tickets.db 사본을 지금 바로
   taskforce pause <project> <module> [--reason ..] · taskforce resume <project> <module>   # 모듈 멈추기·다시 켜기
   taskforce restart <project> [--reason ..]                             # 도는 실행이 끝나면 엔진이 스스로 다시 뜸
 
@@ -20,7 +22,9 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf next | inbox | backlog | dir | alive | rules
   tf subscribe [--since-seq N] [--on 접두어 …] [--timeout 20]           # Leader·AU — seq N 다음 사건(없으면 기다림)
   tf take <id> · tf done <id> [result] · tf drop <id> [reason] · tf show <id>
-  tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(이력은 log)
+  tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(스레드에도 쌓임)
+  tf note <id> <여러 줄 가능>                                           # 티켓 진행 스레드에 이어 쓰기(주인·보낸 쪽)
+  tf logs <R-…>                                                         # 실행 로그 전문(그 실행의 모듈·Leader·AU)
   tf send <to> <kind> [body-json] [--blocks ID] [--priority P1] [--refs A,B] [--deadline EPOCH]
   tf block <id> <blocker> · tf unblock <id> <blocker>
   tf amend <id> [--body JSON] [--priority P1] · tf cancel <id> [reason] · tf supersede <id> [--kind K] [--body JSON] [--to ADDR]
@@ -66,6 +70,8 @@ def engine_main(argv=None):
     p = sub.add_parser("watch"); p.add_argument("project"); p.add_argument("--on", nargs="+", default=None)
     p.add_argument("--since-seq", type=int, default=None)
     p = sub.add_parser("housekeep"); p.add_argument("project")
+    p = sub.add_parser("logs"); p.add_argument("project"); p.add_argument("run")
+    p.add_argument("--stream", choices=("out", "err"), default=None)
     for n in ("pause", "resume"):
         p = sub.add_parser(n); p.add_argument("project"); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("restart"); p.add_argument("project"); p.add_argument("--reason", default="")
@@ -76,6 +82,7 @@ def engine_main(argv=None):
     hs.add_parser("inbox")
     q = hs.add_parser("answer"); q.add_argument("id"); q.add_argument("result"); q.add_argument("--drop", action="store_true")
     q = hs.add_parser("show"); q.add_argument("id")
+    q = hs.add_parser("note"); q.add_argument("id"); q.add_argument("text")
     q = hs.add_parser("apply"); q.add_argument("file", nargs="?", default="-")
     a = ap.parse_args(argv)
     try:
@@ -88,6 +95,15 @@ def engine_main(argv=None):
             print(Engine(a.project).install(a.pack, force=a.force))
         elif a.cmd == "housekeep":
             _print(Engine(a.project).housekeep(force=True))
+        elif a.cmd == "logs":
+            r = Engine(a.project).run_logs("@outer", a.run)
+            if a.stream:
+                sys.stdout.write(r["stdout" if a.stream == "out" else "stderr"])
+            else:
+                print(f"# {r['run']} /{r['module']} · {r['status']} · 종료 코드 {r['exit_code']}"
+                      + (" · 앞부분 잘림" if r["truncated"] else ""))
+                print("## stdout\n" + r["stdout"].rstrip("\n"))
+                print("## stderr\n" + r["stderr"].rstrip("\n"))
         elif a.cmd in ("pause", "resume"):
             _print(getattr(Engine(a.project), a.cmd)("@outer", a.module, a.reason))
         elif a.cmd == "restart":
@@ -130,6 +146,8 @@ def engine_main(argv=None):
                 _print(e.drop("@outer", a.id, a.result) if a.drop else e.done("@outer", a.id, a.result))
             elif a.hcmd == "show":
                 _print(e.get("@outer", a.id))
+            elif a.hcmd == "note":
+                _print(e.note("@outer", a.id, a.text))
             elif a.hcmd == "apply":
                 from .humanboard import apply
                 text = sys.stdin.read() if a.file == "-" else open(a.file, encoding="utf-8").read()
@@ -154,6 +172,8 @@ def tf_main(argv=None):
     p = sub.add_parser("drop"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("cancel"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("progress"); p.add_argument("id"); p.add_argument("text")
+    p = sub.add_parser("note"); p.add_argument("id"); p.add_argument("text")
+    sub.add_parser("logs").add_argument("run")
     p = sub.add_parser("send"); p.add_argument("to"); p.add_argument("kind"); p.add_argument("body", nargs="?", default="{}")
     p.add_argument("--blocks"); p.add_argument("--priority"); p.add_argument("--refs", default="")
     p.add_argument("--deadline", type=float); p.add_argument("--attach", default="")
@@ -195,6 +215,10 @@ def tf_main(argv=None):
             r = c.call("drop", id=a.id, reason=a.reason)
         elif a.cmd == "progress":
             r = c.call("progress", id=a.id, text=a.text)
+        elif a.cmd == "note":
+            r = c.call("note", id=a.id, text=a.text)
+        elif a.cmd == "logs":
+            r = c.call("logs", run=a.run)
         elif a.cmd == "cancel":
             r = c.call("cancel", id=a.id, reason=a.reason)
         elif a.cmd == "send":

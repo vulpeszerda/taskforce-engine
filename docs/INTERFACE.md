@@ -97,6 +97,7 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
 | `result` | 완료·포기 결과 요약 — 받는 쪽은 항상 적는다 | 받는 쪽 |
 | `progress` · `progress_at` | doing 중 "지금 하는 일" 한 줄(최대 200자, 줄바꿈 없음)과 갱신 시각. 갱신할 때마다 log에 `progress`로 쌓여 이력이 되고, 끝나면(done·dropped·cancelled) 비운다(issue #37) | 받는 쪽(주인) |
 | `log` | 이 티켓에 붙는 사건 기록 — **블로커가 해소되면 그 티켓의 결과·첨부가 여기 복사된다** | 플랫폼 |
+| `thread` | **진행 스레드** — 사람·모듈이 읽는 글을 시간순으로 이어 쓴 기록(issue #46). 항목 = `seq`·`at`·`author`·`type`(`note`·`progress`·`error`·`system`)·`text`(여러 줄, 최대 4000자). 이어 쓰기만 되고 고치거나 지울 수 없다. 엔진이 실행 시작·끝, 상태 전이, 블로커, 기한, 실패와 그 에러를 자동으로 붙인다(DATA 2절) | 주인·보낸 쪽(`note`), 사람, 플랫폼 |
 | `trace` | 층을 넘나드는 추적 ID(올리기·블로커 해소에 그대로 이어짐) | 플랫폼 |
 | `run` | 이 티켓을 잡고 있는 실행 ID(doing일 때) | 플랫폼 |
 | `deadline` | (선택) 보낸 쪽의 희망 기한 — 넘겨도 멈추지 않는다(4-1) | 보낸 쪽 |
@@ -182,7 +183,9 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `next()` | 다음에 할 티켓 하나(3-1의 순서) |
 | `take(id)` | 꺼내기 — 이번 실행에 묶임 |
 | `alive()` | 생존 신호(daemon용, SDK가 자동 송신) |
-| `progress(id, text)` | 진행 상태 한 줄 갱신 — 주인만, doing일 때만. 이전 값들은 log에 남는다(`tf progress <id> "<한 줄>"`) |
+| `progress(id, text)` | 진행 상태 한 줄 갱신 — 주인만, doing일 때만. 이전 값들은 log와 스레드(`progress` 항목)에 남는다(`tf progress <id> "<한 줄>"`) |
+| `note(id, text)` | 진행 스레드에 글 이어 쓰기 — 그 티켓의 주인·보낸 쪽만(사람은 어느 티켓이든), 여러 줄, 최대 4000자. 끝난 티켓에도 쓸 수 있다. 관찰 기록에 `ticket.note`(작성자·종류·첫 줄만)(`tf note <id> "<글>"`, issue #46) |
+| `logs(run)` | 실행 로그 전문(stdout·stderr, 아주 길면 끝부분) — 그 실행의 모듈·그 층 Leader·AU만(`tf logs <R-…>`, 사람은 `taskforce logs <project> <R-…>`) |
 | `done(id, result, attachments?)` · `drop(id, reason)` | 끝내기 · 포기 |
 | `block(id, ticket)` · `unblock(id, ticket)` | 이미 있는 티켓을 블로커로 걸기 · 풀기 |
 | `send(to, kind, body, blocks?, priority?, attachments?, deadline?)` | 보내기(`to`의 매니페스트로 kind·schema 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에 |
@@ -190,7 +193,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `amend(id, body?, priority?, deadline?, refs?)` | 고치기 — todo면 바로 반영, doing이면 "변경 요청"으로 log에 붙이고 주인을 깨움(반영 여부는 주인이) |
 | `cancel(id, reason)` | 취소 — todo면 바로 cancelled, doing이면 "취소 요청"(주인이 정리 후 drop) |
 | `supersede(id, 새 티켓 내용)` | 바꿔 끼우기 — 새 티켓을 만들고 옛 티켓을 cancelled, 걸려 있던 블로커는 새 티켓으로 옮김 |
-| `get(id)` | 내가 보냈거나 받은 티켓 조회 |
+| `get(id)` | 내가 보냈거나 받은 티켓 조회(`log`·`thread` 포함) |
 
 ## 6. 기본 서비스 (모든 층에 같은 방식)
 
@@ -210,8 +213,8 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 
 - **깨우는 조건**: inbox·backlog에 todo가 생김(timer 티켓 포함) 또는 기존 티켓의 블로커가 모두 풀림. `daemon` 모드는 상주하며 이벤트를 기다린다.
 - **실행 환경**: 플랫폼이 `command`를 실행하며 넘기는 것 — `TF_ADDR`(내 주소) · `TF_TOKEN`(이번 실행 토큰) · `TF_API`(티켓 API 위치) · `TF_HOME` · `TF_RUN` · 선언한 비밀.
-- **종료**: 종료 코드 0 = 정상 — 아직 doing인 티켓은 그냥 내려놓는다(todo). 그 밖 = 실패 — 잡고 있던 티켓은 실패 1회로 세고 todo로, 2회째면 dropped + 그 층 Leader에 incident 티켓.
-- **선택 요약**: stdout 마지막 줄에 `{"handled":[...], "note":"..."}`를 내면 실행 기록에 남는다.
+- **종료**: 종료 코드 0 = 정상 — 아직 doing인 티켓은 그냥 내려놓는다(todo). 그 밖 = 실패 — 잡고 있던 티켓은 실패 1회로 세고 todo로, 2회째면 dropped + 그 층 Leader에 incident 티켓. 실패하면 잡고 있던 티켓마다 스레드에 `error` 항목(종료 코드·실패 종류·에러 메시지)이 붙는다.
+- **선택 요약**: stdout 마지막 줄에 `{"handled":[...], "note":"..."}`를 내면 실행 기록에 남는다. 실패했으면 `"failure"`(실패 종류)·`"error"`(메시지)를 실을 수 있고, 엔진은 판단 없이 스레드와 `run.ended`에 옮긴다(DATA 4절). 없으면 메시지는 stderr 끝부분으로 채운다.
 - **동시 실행**: 기본 1개. 매니페스트로 늘릴 수 있다(안쪽 충돌 관리는 모듈 몫).
 - **시간 상한**: 선언했을 때만 — `timeout` 초과 시 종료 → 실패와 같게 처리. 선언하지 않으면 플랫폼은 길이를 문제 삼지 않는다(4-1).
 

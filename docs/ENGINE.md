@@ -17,7 +17,7 @@
 | ① | **티켓 저장소** | 티켓·블로커·refs·log의 단일 원천. 모든 변경은 트랜잭션 하나로 | 3절 봉투 |
 | ② | **티켓 API** | 모듈이 부르는 유일한 통로. 토큰으로 신원 확인 → 검사기 → 전이 | 5절 API |
 | ③ | **검사기** | 봉투·스키마 검사, 주소 규칙(`@up`은 Leader만·`@up:AU`는 AU만), 권한(주인·보낸 쪽·Leader) | 1·3·4절 |
-| ④ | **전이기** | 상태 전이, 블로커 해소 + 결과를 기다리는 티켓 log에 복사, `refs` 전제 변경 알림, `supersede` | 4·4-2절 |
+| ④ | **전이기** | 상태 전이, 블로커 해소 + 결과를 기다리는 티켓 log에 복사, `refs` 전제 변경 알림, `supersede`. 전이마다 그 티켓의 진행 스레드에 `system` 항목 | 4·4-2절 |
 | ⑤ | **레지스트리** | 매니페스트 등록·검증, 디렉터리(모듈 목록·받는 종류·스키마) | 2절 · 6절 디렉터리 |
 | ⑥ | **실행기** | 꺼낼 티켓이 있는 모듈을 깨움 — oneshot은 프로세스 실행, daemon은 알림. 실행 토큰·환경변수 주입, 종료 코드·요약 수집, 동시 실행 상한 | 7절 실행 규약 |
 | ⑦ | **하트비트** | 시계는 하나. 매 박자에 3절 순서대로 처리 | 4-1절 시간 |
@@ -52,7 +52,8 @@
 
 ```
 <project>/.taskforce/
-├── tickets.db        # ① 티켓 저장소 (SQLite — 티켓·블로커·refs·log·실행·토큰)
+├── tickets.db        # ① 티켓 저장소 (SQLite — 티켓·블로커·refs·log·진행 스레드·실행·토큰)
+├── runs/             # ⑥ 실행마다 stdout(.out)·stderr(.err)
 ├── events.jsonl      # ⑨ 관찰 기록 (덧붙이기만)
 ├── attachments/      # ⑧ 내용 해시 이름의 파일
 ├── registry/         # ⑤ 등록된 매니페스트 사본
@@ -113,6 +114,28 @@ timeout = "5s"                    # 선택, 기본 5초
 | 비정상 종료 | 잡은 티켓 실패 1회, 2회째 dropped + incident | 같음 |
 
 - 주입: `TF_ADDR · TF_TOKEN · TF_API · TF_HOME · TF_RUN` + 매니페스트 `secrets`에 선언한 비밀(엔진 비밀 저장소에서).
+- 실행 로그: stdout·stderr는 `.taskforce/runs/<실행 ID>.out|.err`. `taskforce logs <project> <R-…>`·API `logs`로 본다(그 실행의 모듈·Leader·AU·사람).
+
+### 6-1. 실행 실패를 티켓에 남기기 (issue #46)
+
+실행이 0이 아닌 코드로 끝나면(시간 제한·생존 신호 끊김으로 엔진이 끊은 경우 포함) 그 실행이 잡고 있던 **티켓마다** 진행 스레드에 `error` 항목을 붙인다.
+
+```mermaid
+sequenceDiagram
+  participant M as 모듈(SDK)
+  participant E as 엔진
+  participant T as 티켓 스레드
+  E->>T: system — /DV가 꺼냄, 실행 R-120 시작
+  M->>T: note — 테스트 3개 실패, 원인 찾는 중
+  M-->>E: 종료 코드 1 + 요약 {"failure":"quota","error":"…"}
+  E->>T: error — 실행 R-120 실패 · 종료 코드 1 · 종류 quota · 메시지
+  E->>T: system — 실패 1회째, 다시 todo
+```
+
+- **종류는 SDK가 정한다**: 실행 요약의 `failure`(quota·auth·network·stall·crash·other)를 그대로 옮긴다. 없으면 "알 수 없음" — 엔진은 판단하지 않는다(T-0069).
+- **메시지**: 요약의 `error`, 없으면 stderr 끝부분. 최대 2000자. 엔진이 끊었으면 그 이유를 앞에 붙인다.
+- 같은 값(failure·error 앞 200자)을 `run.ended` 사건에도 싣는다. 전문은 실행 로그에서.
+- 다음 실행은 티켓의 `thread`에서 앞선 실패를 읽고 이어 간다(SDK가 프롬프트에 함께 준다).
 - 동시 실행: 모듈당 기본 1(매니페스트로 늘림), 층 전체 상한은 D12.
 - `timeout`을 선언한 모듈만 시간 초과로 끊는다(4-1절).
 

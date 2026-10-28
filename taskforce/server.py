@@ -18,6 +18,7 @@ OPS = {
     "done": ("done", {"id", "result", "attachments"}),
     "drop": ("drop", {"id", "reason"}),
     "progress": ("progress", {"id", "text"}),
+    "note": ("note", {"id", "text"}),
     "block": ("block", {"id", "blocker"}),
     "unblock": ("unblock", {"id", "blocker"}),
     "amend": ("amend", {"id", "body", "priority", "deadline", "refs"}),
@@ -78,6 +79,8 @@ class Service:
         if op == "subscribe":  # 실시간 구독(issue #45) — 순번 since_seq 다음 사건을 롱 폴링으로
             return self.e.subscribe(actor, args.get("since_seq"), args.get("on"), args.get("timeout", 20),
                                     args.get("limit", 500))
+        if op == "logs":  # 실행 로그 전문(issue #46) — 그 실행의 모듈·Leader·AU만
+            return self.e.run_logs(actor, args["run"])
         if op == "update_contract":
             return self.e.update_contract(actor, args["module"], args.get("approval"))
         if op == "install":

@@ -22,6 +22,9 @@ from .store import Store
 PRIORITIES = ("P0", "P1", "P2", "P3")
 TERMINAL = ("done", "dropped", "cancelled")
 PROGRESS_MAX = 200  # progress 한 줄 최대 길이(issue #37)
+NOTE_MAX = 4000  # 진행 스레드 항목 하나의 최대 길이(issue #46)
+ERROR_MAX = 2000  # 실행 실패 때 스레드에 싣는 에러 메시지 최대 길이
+LOG_MAX = 200_000  # 실행 로그 열람(run_logs) 때 stdout·stderr를 끝에서 이만큼(바이트)까지
 UP_KINDS = ("decision", "report")  # 바깥(사람)이 받는 종류(DATA 5절)
 
 DEFAULT_CONFIG = """# taskforce 층 설정 (OPERATIONS D12 기본값)
@@ -738,6 +741,66 @@ class Engine:
             db.execute("UPDATE tickets SET status='todo', run_id=NULL, updated_at=? WHERE id=?", (self.clock(), t["id"]))
             self.event("ticket.transition", ticket=t["id"], **{"from": "doing", "to": "todo"}, by="@engine",
                        reason="blocker")
+            self.system_note(t["id"], f"블로커 {blocker_id}가 걸려 내려놓음(doing → todo) — 그 티켓이 끝나면 다시 와요")
+        else:
+            self.system_note(t["id"], f"블로커 {blocker_id}가 걸림")
+
+    # ------------------------------------------------------------------ 진행 스레드 (issue #46)
+    def _thread(self, tid, author, type_, text, notify=False):
+        """스레드에 한 항목. notify면 ticket.note 사건(작성자·종류·첫 줄만 — 전문은 저장소에서 읽는다)."""
+        text = text if len(text) <= NOTE_MAX else text[:NOTE_MAX - 1] + "…"
+        seq = self.store.add_thread(tid, author, type_, text)
+        if notify:
+            first = next((x.strip() for x in text.splitlines() if x.strip()), "")
+            self.event("ticket.note", ticket=tid, thread_seq=seq, author=author, note_type=type_,
+                       first_line=first if len(first) <= 120 else first[:119] + "…")
+        return seq
+
+    def system_note(self, tid, text):
+        """엔진이 붙이는 기록(실행 시작·끝, 상태 전이, 블로커, 기한) — 관찰 기록에 이미 같은 사건이 나가므로 ticket.note는 내지 않는다."""
+        return self._thread(tid, "@engine", "system", text)
+
+    def error_note(self, tid, text):
+        """엔진이 붙이는 실행 실패 기록 — 새 정보라 ticket.note로도 알린다."""
+        return self._thread(tid, "@engine", "error", text, notify=True)
+
+    def note(self, actor, tid, text):
+        """진행 스레드에 글을 이어 쓴다 — 그 티켓의 주인·보낸 쪽(사람은 어느 티켓이든). 여러 줄 가능, 최대 4000자.
+        끝난 티켓에도 쓸 수 있다(뒷정리·회고). 한 번 쓴 항목은 고치거나 지울 수 없다."""
+        text = (text or "").strip()
+        if not text:
+            raise TFError("note 내용이 비어 있어요")
+        if len(text) > NOTE_MAX:
+            raise TFError(f"note는 {NOTE_MAX}자까지예요({len(text)}자)")
+        with self.lock:
+            t = self._need_ticket(tid)
+            if actor != "@outer" and actor not in (self._owner(t), t["from_addr"]):
+                raise TFError(f"{tid}의 스레드는 주인({self._owner(t)})과 보낸 쪽({t['from_addr']})만 쓸 수 있어요")
+            with self.store.tx():
+                seq = self._thread(tid, actor, "note", text, notify=True)
+        return {"id": tid, "seq": seq}
+
+    def run_logs(self, actor, rid):
+        """실행 로그 전문(stdout·stderr) — 그 실행의 모듈·Leader·AU·사람만. 아주 길면 끝부분만(LOG_MAX)."""
+        r = self.store.db.execute("SELECT id, module, status, exit_code FROM runs WHERE id=?", (rid,)).fetchone()
+        if not r:
+            raise TFError(f"{rid} 실행이 없어요")
+        if actor not in ("/" + r["module"], self.cfg["leader"], self.cfg["auditor"], "@outer"):
+            raise TFError(f"{rid}의 로그는 그 실행의 모듈(/{r['module']})·Leader·AU만 볼 수 있어요")
+        out = {"run": r["id"], "module": r["module"], "status": r["status"], "exit_code": r["exit_code"],
+               "truncated": False}
+        for k, name in (("out", "stdout"), ("err", "stderr")):
+            p = os.path.join(self.dir, "runs", f"{r['id']}.{k}")
+            data = b""
+            if os.path.exists(p):
+                with open(p, "rb") as f:
+                    f.seek(0, os.SEEK_END)
+                    size = f.tell()
+                    f.seek(max(0, size - LOG_MAX))
+                    data = f.read()
+                out["truncated"] = out["truncated"] or size > LOG_MAX
+            out[name] = data.decode("utf-8", "replace")
+        return out
 
     # ------------------------------------------------------------------ 꺼내기·끝내기
     def take(self, actor, tid, run_id=None):
@@ -752,6 +815,7 @@ class Engine:
             with self.store.tx() as db:
                 db.execute("UPDATE tickets SET status='doing', run_id=?, wake_once=0, started_at=COALESCE(started_at,?), "
                            "updated_at=? WHERE id=?", (run_id, now, now, tid))
+                self.system_note(tid, f"{actor}가 꺼냄(todo → doing)" + (f" — 실행 {run_id} 시작" if run_id else ""))
             self.event("ticket.transition", ticket=tid, **{"from": "todo", "to": "doing"}, by=actor, run=run_id)
         return self.store.ticket_full(tid)
 
@@ -772,6 +836,7 @@ class Engine:
             with self.store.tx() as db:
                 db.execute("UPDATE tickets SET progress=?, progress_at=? WHERE id=?", (text, now, tid))
                 self.store.add_log(tid, "progress", {"text": text})
+                self._thread(tid, actor, "progress", text)  # ticket.progress가 따로 나가므로 ticket.note는 내지 않는다
             self.event("ticket.progress", ticket=tid, by=actor)  # 내용은 싣지 않는다(DATA 3절) — 저장소에서 읽는다
         return {"id": tid, "progress": text, "progress_at": now}
 
@@ -802,6 +867,7 @@ class Engine:
         db.execute("UPDATE tickets SET status=?, result=?, run_id=NULL, superseded_by=?, progress=NULL, progress_at=NULL, "
                    "updated_at=? WHERE id=?", (status, result, superseded_by, now, t["id"]))
         self.event("ticket.transition", ticket=t["id"], **{"from": t["status"], "to": status}, by=by)
+        self.system_note(t["id"], f"{by}가 끝냄({t['status']} → {status})" + (f": {result}" if result else ""))
         atts = [r["hash"] for r in db.execute("SELECT hash FROM ticket_attachments WHERE ticket_id=?", (t["id"],))]
         waiters = [r["ticket_id"] for r in db.execute(
             "SELECT ticket_id FROM blockers WHERE blocker_id=? AND resolved_at IS NULL", (t["id"],))]
@@ -811,6 +877,7 @@ class Engine:
             self.store.add_log(w, "blocker_resolved", {"blocker": t["id"], "outcome": status, "result": result,
                                                        "attachments": atts})
             db.execute("UPDATE tickets SET updated_at=? WHERE id=?", (now, w))
+            self.system_note(w, f"블로커 {t['id']}가 끝남({status}) — 결과는 log의 blocker_resolved")
             self.event("blocker.resolved", ticket=w, blocker=t["id"], outcome=status)
         if status in ("dropped", "cancelled"):
             for r in db.execute("SELECT ticket_id FROM refs WHERE ref_id=?", (t["id"],)).fetchall():
@@ -818,6 +885,8 @@ class Engine:
                 if rt and rt["status"] not in TERMINAL:
                     self.store.add_log(rt["id"], "premise_changed",
                                        {"ref": t["id"], "change": status, "superseded_by": superseded_by})
+                    self.system_note(rt["id"], f"참고 티켓 {t['id']}가 {status}됨 — 전제가 바뀌었을 수 있어요"
+                                     + (f"(대체: {superseded_by})" if superseded_by else ""))
                     self.event("ticket.changed", ticket=rt["id"], by="@engine", fields={"premise_changed": t["id"]})
 
     # ------------------------------------------------------------------ 블로커
@@ -885,6 +954,7 @@ class Engine:
             with self.store.tx() as db:
                 if t["status"] == "doing":  # 강제로 끊지 않는다 — 주인에게 요청으로
                     self.store.add_log(tid, "cancel_request", {"by": actor, "reason": reason})
+                    self.system_note(tid, f"{actor}가 취소를 요청함" + (f": {reason}" if reason else ""))
                     self.event("ticket.changed", ticket=tid, by=actor, fields={"cancel_request": reason})
                 else:
                     self._close(db, t, "cancelled", reason, actor)
@@ -1031,9 +1101,11 @@ class Engine:
                                     "AND status NOT IN ('done','dropped','cancelled')", (now,)).fetchall():
                     db.execute("UPDATE tickets SET deadline_noted=1 WHERE id=?", (t["id"],))
                     self.store.add_log(t["id"], "deadline_passed", {"ticket": t["id"]})
+                    self.system_note(t["id"], "기한이 지났어요")
                     for w in db.execute("SELECT ticket_id FROM blockers WHERE blocker_id=? AND resolved_at IS NULL",
                                         (t["id"],)).fetchall():
                         self.store.add_log(w["ticket_id"], "deadline_passed", {"ticket": t["id"]})
+                        self.system_note(w["ticket_id"], f"블로커 {t['id']}의 기한이 지나 한 번 깨워요")
                         db.execute("UPDATE tickets SET wake_once=1 WHERE id=?", (w["ticket_id"],))
                     self.event("deadline.passed", ticket=t["id"])
                 for t in db.execute("SELECT id, priority FROM tickets WHERE status='todo' AND priority IN ('P2','P3') "

@@ -58,7 +58,7 @@ taskforce dashboard <project> [--port 8787]       # 티켓 대시보드 — http
 | 새 지시 | Leader에게 `directive`를 보낸다(참고 티켓·우선순위 선택) |
 | 보드 | 모듈마다 한 줄, 열은 할 일(todo)·하는 중(doing)·막힘(블로커가 남은 todo)·끝남(최근 5개). doing 티켓은 `progress` 한 줄이 3초마다 갱신된다. 모듈 멈춤·재개 버튼 |
 | 내가 보낸 지시 | 상태·결과를 보고, 끝나지 않은 지시를 취소한다(doing이면 취소 요청만 남김) |
-| 티켓 상세 | 티켓을 누르면 body·결과·블로커·참고·이력(log, progress 이력 포함) |
+| 티켓 상세 | 티켓을 누르면 body·결과·블로커·참고·진행 스레드(모듈·엔진·사람이 이어 쓴 글, 실행 에러는 빨간 줄)·이력(log). 스레드에 사람이 글을 남길 수 있다 |
 
 - 기본은 `127.0.0.1`에만 연다. 외부 공개는 별도 결정이다.
 - 모든 처리는 사람(`@outer`) 이름으로 엔진 규칙을 그대로 거친다. 처리 요청(POST)은 전용 헤더와 JSON 본문을 요구하고 Host를 확인한다 — 다른 웹사이트가 브라우저를 통해 몰래 보내는 요청을 막는다.
@@ -66,6 +66,29 @@ taskforce dashboard <project> [--port 8787]       # 티켓 대시보드 — http
 
 모듈 안에서는 `tf next · take · done · send <to> <kind> <json> --blocks <id>` 등(환경변수 `TF_API`·`TF_TOKEN` 자동).
 `curl --unix-socket`으로도 같은 API를 부를 수 있다 — 파이썬이 아닌 모듈도 된다(tests/test_flow.py의 bash 모듈).
+
+## 진행 스레드 (issue #46)
+
+티켓마다 글을 계속 이어 붙이는 기록이 있다. 한 줄 `progress`는 덮어쓰이지만, 스레드는 왜 그렇게 됐는지·중간에 무슨 일이 있었는지가 남는다.
+
+```sh
+tf note DV-12 "테스트 3개 실패 — 원인: 순번 초기화 누락
+고친 뒤 다시 돌릴 예정"                                  # 모듈(그 티켓의 주인·보낸 쪽)
+taskforce human . note DV-12 "급하지 않으니 천천히"       # 사람(대시보드 티켓 상세에서도)
+tf show DV-12                                             # thread에 시간순으로
+taskforce logs . R-000120                                 # 실행 로그 전문(stdout·stderr)
+```
+
+```
+#1 @engine  system    /DV가 꺼냄(todo → doing) — 실행 R-000120 시작
+#2 /DV      note      테스트 3개 실패 — 원인: 순번 초기화 누락 …
+#3 @engine  error     실행 R-000120 실패 — 종료 코드 1 · 종류 quota
+                      Claude usage limit reached …
+#4 @engine  system    실패 1회째 — 다시 todo로(2회 실패하면 포기 처리)
+```
+- 엔진이 실행 시작·끝, 상태 전이, 블로커, 기한, 실패를 자동으로 붙인다. 실패 종류(`quota`·`auth`·`network`·`stall`·`crash`·`other`)는 SDK가 나눈 것을 그대로 옮긴다.
+- 이어 쓰기만 된다(고치기·지우기 없음). `note`·`error`는 `ticket.note` 사건으로 훅·`watch`에 나간다(작성자·종류·첫 줄만).
+- claude 모듈은 다음 실행 때 스레드를 함께 받아 앞선 실패와 메모를 이어 본다(tests/test_thread.py).
 
 ## 테스트
 

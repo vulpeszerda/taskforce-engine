@@ -5,10 +5,11 @@
 화면은 정적 HTML/JS 한 장이고, 아래 JSON API를 짧은 주기로 불러 doing 티켓의 progress를 갱신한다.
 
     GET  /api/board            모듈별 티켓(todo·doing·막힘·끝남), 사람 inbox, 내가 보낸 지시
-    GET  /api/ticket/<id>      티켓 상세(body·blockers·refs·log)
+    GET  /api/ticket/<id>      티켓 상세(body·blockers·refs·thread·log)
     POST /api/answer           {id, choice, note}      사람에게 온 결정·보고에 답하기(human apply와 같은 규칙)
     POST /api/send             {text, refs, priority}  Leader에게 새 지시
     POST /api/cancel           {id, reason}            내가 보낸 지시 취소
+    POST /api/note             {id, text}              티켓 진행 스레드에 글 이어 쓰기(issue #46)
     POST /api/pause|resume     {module, reason}        모듈 멈춤·재개(issue #27)
 
 모든 처리는 사람(@outer) 이름으로 엔진 API를 그대로 부른다 — 권한 규칙은 엔진이 지킨다.
@@ -112,6 +113,8 @@ def act(e, action, data):
     if action == "cancel":
         t = e.cancel("@outer", str(data.get("id", "")), data.get("reason", ""))
         return {"id": t["id"], "status": t["status"]}
+    if action == "note":
+        return e.note("@outer", str(data.get("id", "")), data.get("text", ""))
     if action in ("pause", "resume"):
         return getattr(e, action)("@outer", str(data.get("module", "")).lstrip("/"), data.get("reason", ""))
     raise TFError(f"모르는 처리예요: {action}")
@@ -160,7 +163,7 @@ class _Handler(BaseHTTPRequestHandler):
         if self.headers.get("X-Taskforce") != "dashboard" or \
                 not self.headers.get("Content-Type", "").startswith("application/json"):
             return self._send(403, {"error": "대시보드 화면에서 보낸 요청이 아니에요"})
-        m = re.match(r"^/api/(answer|send|cancel|pause|resume)$", self.path)
+        m = re.match(r"^/api/(answer|send|cancel|note|pause|resume)$", self.path)
         if not m:
             return self._send(404, {"error": "없는 경로예요"})
         try:
@@ -208,7 +211,8 @@ button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:6px 14px;
 .row{display:flex;gap:8px;align-items:center;margin-top:8px}#msg{position:fixed;right:16px;bottom:16px;background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:10px;display:none}
 #detail{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto}
 #detail .box{background:var(--card);border-radius:14px;padding:18px 20px;max-width:820px;width:100%}pre{white-space:pre-wrap;background:var(--soft);border-radius:8px;padding:8px;font-size:12.5px;margin:4px 0}
-.log td{font-size:12.5px}
+.log td{font-size:12.5px}.th{border-left:3px solid var(--line);padding:2px 10px;margin:6px 0}.th.error{border-color:var(--bad)}.th.note{border-color:var(--acc)}
+.th.progress{border-color:var(--ok)}.th .who{font-weight:700;font-size:12.5px}.th .txt{white-space:pre-wrap;font-size:13px}.th.system .txt{color:var(--sub)}
 </style></head><body><div class="wrap">
 <span class="tag" id="layer"></span> <span class="sub" id="upd"></span>
 <h1>taskforce 대시보드</h1><p class="sub">티켓 진행 상태를 보고, 사람에게 온 결정·보고에 답하고, Leader에게 지시를 보내요. 몇 초마다 저절로 새로 고쳐요.</p>
@@ -274,7 +278,11 @@ async function openTicket(id){const r=await fetch('/api/ticket/'+encodeURICompon
  ${t.progress?`<p style="color:var(--ok)">▶ ${esc(t.progress)} <span class="sub">${ts(t.progress_at)}</span></p>`:''}
  <h3>body</h3><pre>${esc(JSON.stringify(t.body,null,2))}</pre>${t.result?`<h3>결과</h3><pre>${esc(t.result)}</pre>`:''}
  ${bl?`<h3>블로커</h3><p>${bl}</p>`:''}${t.refs.length?`<h3>참고</h3><p>${t.refs.map(esc).join(', ')}</p>`:''}
+ <h3>진행 스레드</h3>${(t.thread||[]).map(x=>`<div class="th ${esc(x.type)}"><span class="who">${esc(x.author)}</span> <span class="tag${x.type==='error'?' bad':''}">${esc(x.type)}</span> <span class="sub">${ts(x.at)}</span><div class="txt">${esc(x.text)}</div></div>`).join('')||'<p class="sub">없음</p>'}
+ <textarea id="n-text" placeholder="스레드에 남길 글(여러 줄 가능)"></textarea><div class="row"><button onclick="addNote('${esc(t.id)}')">남기기</button></div>
  <h3>이력(log)</h3><table class="log">${t.log.map(l=>`<tr><td style="white-space:nowrap">${ts(l.at)}</td><td>${esc(l.type)}</td><td><pre>${esc(JSON.stringify(l.data,null,1))}</pre></td></tr>`).join('')||'<tr><td class="sub">없음</td></tr>'}</table>`;
  document.getElementById('detail').style.display='flex'}
+async function addNote(id){const text=document.getElementById('n-text').value.trim();if(!text){toast('남길 글을 적어 주세요');return}
+ await post('note',{id,text});toast(id+' 스레드에 남겼어요');openTicket(id)}
 refresh();setInterval(refresh,3000);
 </script></body></html>"""

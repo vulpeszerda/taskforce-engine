@@ -27,6 +27,33 @@ class AgentResult:
     exit_code: int | None = None
     usage: dict = field(default_factory=dict)
     error: str = ""
+    failure: str | None = None  # 실패 종류(issue #46): quota·auth·network·stall·crash·other, 성공이면 None
+
+
+FAILURE_KINDS = ("quota", "auth", "network", "stall", "crash", "other")
+_PATTERNS = (  # 에러 글에서 찾는 말(소문자) — 앞에서부터 처음 맞는 종류
+    ("quota", ("usage limit", "rate limit", "rate_limit", "quota", "credit balance", "limit reached", "429",
+               "overloaded", "too many requests")),
+    ("auth", ("authenticat", "unauthorized", "forbidden", "api key", "oauth", "not logged in", "/login",
+              "invalid x-api-key")),
+    ("network", ("network", "econnreset", "econnrefused", "enotfound", "etimedout", "socket hang up",
+                 "fetch failed", "connection", "timed out", "dns")),
+)
+
+
+def classify(res):
+    """실패한 실행의 종류를 나눈다(issue #46). 엔진은 이 값을 스레드·run.ended에 그대로 옮긴다(판단은 SDK 몫)."""
+    if res.ok:
+        return None
+    if res.stalled:
+        return "stall"
+    text = (res.error or res.text or "").lower()
+    for kind, words in _PATTERNS:
+        if any(w in text for w in words):
+            return kind
+    if res.exit_code is None or res.exit_code < 0 or (res.exit_code != 0 and not res.text):
+        return "crash"  # 결과 줄 없이 죽음(시그널 포함)
+    return "other"
 
 
 def _env():
@@ -46,7 +73,7 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
     """에이전트 한 번 실행. stall_timeout초 동안 출력이 없으면 멈춘 것으로 보고 끊는다."""
     exe = shutil.which(claude)
     if not exe:
-        return AgentResult(error="claude CLI가 없어요")
+        return AgentResult(error="claude CLI가 없어요", failure="crash")
     cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
            *ISOLATION, "--allowedTools", *(allowed_tools or DEFAULT_TOOLS)]
     if system_prompt:
@@ -82,7 +109,11 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
             _consume(buf, res)
         res.exit_code = proc.wait()
         if not res.ok and not res.error:
-            res.error = (proc.stderr.read() or b"").decode("utf-8", "replace")[-2000:]
+            err = (proc.stderr.read() or b"").decode("utf-8", "replace").strip()
+            res.error = (res.text + ("\n" + err if err else "") if res.text else err)[-2000:]
+            if res.stalled:
+                res.error = (f"{stall_timeout:g}초 동안 출력이 없어 멈춘 것으로 보고 끊었어요\n" + res.error).strip()[:2000]
+        res.failure = classify(res)
     finally:
         if proc.poll() is None:
             _kill_group(proc)

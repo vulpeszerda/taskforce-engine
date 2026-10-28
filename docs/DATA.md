@@ -46,6 +46,7 @@
 | `refs` | `ticket_id` · `ref_id` | 전제 티켓(4-2절) |
 | `ticket_attachments` | `ticket_id` · `hash` · `name` | 티켓에 붙은 첨부 |
 | `log` | `ticket_id` · `seq` · `at` · `type` · `data`(JSON) | 티켓에 붙는 사건 — 아래 표 |
+| `thread` | `ticket_id` · `seq` · `at` · `author` · `type` · `text` | 진행 스레드(issue #46) — 사람이 읽는 글을 시간순으로 이어 쓴다. 아래 표 |
 
 **log 사건 종류**
 
@@ -56,8 +57,18 @@
 | `premise_changed` | refs가 가리키는 티켓이 취소·포기·대체됨 | 대상 ID · 무엇이 바뀌었나 |
 | `change_request` | doing 중에 보낸 쪽·Leader가 `amend` | 바뀐 필드 |
 | `cancel_request` | doing 중에 `cancel` | 이유 |
-| `run_failed` | 잡고 있던 실행이 비정상 종료·생존 끊김 | 실행 ID · 종료 코드 |
+| `run_failed` | 잡고 있던 실행이 비정상 종료·생존 끊김 | 실행 ID · 종료 코드 · `failure`(실행 요약의 실패 종류, 없으면 null) |
 | `progress` | 주인이 진행 상태를 갱신함 — 갱신마다 하나씩 쌓여 이력이 된다 | `text`(그때의 한 줄) |
+
+**진행 스레드(thread)** — log가 기계가 읽는 사건이라면, thread는 사람·모듈이 읽는 글이다(issue #46).
+`seq`는 티켓 안 순번, 한 번 붙인 항목은 고치거나 지우지 않는다(이어 쓰기만). `text`는 여러 줄 마크다운, 최대 4000자.
+
+| type | author | 언제 |
+|---|---|---|
+| `note` | 주인·보낸 쪽 모듈, 사람(`@outer`) | `tf note` · `taskforce human note` · 대시보드 |
+| `progress` | 주인 | `tf progress` 할 때마다 같은 한 줄이 붙는다 |
+| `system` | `@engine` | 꺼냄(실행 시작), 실행이 끝났는데 doing이라 내려놓음, 끝남(상태 전이·결과), 블로커가 걸림·풀림, 기한 지남, 참고 티켓 취소, 취소 요청, 실패 n회째·포기, 엔진 재시작으로 실행 잃음 |
+| `error` | `@engine` | 잡고 있던 실행이 실패함 — 실행 ID · 종료 코드 · 실패 종류(실행 요약의 `failure`, 없으면 "알 수 없음") · 에러 메시지(실행 요약의 `error`, 없으면 stderr 끝부분, 최대 2000자). 엔진이 끊었으면(시간 제한·생존 신호) 그 이유가 앞에 붙는다 |
 
 ### 실행·모듈
 
@@ -87,8 +98,9 @@
 | `ticket.transition` | ticket · from · to(상태) · by · run |
 | `ticket.changed` | ticket · by · fields(amend·supersede·에이징) |
 | `ticket.progress` | ticket · by (한 줄 내용은 싣지 않음 — 티켓의 `progress`·log에서 읽는다) |
+| `ticket.note` | ticket · thread_seq · author · note_type(`note`·`error`) · first_line(첫 줄, 120자까지 — 전문은 저장소의 thread). `system`·`progress` 항목은 이미 같은 사건(`ticket.transition`·`ticket.progress` 등)이 있어 내지 않는다(issue #46) |
 | `blocker.resolved` | ticket · blocker · outcome |
-| `run.started` · `run.ended` · `run.lost` | run · module · (exit_code · summary · reason) |
+| `run.started` · `run.ended` · `run.lost` | run · module · (exit_code · summary · reason). 실패한 `run.ended`에는 failure(실행 요약의 실패 종류) · error(메시지 앞 200자)도 |
 | `run.timeout` · `run.start_failed` | run · module · reason (timeout) |
 | `timer.fired` | module · name |
 | `deadline.passed` | ticket |
@@ -110,6 +122,12 @@
 {"handled":["T-000123"],"note":"한 줄 메모","usage":{"agent":"claude","input_tokens":12000,"output_tokens":3400}}
 ```
 - `usage`는 선택이다. 1단계는 모으기만 하고 막지 않는다(T-0061) — SDK 러너가 채운다.
+- 실패했을 때(선택, issue #46): `failure` = 실패 종류 `quota`(사용량 한도)·`auth`(인증)·`network`·`stall`(멈춤)·`crash`·`other`,
+  `error` = 에러 메시지(최대 2000자). SDK가 나누고, 엔진은 판단 없이 잡고 있던 티켓 스레드의 `error` 항목과 `run.ended`에 옮긴다.
+  ```json
+  {"handled":["DV-12"],"note":"…","failure":"quota","error":"Claude usage limit reached …"}
+  ```
+- 실행의 stdout·stderr 전문은 `.taskforce/runs/<실행 ID>.out|.err`에 있고 `taskforce logs`·API `logs`로 본다(그 실행의 모듈·Leader·AU·사람만).
 
 ## 5. 코어 종류의 body (D3 MODULES 기준)
 
