@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from taskforce import cli, store, upgrade
+from taskforce import cli, cron, store, upgrade
 from taskforce.core import Engine, TFError
 from taskforce.sdk import agent_module
 
@@ -200,6 +200,19 @@ class AutoUpgrade(unittest.TestCase):
         self.tick(due_passed=False)
         self.assertGreater(self.e.store.meta_get("upgrade:next_at"), 1_000_000)
         self.assertEqual(self.reinstalled, [])
+
+    def test_default_cron_is_five_minutes(self):  # issue #130
+        self.assertEqual(self.e.cfg["upgrade_cron"], "*/5 * * * *")
+
+    def test_later_saved_time_rescheduled_to_current_cron(self):  # issue #130 — 옛 주기로 잡은 시각을 기다리지 않는다
+        self.e.auto_upgrade = True
+        now = 1_000_000
+        with self.e.store.tx():
+            self.e.store.meta_set("upgrade:next_at", now + 12 * 3600)
+        self.e.upgrade_tick(now)
+        self.assertEqual(self.e.store.meta_get("upgrade:next_at"), cron.next_after("*/5 * * * *", now))
+        self.assertLessEqual(self.e.store.meta_get("upgrade:next_at"), now + 300)
+        self.assertIsNone(self.e._upgrading)
 
     def test_cron_due_upgrades_and_keeps_pack_base(self):
         self.e.auto_upgrade = True
