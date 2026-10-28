@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -56,6 +57,7 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
     res = AgentResult()
     proc = subprocess.Popen(cmd, cwd=cwd or os.getcwd(), env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    old = _on_terminate()
     buf = b""
     last = time.monotonic()
     try:
@@ -82,8 +84,41 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
         if not res.ok and not res.error:
             res.error = (proc.stderr.read() or b"").decode("utf-8", "replace")[-2000:]
     finally:
+        if proc.poll() is None:
+            _kill_group(proc)
+        for sig, h in old.items():
+            signal.signal(sig, h)
         shutil.rmtree(shim, ignore_errors=True)
     return res
+
+
+def _on_terminate():
+    """claude는 따로 세션(start_new_session)이라 모듈 그룹을 죽여도 남는다. 모듈이 SIGTERM·SIGHUP을 받으면
+    SystemExit로 빠져나가 finally에서 claude 그룹까지 정리한다(issue #24). 메인 스레드에서만 걸 수 있다."""
+    if threading.current_thread() is not threading.main_thread():
+        return {}
+
+    def _exit(signum, frame):
+        raise SystemExit(128 + signum)
+
+    return {sig: signal.signal(sig, _exit) for sig in (signal.SIGTERM, signal.SIGHUP)}
+
+
+def _kill_group(proc, grace=3.0):
+    """claude 그룹에 SIGTERM → grace초 뒤 SIGKILL(리더가 끝났어도 그룹에 남은 셸들까지)."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        return
+    try:
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    proc.wait()
 
 
 def _consume(line, res):
