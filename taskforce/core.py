@@ -19,6 +19,7 @@ from . import hooks as hooks_mod
 from . import manifest as mf
 from .schema import unsupported, validate
 from .store import TITLE_MAX, Store, legacy_text
+from .writing import DEFAULT_RULES
 
 PRIORITIES = ("P0", "P1", "P2", "P3")
 TERMINAL = ("done", "dropped", "cancelled")
@@ -111,8 +112,9 @@ class Engine:
                                      self._hook_resumed) if specs else None
 
     @staticmethod
-    def init(project, layer="/", instance=None, parent=None):
-        """층을 만든다. 실행 환경에 TF_NODE(부모 노드 ID)가 있으면 부모로 기록하고 인스턴스 이름을 물려받는다(issue #78)."""
+    def init(project, layer="/", instance=None, parent=None, rules=False):
+        """층을 만든다. 실행 환경에 TF_NODE(부모 노드 ID)가 있으면 부모로 기록하고 인스턴스 이름을 물려받는다(issue #78).
+        rules=True면(`taskforce init`) 층 규칙 틀 rules.md도 없을 때 만든다(issue #106). 안쪽 층(bridge)은 바깥 규칙을 이어받으므로 만들지 않는다."""
         d = os.path.join(os.path.abspath(project), ".taskforce")
         os.makedirs(d, exist_ok=True)
         p = os.path.join(d, "config.toml")
@@ -127,6 +129,10 @@ class Engine:
         if not os.path.exists(gi):
             with open(gi, "w") as f:
                 f.write("secrets.toml\ntickets.db*\nruns/\nevents.jsonl\nattachments/\nshared/\nbackups/\nhomes/\napi.sock\nrules.inherited.md\ngoals.inherited.md\n")
+        rp = os.path.join(d, "rules.md")
+        if rules and not os.path.exists(rp):
+            with open(rp, "w", encoding="utf-8") as f:
+                f.write(DEFAULT_RULES)
         return Engine(project)
 
     # ------------------------------------------------------------------ 관찰 기록

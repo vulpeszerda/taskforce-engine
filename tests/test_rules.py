@@ -86,6 +86,29 @@ class SDKPrompt(unittest.TestCase):
         p = system_prompt("너는 DV다.", "")
         self.assertTrue(p.startswith("너는 DV다."))
 
+    def test_writing_guide_always(self):  # issue #106 — 층 규칙이 없어도 글쓰기 기준은 들어간다
+        for rules in ("", "# 이 층의 규칙\n\n쉽게 쓴다."):
+            p = system_prompt("너는 DV다.", rules)
+            self.assertIn("티켓 글쓰기 기준", p)
+            self.assertIn("## 확인", p)
+
+
+class DefaultRules(unittest.TestCase):  # issue #106
+    def test_cli_init_writes_template(self):
+        import tempfile
+        from taskforce.cli import engine_main as main
+        d = tempfile.mkdtemp()
+        main(["init", d])
+        e = Engine(d)
+        self.assertIn("티켓 글쓰기 기준", e.rules()["text"])
+        write(e, "rules.md", "고쳐 쓴 규칙")
+        main(["init", d])  # 다시 init해도 고친 것을 덮지 않는다
+        self.assertIn("고쳐 쓴 규칙", e.rules()["text"])
+
+    def test_engine_init_default_has_no_rules(self):  # 안쪽 층(bridge)은 바깥 규칙을 이어받으므로 틀을 만들지 않는다
+        _, e = project()
+        self.assertFalse(os.path.exists(os.path.join(e.dir, "rules.md")))
+
 
 if __name__ == "__main__":
     unittest.main()
