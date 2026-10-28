@@ -95,6 +95,8 @@ class Service:
             return self.e.install_approved(actor, args["pack"], args.get("approval"))
         if op == "upgrade":
             return self.e.upgrade_approved(actor, args["pack"], args.get("approval"))
+        if op == "uninstall":
+            return self.e.uninstall(actor, args["module"], args.get("approval"))
         if op in ("pause", "resume"):
             return getattr(self.e, op)(actor, args["module"], args.get("reason", ""))
         if op == "restart":

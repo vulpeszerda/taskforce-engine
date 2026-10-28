@@ -947,6 +947,32 @@ class Engine:
             db.execute("DELETE FROM timers WHERE module=?", (mid,))
         self.event("module.deactivated", module=mid)
 
+    def uninstall(self, actor, mid, approval):
+        """모듈을 층에서 뺀다(issue #124) — 등록 담당(DV) 또는 바깥(사람)만, 설치와 같은 사람 승인으로.
+        타이머를 지우고 목록(directory)에서 빼고, 그 모듈에 남은 티켓은 취소한다 — 기다리던 쪽은 블로커가 풀린다.
+        홈은 이력으로 남긴다(같은 ID로 다시 설치하려면 install --force). 도는 실행이 있으면 거절한다."""
+        if actor not in (self.cfg["registrar"], "@outer"):
+            raise TFError(f"모듈 빼기는 등록 담당({self.cfg['registrar']})만 해요")
+        mid = mid.lstrip("/")
+        if not self.store.module(mid):
+            raise TFError(f"{mid} 모듈이 없어요")
+        if "/" + mid in (self.cfg["leader"], self.cfg["registrar"]):
+            raise TFError(f"{mid}는 Leader·등록 담당이라 뺄 수 없어요")
+        if actor != "@outer":
+            self._check_approval(approval, mid, "human")
+        if self.store.db.execute("SELECT 1 FROM runs WHERE module=? AND status='running'", (mid,)).fetchone():
+            raise TFError(f"{mid}의 실행이 돌고 있어요 — 멈춘(pause) 뒤 실행이 끝나면 다시 하세요")
+        reason = f"/{mid} 모듈을 층에서 뺐어요(승인 {approval or '사람'})"
+        with self.lock, self.store.tx() as db:
+            open_ = db.execute("SELECT * FROM tickets WHERE to_addr=? AND status IN ('todo','doing') ORDER BY id",
+                               ("/" + mid,)).fetchall()
+            for t in open_:
+                self._close(db, t, "cancelled", reason, actor)
+        self.deactivate(mid)
+        self.event("module.uninstalled", module=mid, by=actor, approval=approval, cancelled=[t["id"] for t in open_])
+        self._changed()
+        return {"module": mid, "cancelled": [t["id"] for t in open_], "home": self.home(mid)}
+
     def home(self, mid):
         """모듈 홈 = 등록한 모듈 디렉터리 자체(INTERFACE 2·6절 — command도 홈 기준). 코드·매니페스트·작업 파일이 한곳에."""
         m = self.store.db.execute("SELECT root FROM modules WHERE id=?", (mid,)).fetchone()

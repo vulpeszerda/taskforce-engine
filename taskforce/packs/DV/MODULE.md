@@ -21,6 +21,9 @@
     — 팩의 CHARTER.md가 등록본과 다르면 R&R 승인(data.charter)도 있어야 한다.
     팩의 해시는 `tf charter --pack <팩>`의 `pack_hash` 앞 12자로 구한다(`differs`가 true면 R&R 승인이 필요하다).
     파일을 `shasum`으로 그대로 해시하면 끝 줄바꿈 때문에 값이 달라 거절된다.
+  - action = uninstall (target = 모듈 ID, approval = 승인 결정 티켓 ID): `tf uninstall <target> --approval <approval>`
+    — 사람이 승인한 decision(data.module = 대상)이 있어야 한다. 엔진이 타이머를 지우고 목록에서 빼고, 남은 티켓을 취소한다.
+    홈은 남는다. 이름을 바꾼 모듈의 옛 ID를 뺄 때 쓴다. 실행이 돌고 있어 거절되면 끝난 뒤 다시, 그 밖의 거절은 그 이유로 drop.
   - action = 조사(incident 등): 관찰 기록과 실행 기록으로 원인을 찾아 /Leader에 report. 엔진 문제면 engine-issue로 이어 간다.
   - action = upgrade (target = `tf`, Leader가 진행으로 정한 tf 업그레이드): `tf engine-upgrade --reason "<한 줄>"`
     — 엔진이 venv에 다시 설치하고, 설치본이 새 버전과 같은지 확인한 뒤 재시작을 예약한다(DB 마이그레이션은 다시 뜰 때 엔진이 한다).
