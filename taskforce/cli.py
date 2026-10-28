@@ -122,6 +122,7 @@ def tf_main(argv=None):
     p = sub.add_parser("observe"); p.add_argument("--since"); p.add_argument("--limit", type=int, default=200); p.add_argument("--type")
     p = sub.add_parser("update-contract"); p.add_argument("module"); p.add_argument("--approval", required=True)
     p = sub.add_parser("install"); p.add_argument("pack"); p.add_argument("--approval", required=True)
+    p.add_argument("--upgrade", action="store_true")  # 이미 설치된 모듈의 코드를 팩으로 갱신(issue #26)
     p = sub.add_parser("attach"); p.add_argument("file")
     p = sub.add_parser("fetch"); p.add_argument("ref"); p.add_argument("out")
     a = ap.parse_args(argv)
@@ -161,7 +162,7 @@ def tf_main(argv=None):
         elif a.cmd == "update-contract":
             r = c.call("update_contract", module=a.module, approval=a.approval)
         elif a.cmd == "install":
-            r = c.call("install", pack=os.path.abspath(a.pack), approval=a.approval)
+            r = c.call("upgrade" if a.upgrade else "install", pack=os.path.abspath(a.pack), approval=a.approval)
         elif a.cmd == "attach":
             with open(a.file, "rb") as f:
                 r = c.call("attach_put", data=base64.b64encode(f.read()).decode(), name=a.file)

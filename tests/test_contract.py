@@ -67,6 +67,59 @@ class Contract(unittest.TestCase):
             self.e.install_approved("/DV", pack, self._decision(False, mid="AR"))
         self.assertEqual(self.e.install_approved("/DV", pack, self._decision(True, mid="AR")), "AR")
 
+    # --- 설치된 모듈의 코드 갱신(issue #26) ---
+    def _write(self, base, rel, text):
+        p = os.path.join(base, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            f.write(text)
+
+    def _read(self, rel):
+        with open(os.path.join(self.home, rel)) as f:
+            return f.read()
+
+    def test_upgrade_code_only_needs_leader_and_keeps_state(self):
+        self._write(self.pack, "run.py", "v1")
+        self._write(self.home, "run.py", "v1")
+        self._write(self.home, "state.json", "{}")          # 실행 중 쌓인 상태
+        self._write(self.home, "notes/a.md", "memo")
+        self._write(self.home, "old.py", "legacy")          # 팩에서 빠진 코드 — 남긴다
+        self._write(self.pack, "run.py", "v2")
+        self._write(self.pack, "lib/util.py", "new")
+        with self.assertRaisesRegex(TFError, "등록 담당"):
+            self.e.upgrade_approved("/Leader", self.pack, self._decision(False))
+        r = self.e.upgrade_approved("/DV", self.pack, self._decision(False))
+        self.assertEqual(sorted(r["files"]), ["lib/util.py", "run.py"])
+        self.assertFalse(r["contract_changed"])
+        self.assertEqual(self._read("run.py"), "v2")
+        self.assertEqual(self._read("state.json"), "{}")
+        self.assertEqual(self._read("notes/a.md"), "memo")
+        self.assertEqual(self._read("old.py"), "legacy")
+        with open(self.e.events_path) as f:
+            self.assertIn('"module.upgraded"', f.read())
+        with self.assertRaisesRegex(TFError, "바꿀 것이 없어요"):
+            self.e.upgrade_approved("/DV", self.pack, self._decision(False))
+
+    def test_upgrade_contract_change_follows_contract_rules(self):
+        p = os.path.join(self.pack, "module.toml")
+        with open(p) as f:
+            s = f.read()
+        with open(p, "w") as f:
+            f.write(s.replace('[[accepts]]\nkind = "recall"\n', "").replace('version = "0.1.0"', 'version = "0.2.0"'))
+        with self.assertRaisesRegex(TFError, "사람 승인"):
+            self.e.upgrade_approved("/DV", self.pack, self._decision(False))
+        self.assertEqual(self._read("module.toml"), s)  # 거절되면 홈은 그대로
+        r = self.e.upgrade_approved("/DV", self.pack, self._decision(True))
+        self.assertTrue(r["contract_changed"])
+        m = self.e.store.module("ST")
+        self.assertEqual(m["version"], "0.2.0")
+        self.assertNotIn("recall", m["manifest"]["accepts"])
+
+    def test_upgrade_needs_installed_module(self):
+        pack, _ = module(self.dir, "AR", ["design-request"])
+        with self.assertRaisesRegex(TFError, "설치돼 있지 않아요"):
+            self.e.upgrade_approved("/DV", pack, self._decision(True, mid="AR"))
+
 
 if __name__ == "__main__":
     unittest.main()

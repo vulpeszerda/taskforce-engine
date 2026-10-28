@@ -165,8 +165,10 @@ class Engine:
         m = self.store.module(mid)
         if not m:
             raise TFError(f"{mid} 모듈이 없어요")
-        snap = m["manifest"]
-        live = mf.load(os.path.join(m["root"], "module.toml"))
+        return self._diff(m["manifest"], mf.load(os.path.join(m["root"], "module.toml")))
+
+    @staticmethod
+    def _diff(snap, live):
         ts = {t["name"] for t in snap["timers"]}
         tl = {t["name"] for t in live["timers"]}
         a_s = {k: v for k, v in snap["accepts"].items() if k not in ts}
@@ -218,6 +220,60 @@ class Engine:
         if actor != "@outer":
             self._check_approval(approval, mid, "human")
         return self.install(pack_dir)
+
+    UPGRADE_SKIP = (".git", "__pycache__", ".taskforce", "inner")
+
+    def upgrade_approved(self, actor, pack_dir, approval):
+        """설치된 모듈의 코드를 팩의 새 코드로 갱신(issue #26) — 등록 담당(DV) 또는 바깥(사람)만.
+        claude를 쓰지 않는 스크립트 모듈은 스스로 코드를 못 고치므로, 승인을 근거로 등록 담당이 넣는 길.
+        - 승인: 코드만 바뀌면 Leader 승인. 계약이 바뀌면 update_contract와 같은 규칙(추가=Leader, 빼기·변경·secrets=사람).
+        - 팩에 있는 파일만 덮어쓴다. 홈에만 있는 파일(state.json·notes/ 등 실행 중 쌓인 것, 팩에서 빠진 코드)은 남긴다.
+        - 등록값(계약·run·timers·version)은 팩의 module.toml로 바꾼다. 멈춤(paused) 상태는 그대로.
+        - 지금 떠 있는 실행은 끊지 않는다 — oneshot은 다음 실행부터, daemon은 다시 켜질 때 새 코드로 돈다."""
+        if actor not in (self.cfg["registrar"], "@outer"):
+            raise TFError(f"갱신은 등록 담당({self.cfg['registrar']})만 해요")
+        src = os.path.abspath(pack_dir)
+        live = mf.load(os.path.join(src, "module.toml"))
+        mid = live["id"]
+        m = self.store.module(mid)
+        if not m:
+            raise TFError(f"{mid}는 설치돼 있지 않아요 — 새 모듈은 install로")
+        home = m["root"]
+        d = self._diff(m["manifest"], live)
+        contract = bool(d["added"] or d["removed"] or d["changed"] or d["secrets_changed"])
+        need = "human" if (d["removed"] or d["changed"] or d["secrets_changed"]) else "leader"
+        if actor != "@outer":
+            self._check_approval(approval, mid, need)
+        files = []
+        for root, dirs, names in os.walk(src):
+            dirs[:] = sorted(x for x in dirs if x not in self.UPGRADE_SKIP)
+            for n in sorted(names):
+                s = os.path.join(root, n)
+                rel = os.path.relpath(s, src)
+                t = os.path.join(home, rel)
+                with open(s, "rb") as f:
+                    new = f.read()
+                if os.path.isfile(t):
+                    with open(t, "rb") as f:
+                        if f.read() == new:
+                            continue
+                os.makedirs(os.path.dirname(t), exist_ok=True)
+                shutil.copy2(s, t)
+                files.append(rel)
+        if not files:
+            raise TFError("팩과 홈의 코드가 같아요 — 바꿀 것이 없어요")
+        reg = mf.load(os.path.join(home, "module.toml"))
+        with self.lock, self.store.tx() as db:
+            db.execute("UPDATE modules SET manifest=?, version=? WHERE id=?",
+                       (json.dumps(reg, ensure_ascii=False), reg["version"], mid))
+            if reg["timers"] != m["manifest"]["timers"]:
+                self._set_timers(db, mid, reg["timers"])
+            self.store.meta_set(f"contract_warned:{mid}", None)
+        self.event("module.upgraded", module=mid, by=actor, approval=approval, version=reg["version"], files=files,
+                   added=d["added"], removed=d["removed"], changed=d["changed"], secrets_changed=d["secrets_changed"])
+        self._changed()
+        return {"module": mid, "version": reg["version"], "files": files, "contract_changed": contract,
+                "restart_needed": reg["run"]["mode"] == "daemon"}
 
     def deactivate(self, mid):
         with self.lock, self.store.tx() as db:

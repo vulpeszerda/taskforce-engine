@@ -78,6 +78,8 @@ class Service:
             return self.e.update_contract(actor, args["module"], args.get("approval"))
         if op == "install":
             return self.e.install_approved(actor, args["pack"], args.get("approval"))
+        if op == "upgrade":
+            return self.e.upgrade_approved(actor, args["pack"], args.get("approval"))
         if op == "attach_put":
             return self.e.attach_put(actor, base64.b64decode(args["data"]), args.get("name"), args.get("mime"))
         if op == "attach_get":
