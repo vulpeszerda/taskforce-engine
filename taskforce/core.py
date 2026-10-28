@@ -886,9 +886,7 @@ class Engine:
                         raise TFError(f"{blocks}는 이미 끝났어요")
                 for r in refs:
                     self._need_ticket(r)
-                for h in attachments:
-                    if not os.path.exists(os.path.join(self.attach_dir, h.split(":", 1)[-1])):
-                        raise TFError(f"첨부 {h}가 없어요")
+                self._check_attachments(attachments)
             except TFError as e:
                 self.event("ticket.rejected", **{"from": actor, "to": to, "kind": kind, "reason": str(e)})
                 raise
@@ -1053,6 +1051,7 @@ class Engine:
                 raise TFError(f"{tid}는 이미 {t['status']}예요")
             if status == "done" and t["status"] != "doing" and actor != "@outer":
                 raise TFError(f"{tid}를 먼저 take 해야 done할 수 있어요")
+            self._check_attachments(attachments or [])
             with self.store.tx() as db:
                 for h in attachments or []:
                     db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (tid, h))
@@ -1127,9 +1126,7 @@ class Engine:
                 raise TFError(f"priority는 {PRIORITIES} 중 하나예요")
             for r in refs or []:
                 self._need_ticket(r)
-            for h in attachments or []:
-                if not os.path.exists(os.path.join(self.attach_dir, h.split(":", 1)[-1])):
-                    raise TFError(f"첨부 {h}가 없어요")
+            self._check_attachments(attachments or [])
             if body is not None and t["to_addr"].startswith("/"):
                 self._check_kind(t["to_addr"], t["kind"], body)
             with self.store.tx() as db:
@@ -1269,6 +1266,15 @@ class Engine:
                        (h, len(data), mime, actor, self.clock()))
         self.event("attachment.stored", ref="sha256:" + h, size=len(data), by=actor, new=new)
         return "sha256:" + h
+
+    def _check_attachments(self, refs):
+        """첨부 참조는 attach_put이 준 `sha256:<64자 hex>`만 — 경로 같은 다른 값이 hash 칸에 들어가지 않게(issue #93)."""
+        for ref in refs:
+            h = ref[7:] if isinstance(ref, str) and ref.startswith("sha256:") else ""
+            if len(h) != 64 or any(c not in "0123456789abcdef" for c in h):
+                raise TFError(f"첨부 참조 {ref!r}는 sha256:<해시> 형식이 아니에요(파일은 tf attach로 먼저 올리세요)")
+            if not os.path.exists(os.path.join(self.attach_dir, h)):
+                raise TFError(f"첨부 {ref}가 없어요")
 
     def attach_get(self, actor, ref):
         h = ref.split(":", 1)[-1]
