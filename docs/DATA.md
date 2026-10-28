@@ -125,8 +125,9 @@
 - 실패했을 때(선택, issue #46): `failure` = 실패 종류 `quota`(사용량 한도)·`auth`(인증)·`network`·`stall`(멈춤)·`crash`·`other`,
   `error` = 에러 메시지(최대 2000자). SDK가 나누고, 엔진은 판단 없이 잡고 있던 티켓 스레드의 `error` 항목과 `run.ended`에 옮긴다.
   ```json
-  {"handled":["DV-12"],"note":"…","failure":"quota","error":"Claude usage limit reached …"}
+  {"handled":["DV-12"],"note":"…","failure":"quota","error":"Claude usage limit reached …","retry_after":3600}
   ```
+- `retry_after`(선택, issue #48): 종료 코드 75(환경 실패)로 끝날 때, 몇 초 뒤에 다시 깨우면 되는지. 없으면 엔진이 1분부터 두 배씩 쉰다(INTERFACE 7절).
 - 실행의 stdout·stderr 전문은 `.taskforce/runs/<실행 ID>.out|.err`에 있고 `taskforce logs`·API `logs`로 본다(그 실행의 모듈·Leader·AU·사람만).
 
 ## 5. 코어 종류의 body (D3 MODULES 기준)
