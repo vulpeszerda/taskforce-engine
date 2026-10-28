@@ -3,6 +3,7 @@ import base64
 import http.server
 import json
 import os
+import signal
 import socketserver
 import threading
 import time
@@ -135,8 +136,19 @@ class Service:
         return H
 
     def serve(self, beat=None, until=None):
-        """하트비트 루프. until(callable)이 참이 되면 멈춘다(테스트용)."""
+        """하트비트 루프. until(callable)이 참이 되면 멈춘다(테스트용).
+        SIGTERM·SIGINT(launchd·kill·Ctrl-C)를 받으면 루프를 멈추고 finally의 정리(모듈 종료)를 거친다(issue #24)."""
         beat = beat or self.e.cfg["heartbeat"]
+        stopping = []
+
+        def _stop(signum, frame):
+            stopping.append(signum)
+            self._wake.set()
+
+        old = {}
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                old[sig] = signal.signal(sig, _stop)
         if os.path.exists(self.sock):
             os.unlink(self.sock)
         srv = _UnixHTTPServer(self.sock, self._handler())
@@ -146,7 +158,7 @@ class Service:
         self.e.event("engine.started", layer=self.e.cfg["layer"])
         last = time.monotonic()
         try:
-            while not (until and until()):
+            while not stopping and not (until and until()):
                 now = time.monotonic()
                 self.e.tick_time(now - last)    # 1·2. timer · 기한·에이징
                 last = now
@@ -160,4 +172,6 @@ class Service:
             self.runner.shutdown()
             if os.path.exists(self.sock):
                 os.unlink(self.sock)
-            self.e.event("engine.stopped")
+            self.e.event("engine.stopped", **({"signal": stopping[0]} if stopping else {}))
+            for sig, h in old.items():
+                signal.signal(sig, h)

@@ -5,6 +5,7 @@ import os
 import secrets
 import signal
 import subprocess
+import time
 import tomllib
 
 from .core import TFError
@@ -173,10 +174,22 @@ class Runner:
             if m["manifest"]["run"]["mode"] == "daemon" or self.e.has_work(m["id"]):
                 self.start(m["id"])
 
-    def shutdown(self):
-        for p in self.procs.values():
-            if p["proc"].poll() is None:
-                try:
-                    os.killpg(p["proc"].pid, signal.SIGTERM)
-                except (ProcessLookupError, PermissionError):
-                    pass
+    def shutdown(self, grace=5.0):
+        """모듈 프로세스 그룹에 SIGTERM → grace초 안에 안 끝나면 SIGKILL(issue #24)."""
+        alive = [p["proc"] for p in self.procs.values() if p["proc"].poll() is None]
+        for proc in alive:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                pass
+        end = time.monotonic() + grace
+        for proc in alive:
+            try:
+                proc.wait(timeout=max(0.0, end - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                pass
+        for proc in alive:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)  # 리더가 끝났어도 그룹에 남은 손자까지
+            except (ProcessLookupError, PermissionError):
+                pass
