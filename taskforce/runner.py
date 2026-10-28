@@ -142,10 +142,9 @@ class Runner:
             # 티켓을 잡기도 전에 죽는 모듈은 티켓 규칙으로 안 잡힌다 — 연속 2회 실패면 멈추고 Leader에 알린다(D12)
             self.fail_streak[mid] = 0 if code == 0 else self.fail_streak.get(mid, 0) + 1
             if code != 0 and not held and self.fail_streak[mid] >= 2:
-                with e.store.tx():
-                    e.store.meta_set(f"paused:{mid}", True)
-                e.event("module.paused", module=mid, reason=f"연속 {self.fail_streak[mid]}회 실패")
-                e.incident(mid, f"연속 {self.fail_streak[mid]}회 실패해 실행을 멈췄어요(재등록하면 다시 깨움)", run=rid)
+                e.set_paused(mid, "@engine", f"연속 {self.fail_streak[mid]}회 실패")
+                self.fail_streak[mid] = 0  # 다시 켜면 처음부터 센다
+                e.incident(mid, "연속 2회 실패해 실행을 멈췄어요(resume이나 재등록하면 다시 깨움)", run=rid)
             for tid in held:
                 if code != 0 and e.store.ticket(tid)["status"] == "dropped":
                     e.incident(mid, f"실행 2회 실패로 {tid}를 포기 처리", run=rid, ticket=tid)
