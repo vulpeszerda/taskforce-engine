@@ -76,6 +76,10 @@ class Runner:
     def running_modules(self):
         return {p["module"] for p in self.procs.values()}
 
+    def oneshot_running(self):
+        """끝나기를 기다려야 하는 실행 수 — daemon은 스스로 끝나지 않으니 재시작 때 종료 정리로 끈다."""
+        return sum(1 for p in self.procs.values() if p.get("mode") != "daemon")
+
     # --- 생존 확인 · 종료 처리 ---
     def poll(self):
         for rid, p in list(self.procs.items()):
@@ -167,6 +171,8 @@ class Runner:
 
     def dispatch(self):
         """4. 디스패치 — oneshot은 꺼낼 티켓이 있을 때, daemon은 늘 떠 있게(모듈당 1, 층 전체 상한 안에서)."""
+        if self.e.restart_request():  # 재시작 예약 중에는 새 실행을 시작하지 않는다(issue #33)
+            return
         busy = self.running_modules()
         for m in self.e.store.modules():
             if len(self.procs) >= self.e.cfg["max_concurrency"]:
