@@ -43,7 +43,7 @@ ST = """
 # 파이썬도 LLM도 아닌 모듈 — bash + curl로 같은 티켓 API를 부른다.
 SOCK="${TF_API#unix:}"
 api() { curl -s --unix-socket "$SOCK" -H "Authorization: Bearer $TF_TOKEN" -d "$2" "http://tf/v1/$1"; }
-ID=$(api next '{}' | grep -o '"id": *"T-[0-9]*"' | head -1 | grep -o 'T-[0-9]*')
+ID=$(api next '{}' | grep -o '"id": *"[A-Z][A-Z0-9]*-[0-9]*"' | head -1 | grep -o '[A-Z][A-Z0-9]*-[0-9]*')
 [ -z "$ID" ] && exit 0
 api take "{\\"id\\":\\"$ID\\"}" > /dev/null
 api done "{\\"id\\":\\"$ID\\",\\"result\\":\\"팩: 3건\\"}" > /dev/null
@@ -55,7 +55,7 @@ BROKEN = """
 # 티켓을 잡고 죽는다 → 티켓 규칙(2회 실패면 dropped + incident)
 SOCK="${TF_API#unix:}"
 api() { curl -s --unix-socket "$SOCK" -H "Authorization: Bearer $TF_TOKEN" -d "$2" "http://tf/v1/$1"; }
-ID=$(api next '{}' | grep -o '"id": *"T-[0-9]*"' | head -1 | grep -o 'T-[0-9]*')
+ID=$(api next '{}' | grep -o '"id": *"[A-Z][A-Z0-9]*-[0-9]*"' | head -1 | grep -o '[A-Z][A-Z0-9]*-[0-9]*')
 [ -n "$ID" ] && api take "{\\"id\\":\\"$ID\\"}" > /dev/null
 exit 3
 """

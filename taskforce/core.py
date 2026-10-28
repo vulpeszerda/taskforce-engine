@@ -372,7 +372,7 @@ class Engine:
 
     def refresh(self, mid):
         """깨울 때마다 홈의 module.toml을 다시 읽는다.
-        내부(run·timers)는 바로 반영 — 모듈이 자기 실행 방식·내부 구조(중첩 포함)를 스스로 바꿀 수 있다.
+        내부(run·timers·prefix)는 바로 반영 — 모듈이 자기 실행 방식·내부 구조(중첩 포함)를 스스로 바꿀 수 있다.
         계약(accepts·secrets)은 등록값 유지 — 바꾸려면 다시 등록(사람 승인). 달라졌으면 Leader에 알린다."""
         m = self.store.module(mid)
         snap = m["manifest"]
@@ -396,6 +396,7 @@ class Engine:
         new = dict(snap)
         new["run"] = dict(live["run"], secrets=snap["run"]["secrets"])
         new["timers"] = live["timers"]
+        new["prefix"] = live["prefix"]
         new["accepts"] = {**core(snap["accepts"], snap_timers), **{t: None for t in live_timers}}
         if new != snap:
             with self.lock, self.store.tx() as db:
@@ -432,6 +433,18 @@ class Engine:
         if not addr.startswith("/"):
             return None
         return self.store.module(addr[1:])
+
+    def _new_ticket_id(self, to_addr):
+        """받는 쪽 접두어 + 번호(issue #36). 모듈은 매니페스트 prefix(없으면 ID 대문자), 사람에게 올라가는 것은 UP."""
+        if to_addr in ("@up", "@up:AU"):
+            prefix = "UP"
+        else:
+            m = self._mod(to_addr)
+            prefix = (m["manifest"].get("prefix") or mf.default_prefix(m["id"])) if m else "T"
+        while True:
+            tid = self.store.next_ticket_id(prefix)
+            if not self.store.ticket(tid):
+                return tid
 
     def _need_ticket(self, tid):
         t = self.store.ticket(tid)
@@ -516,7 +529,7 @@ class Engine:
                 raise
             now = self.clock()
             with self.store.tx() as db:
-                tid = self.store.next_id("T")
+                tid = self._new_ticket_id(to_addr)
                 if priority is None:
                     priority = bt["priority"] if bt else "P2"
                 queue = "backlog" if actor in ("@timer",) or actor == to_addr else "inbox"

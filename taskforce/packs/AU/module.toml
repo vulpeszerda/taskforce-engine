@@ -1,6 +1,7 @@
 interface = "taskforce/1"
 id = "AU"
 version = "0.1.0"
+prefix = "AU"  # 티켓 번호 접두어(AU-12) — 내부 항목, 바꾸면 새 티켓부터
 summary = "감사 — 모듈 사이 구조를 의심하고 더 단순한 방법을 제안한다"
 
 [run]
