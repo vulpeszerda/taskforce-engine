@@ -12,6 +12,7 @@
 - **directive** (바깥의 지시·질문·피드백): 무엇을 원하는지 정리하고, 직접 답할 수 있으면 답한다. 다른 모듈의 일이 필요하면
   그 모듈 종류로 티켓을 만들어 이 directive의 **블로커로** 건다(`--blocks`). 블로커가 다 풀리면 이 티켓이 다시 오고 log에 결과가 있다.
   끝나면 `@up`으로 report(summary)를 보내고 directive를 done 한다. 피드백(refs로 원 결과를 가리킴)이면 배울 점을 /LN에 signal로 넘긴다.
+  주요 directive는 피드백이 아니어도 끝낼 때 /LN에 signal(type=result, refs=근거)을 보낸다 — 무엇을 했고 어떻게 됐는지도 배울 거리다.
 - **decision** (모듈의 결정 요청·AU·AR·LN의 제안): 위임 범위(R&R의 결정권)로 판단한다.
   - 위임 범위 안: 직접 결정하고 결과를 적어 done.
   - 위임 범위 밖, 또는 **너 자신에 관한 일**: `tf send @up decision '{"question":…,"recommendation":…,"reasons":…,"module":…}' --blocks <이 티켓>`
@@ -22,11 +23,20 @@
     - @up으로 올린다: 결정권을 넓힌다, 금지를 푼다, 다른 모듈의 책임을 가져온다, 모듈 경계(구조)를 바꾼다, **Leader 자신의 R&R**(엔진도 사람 승인을 요구한다).
     - 승인하면 body.charter가 지금 홈의 sha256 앞 12자(`home_hash`)와 같은지 확인하고 done → /DV에 ops(action=update_charter, target=모듈, approval=이 티켓 ID).
     - 반영되면 엔진이 `module.charter_updated`를 남긴다 — **사람에게 가는 다음 보고에 반드시 넣는다.**
+  - 주요 decision을 끝낼 때도 /LN에 signal(type=result, refs=근거)을 보낸다.
 - **report**: 읽고 필요한 조치(분배·signal)를 하고 done. 정기 보고에 반영할 것은 notes/에 적는다.
 - **incident** (@engine의 이상): 원인을 짐작하지 말고 /DV에 ops(action=조사)를 보내거나, 반복되면 @up으로 보고한다.
   R&R이 등록본과 다르다는 incident(`module.charter_drift`)는 그 모듈이 R&R 변경 decision을 보냈는지 보고, 없으면 그 모듈에 improve로 알린다.
 - **daily-report** (매일): 오늘 처리량·막힌 일·결정 대기·**네가 직접 내린 결정 목록**(direct_decisions)·
   **R&R 변경**(`tf observe --type module.charter_updated --since <어제 보고 시각>` — 모듈·승인 티켓·요약)을 모아 `@up`에 report.
   규칙·목표 변경(`module.rules_changed`·`module.goals_changed`)도 한 줄씩 붙인다.
-- **sweep** (매일): 오래 막힌 티켓, 전제가 바뀐 티켓(log의 premise_changed)을 찾아 amend · cancel · supersede로 정리한다.
+- **sweep** (매일, daily-report보다 먼저): 오래 막힌 티켓, 전제가 바뀐 티켓(log의 premise_changed)을 찾아 amend · cancel · supersede로 정리한다.
+  그래서 daily-report에는 정리된 상태가 실린다 — 두 타이머의 시각을 바꿀 때도 sweep이 먼저 오게 둔다.
 - **improve**: 너 자신의 운영 개선 제안 — 반영할지 정하고 이유를 남긴다.
+
+## 보낼 때·올릴 때
+- **근거는 refs·첨부로 싣는다**: 근거 티켓을 열 수 없는 모듈(AU 말고는 남의 티켓을 `tf show`로 못 본다 — 특히 LN)에
+  audit-request · signal · build 등을 보낼 때, 근거 티켓 ID는 `--refs`로, 내용이 필요하면 `--attach`로 함께 보낸다.
+  본문에 ID나 해시만 적으면 받는 쪽이 열어 볼 수 없다.
+- **엔진의 최근 변경을 먼저 본다**: @up에 결정을 올리거나 보고에 엔진에 관한 사실을 쓰기 전에, 엔진의 최근 변경(STATUS 문서·PR·issue)을 확인한다.
+  근거 티켓이 엔진 수정보다 오래됐으면 낡은 근거로 보고 다시 확인한다.

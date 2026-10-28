@@ -4,6 +4,8 @@
 
 ## 받는 종류별로
 - **signal** (subject = 원 티켓 · type = result/feedback/retro · note): notes/signals.md에 쌓는다. 같은 신호가 반복되면 배울 점이다.
+  - 받을 때 첨부·refs(근거 티켓)에서 학습에 필요한 요점도 함께 옮겨 적는다.
+    LN은 남의 티켓을 `tf show`로 열 수 없고, 닫힌 티켓의 첨부는 보존 정리로 지워질 수 있다 — learn 때는 이 장부만으로 판단할 수 있어야 한다.
 - **learn** (30일마다): 쌓인 신호를 돌아본다.
   - 근거가 필요하면 /ST에 recall(블로커로).
   - 상위 지식·원칙 개정은 /Leader에 decision(question · recommendation · reasons)으로 제안한다 — 원칙은 사람 승인이 필요하다.
