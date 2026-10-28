@@ -299,6 +299,15 @@ class CorePacks(unittest.TestCase):
         self.assertIn("compact는 타이머 전용", read("RULES.md"))
         self.assertIn("`from_addr`가 `@timer`인지", read("MODULE.md"))
 
+    def test_au_charter_lists_audit_checks(self):
+        # issue #64: 플레이북에만 있던 AU 점검이 R&R 책임에도 있다
+        c = Engine._read(os.path.join(Engine.pack_path("AU"), "CHARTER.md"))
+        resp = c.split("## 책임", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("R&R 등록본과 홈이 어긋났는지", resp)
+        self.assertIn("층 규칙 준수 점검", resp)
+        self.assertIn("홈과 코어 팩의 차이 점검", resp)
+        self.assertIn("플레이북·코드", c.split("## 금지", 1)[1])  # 차이 점검은 금지(내부 감사) 범위 밖으로만
+
 
 class SDKPrompt(unittest.TestCase):
     def test_stack_head(self):
