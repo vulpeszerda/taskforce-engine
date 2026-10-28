@@ -305,7 +305,7 @@ APPROVAL = ("승인 티켓 ID. 조건: kind=decision · status=done · data.modu
             " · 답한 쪽 — ")
 HUMAN = "사람 승인(@up으로 올라가 사람이 done 한 decision. Leader가 done 한 decision은 안 됨)"
 LEADER = "Leader 승인(Leader가 done 한 decision, 또는 사람 승인)"
-BY_DIFF = f"받는 종류 추가만이면 {LEADER}, 빼기·형식 변경·secrets면 {HUMAN}"
+BY_DIFF = f"받는 종류 추가나 summary·version만이면 {LEADER}, 빼기·형식 변경·secrets면 {HUMAN}"
 
 
 def text_args(p):

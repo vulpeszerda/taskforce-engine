@@ -85,7 +85,7 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
   |---|---|
   | `tf install <팩>` (새 설치) | 사람 |
   | `tf install <팩> --upgrade` | 코드만 바뀌면 Leader · 계약이 바뀌면 `update-contract`와 같음 · 팩 `CHARTER.md`가 등록본과 다르면 `data.charter`도 |
-  | `tf update-contract <모듈>` | 받는 종류 추가만이면 Leader · 빼기·형식 변경·secrets면 사람 |
+  | `tf update-contract <모듈>` | 받는 종류 추가만이면 Leader · 빼기·형식 변경·secrets면 사람 · `summary`·`version`(계약 밖 소개 값)만 바뀌어도 이 명령으로 반영, Leader(issue #140) |
   | `tf update-charter <모듈>` | Leader + `data.charter`(Leader 자신의 R&R은 사람) — 2-2절 |
   | `tf uninstall <모듈>` | 사람 |
 

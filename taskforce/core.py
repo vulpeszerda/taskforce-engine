@@ -834,6 +834,7 @@ class Engine:
         return {"added": sorted(set(a_l) - set(a_s)), "removed": sorted(set(a_s) - set(a_l)),
                 "changed": sorted(k for k in set(a_s) & set(a_l) if a_s[k] != a_l[k]),
                 "secrets_changed": live["run"]["secrets"] != snap["run"]["secrets"],
+                "meta_changed": [k for k in ("summary", "version") if live[k] != snap[k]],  # 계약 밖 소개 값(issue #140)
                 "id_changed": live["id"] != snap["id"], "live": live}
 
     def _check_approval(self, tid, mid, need):
@@ -858,14 +859,15 @@ class Engine:
         return t
 
     def update_contract(self, actor, mid, approval):
-        """다시 등록 — 등록 담당(DV) 또는 바깥(사람)만. 무엇이 바뀌었는지로 필요한 승인 수준을 기계적으로 정한다."""
+        """다시 등록 — 등록 담당(DV) 또는 바깥(사람)만. 무엇이 바뀌었는지로 필요한 승인 수준을 기계적으로 정한다.
+        summary·version(계약 밖 소개 값)만 바뀌어도 이 길로 반영한다 — Leader 승인(issue #140)."""
         if actor not in (self.cfg["registrar"], "@outer"):
             raise TFError(f"다시 등록은 등록 담당({self.cfg['registrar']})만 해요")
         d = self.contract_diff(mid)
         if d["id_changed"]:
             raise TFError("id는 바꿀 수 없어요 — 새 모듈로 설치하세요")
-        if not (d["added"] or d["removed"] or d["changed"] or d["secrets_changed"]):
-            raise TFError("바뀐 계약이 없어요")
+        if not (d["added"] or d["removed"] or d["changed"] or d["secrets_changed"] or d["meta_changed"]):
+            raise TFError("바뀐 계약이 없어요(summary·version도 등록본과 같아요)")
         need = "human" if (d["removed"] or d["changed"] or d["secrets_changed"]) else "leader"
         self._check_approval(approval, mid, need)
         live = d["live"]
@@ -875,9 +877,11 @@ class Engine:
             self.store.meta_set(f"contract_warned:{mid}", None)
         warns = self.schema_warnings(live)
         self.event("module.contract_updated", module=mid, by=actor, approval=approval, schema_warnings=warns,
-                   added=d["added"], removed=d["removed"], changed=d["changed"], secrets_changed=d["secrets_changed"])
+                   added=d["added"], removed=d["removed"], changed=d["changed"], secrets_changed=d["secrets_changed"],
+                   meta_changed=d["meta_changed"])
         self._changed()
-        return {**{k: d[k] for k in ("added", "removed", "changed", "secrets_changed")}, "schema_warnings": warns}
+        return {**{k: d[k] for k in ("added", "removed", "changed", "secrets_changed", "meta_changed")},
+                "schema_warnings": warns}
 
     def install_approved(self, actor, pack_dir, approval):
         """새 모듈 설치 — 등록 담당(DV)이 사람 승인(생애주기 D13)을 근거로."""
@@ -932,7 +936,7 @@ class Engine:
                 os.makedirs(os.path.dirname(t), exist_ok=True)
                 shutil.copy2(s, t)
                 files.append(rel)
-        if not files and not charter_changed:
+        if not files and not charter_changed and not d["meta_changed"]:
             raise TFError("팩과 홈의 코드가 같아요 — 바꿀 것이 없어요")
         if charter_changed:
             self._set_charter(mid, charter, actor, approval)
