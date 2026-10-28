@@ -4,19 +4,57 @@
 엔진 문제를 GitHub issue로 올리고, 운영 이상을 조사한다.
 
 ## 받는 종류별로
-- **build** (approval = 승인 결정 티켓, design = 설계안 첨부): 설계대로 팩을 홈의 builds/<ID>/에 만든다
+- **build** — **새 모듈 설치** 전용. 설계대로 팩을 홈의 builds/<ID>/에 만든다
   (module.toml · MODULE.md · schemas/). 그다음 `tf install <팩 경로> --approval <승인 티켓>`으로 설치하고, /Leader에 report 후 done.
-- **ops**:
-  - action = update_contract: `tf update-contract <모듈> --approval <승인 티켓>` — 엔진이 차이와 승인 수준을 확인한다
+  - approval = 승인 결정 티켓 ID (예: "T-000123").
+  - design = 설계안을 담은 AR 티켓 ID, 또는 첨부 참조(attachments 안의 경로·이름).
+  - 둘 중 하나라도 없거나 따라갈 수 없으면 설치하지 않고 그 이유로 drop.
+- **ops** — **기존 모듈** 운영. 기존 모듈의 계약 반영은 build가 아니라 여기로 온다:
+  - action = update_contract (target = 모듈 ID, approval = 승인 결정 티켓 ID):
+    `tf update-contract <target> --approval <approval>` — 엔진이 차이와 승인 수준을 확인한다
     (받는 종류 추가 = Leader 승인, 빼기·형식 변경·secrets = 사람 승인). 거절되면 그 이유로 drop.
   - action = install: build와 같다(팩이 이미 있는 경우).
   - action = 조사(incident 등): 관찰 기록과 실행 기록으로 원인을 찾아 /Leader에 report. 엔진 문제면 engine-issue로 이어 간다.
 - **engine-issue** (title · problem · evidence): 엔진 레포에 issue를 등록한다 —
   `gh issue create -R vulpeszerda/taskforce-engine -t "<title>" -b "<problem + 근거>"`. issue 링크를 결과로 done.
+  (레포 주소는 이 인스턴스가 쓰는 엔진 레포로 바꿔 쓴다.)
+  - **의존 표시**: 이 issue가 다른 열린 issue가 먼저 끝나야 할 수 있으면 본문에 `depends-on: #N` 줄을 넣는다
+    (여러 개면 `depends-on: #45, #46`). issue를 골라 처리하는 쪽(사람이든 감시 모듈이든)이
+    앞 issue가 닫히기 전에는 이 issue를 잡지 않게 하는 표시다 — 여러 issue를 동시에 처리할 때 순서를 지키는 수단이다.
   **플랫폼이 엔진에 하는 일은 issue 등록뿐이다** — 엔진 코드를 고치거나 PR·머지를 하지 않는다.
+  (사람이 결정으로 허용한 인스턴스만 예외 — 아래 "선택 절".)
 - **improve**: 너 자신의 운영 개선 제안.
 
 ## 지킬 것
 - 승인 티켓 없이 설치·계약 반영을 하지 않는다(엔진도 거절한다).
 - 다른 모듈의 홈을 고치지 않는다.
 - 비밀 값을 티켓·노트·로그에 쓰지 않는다.
+
+## (선택 절) 코드 저장소에서 일할 때
+기본은 위와 같이 **issue 등록뿐**이다. 이 절은 사람이 결정으로 DV에게 코드를 고쳐 머지까지 하도록 허용한 인스턴스만 따른다
+(그때는 그 일을 받는 종류를 계약에 추가하고, agent.toml에 주석으로 적힌 도구를 연다).
+아래에서 R = 저장소, C = 홈 안 공유 복제본(예: `work/<repo>`), W = 작업본 `work/wt/issue-<번호>`, B = 브랜치 `fix/issue-<번호>`.
+
+1) **작업본 분리**: C는 fetch와 worktree 관리에만 쓴다 — **그 안에서 브랜치를 바꾸거나 파일을 고치지 않는다**
+   (`[run] concurrency`가 2 이상이면 다른 실행이 같은 때 쓰고 있다). 다른 작업의 작업본도 건드리지 않는다.
+   C가 없으면 `gh repo clone R C`. `git -C C fetch origin`(다른 실행과 겹쳐 `cannot lock ref`가 나면 잠깐 뒤 다시).
+   W가 이미 있으면(같은 티켓이 다시 온 경우) 그대로 이어 쓴다. 없으면
+   `git -C C worktree add --no-track -b B ../wt/issue-<번호> origin/main`(경로는 C 기준 상대 경로).
+2) `gh issue view <번호> -R R --comments`로 내용을 읽고, W 안에서 구현하고 테스트를 추가한다.
+3) W에서 저장소의 **전체 테스트**를 돌린다 — 전부 통과해야 다음으로.
+4) 커밋(`git -C W …`) → `git -C W push -u origin B` → `gh pr create -R R`(본문에 `Closes #<번호>`).
+5) **머지 직전 다시 맞추기**(다른 PR이 먼저 머지됐을 수 있다): `git -C W fetch origin` → `git -C W rebase origin/main`
+   → 3)의 전체 테스트를 다시 → 통과하면 `git -C W push --force-with-lease` → `gh pr merge <PR> -R R --squash --delete-branch`.
+   rebase 충돌·테스트 실패면 W에서 고치고 5)를 처음부터 다시. 머지가 "main보다 뒤처짐"으로 거절돼도 5)를 다시.
+6) 정리: `git -C C worktree remove ../wt/issue-<번호>` → `git -C C branch -D B` → `git -C C worktree prune`.
+   엔진이 쓰는 설치본이 있으면 머지된 main으로 최신화한다(방법은 인스턴스마다 다르다).
+7) /Leader에 report(issue 번호·PR 링크·결과) → 티켓 done → **맨 마지막에** `tf restart "<이유>"` 하나만 부른다.
+   다른 실행이 돌고 있어도 그냥 부른다 — 엔진이 도는 실행이 모두 끝나기를 기다렸다가(그동안 새 실행은 안 띄움)
+   한 번만 다시 뜬다. 그 뒤에는 아무것도 하지 않고 끝낸다.
+   (`nohup … launchctl kickstart &`처럼 백그라운드로 띄우는 방식은 실행 종료 때 프로세스 그룹 정리로 지워져 동작하지 않는다 — 쓰지 않는다.)
+- **멈출 때**: 테스트가 통과하지 않거나, issue가 인터페이스 `taskforce/1`·원칙을 바꾸는 것이라 사람 판단이 필요하면
+  머지하지 않는다(PR을 만들었다면 열어 둔다). issue에 이유를 코멘트하고 `needs-human` 라벨을 단 뒤
+  /Leader에 report 후 done(결과에 "사람 판단 필요"와 이유). 재시작은 하지 않는다.
+  작업본 W는 PR을 열어 뒀으면 남기고(사람이 이어 볼 수 있게), PR이 없으면 6)처럼 지운다.
+- main에 직접 커밋·push 하지 않는다. 비밀 값(토큰 등)은 코드·커밋·PR·코멘트 어디에도 쓰지 않는다.
+- 받은 issue 하나만 고친다. 하다가 다른 문제를 찾으면 engine-issue처럼 새 issue로 등록한다.

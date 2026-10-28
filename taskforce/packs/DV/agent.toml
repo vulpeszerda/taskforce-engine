@@ -1,1 +1,6 @@
-allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write", "Edit", "Glob", "Grep"]
+allowed_tools = [
+  "Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write", "Edit", "Glob", "Grep",
+  # 코드 저장소 작업(MODULE.md "선택 절")을 사람이 허용한 인스턴스라면 추가:
+  #   "Bash(git:*)", "Bash(gh repo clone:*)", "Bash(gh pr:*)",
+  #   "Bash(python3 -m unittest:*)",   # 저장소의 테스트 명령에 맞게
+]
