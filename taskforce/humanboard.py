@@ -31,8 +31,10 @@ def answer(engine, tid, choice, note=""):
     result = f"{choice} — {note}" if note else choice
     engine.done("@outer", tid, result)
     if t["kind"] == "report" and note and engine._mod(engine.cfg["leader"]):
+        text = f"[{tid} 보고에 대한 피드백] {note}"
         fb = engine.send("@outer", engine.cfg["leader"], "directive",
-                         {"text": f"[{tid} 보고에 대한 피드백] {note}", "refs": [tid]}, refs=[tid])
+                         f"사람이 보고 {tid}({t['title']})에 코멘트를 달았어요.\n\n{note}",
+                         title=f"{tid} 보고에 대한 사람 피드백", data={"text": text, "refs": [tid]}, refs=[tid])
         return choice, f"처리 + 피드백 {fb}"
     return choice, "처리"
 

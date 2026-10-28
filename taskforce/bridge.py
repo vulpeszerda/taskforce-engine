@@ -52,8 +52,8 @@ class Bridge:
             mirror = self.e.store.db.execute("SELECT id FROM tickets WHERE mirror_of=?", (t["id"],)).fetchone()
             if mirror:
                 continue  # 블로커가 풀려 다시 꺼낸 것 — 안쪽 거울은 이미 있다
-            self.e.send("@outer", self.leader, t["kind"], t["body"], priority=t["priority"],
-                        mirror_of=t["id"], trace=t["trace"])
+            self.e.send("@outer", self.leader, t["kind"], t["body"], title=t["title"], data=t["data"],
+                        priority=t["priority"], mirror_of=t["id"], trace=t["trace"])
 
     def push_results(self):
         rows = self.e.store.db.execute(
@@ -98,8 +98,8 @@ class Bridge:
             blocks = waiting["mirror_of"] if waiting and u["to_addr"] == "@up" else None
             if blocks and self.o.call("get", id=blocks)["status"] in TERMINAL:
                 blocks = None
-            d = self.o.call("send", to=to, kind=u["kind"], body=json.loads(u["body"]), priority=u["priority"],
-                            blocks=blocks)
+            d = self.o.call("send", to=to, kind=u["kind"], title=u["title"], body=u["body"],
+                            data=json.loads(u["data"]), priority=u["priority"], blocks=blocks)
             with self.e.store.tx() as db:
                 db.execute("UPDATE tickets SET mirror_of=? WHERE id=?", (d, u["id"]))
             self.e.event("ticket.changed", ticket=u["id"], by="@engine", fields={"mirrored_up": d})

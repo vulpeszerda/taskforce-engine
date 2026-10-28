@@ -18,7 +18,7 @@ from . import cron
 from . import hooks as hooks_mod
 from . import manifest as mf
 from .schema import unsupported, validate
-from .store import Store
+from .store import TITLE_MAX, Store, legacy_text
 
 PRIORITIES = ("P0", "P1", "P2", "P3")
 TERMINAL = ("done", "dropped", "cancelled")
@@ -382,9 +382,9 @@ class Engine:
 
     # --- 모듈 R&R(CHARTER.md): 등록본만 쓴다. 홈에서 고쳐도 반영되지 않고, Leader 승인 뒤 등록 담당이 update_charter ---
     def charter(self, mid=None, pack=None):
-        """등록본과 홈의 CHARTER.md — Leader가 승인 decision의 body.charter(sha256 앞 12자)를 쓸 때 본다.
+        """등록본과 홈의 CHARTER.md — Leader가 승인 decision의 data.charter(sha256 앞 12자)를 쓸 때 본다.
         pack을 주면 팩의 CHARTER.md(install·upgrade가 등록할 것)와 pack_hash도 본다(issue #62).
-        이때 differs는 팩과 등록본의 차이 — install·upgrade가 R&R 승인(body.charter)을 요구하는 기준과 같다.
+        이때 differs는 팩과 등록본의 차이 — install·upgrade가 R&R 승인(data.charter)을 요구하는 기준과 같다.
         설치 전 모듈이면 등록본·홈은 비어 있다."""
         src = None
         if pack:
@@ -418,22 +418,22 @@ class Engine:
         self.event(event, module=mid, by=by, approval=approval, first=not (old or {}).get("text"),
                    hash=(self._hash(text) or "")[:12] or None, summary=self._first_line(text) or "(R&R 지움)")
         # 등록본이 바뀌면 그 모듈의 끝나지 않은 R&R incident는 낡았다 — 엔진이 닫는다(아직 다르면 깨울 때 새로 보낸다)
-        for r in self.store.db.execute("SELECT id, body FROM tickets WHERE from_addr='@engine' AND kind='incident' "
+        for r in self.store.db.execute("SELECT id, data FROM tickets WHERE from_addr='@engine' AND kind='incident' "
                                        "AND status NOT IN ('done','dropped','cancelled')").fetchall():
-            b = json.loads(r["body"] or "{}")
+            b = json.loads(r["data"] or "{}")
             if b.get("kind") == "charter_drift" and b.get("module") == mid:
                 self.cancel("@engine", r["id"], "R&R 등록본이 반영됨" + (f"(승인 티켓 {approval})" if approval else ""))
 
     def _check_charter_approval(self, approval, mid, text):
-        """R&R 변경 승인: 그 층 Leader가 done 한 decision(body.module, body.charter). Leader 자신의 R&R은 사람 승인.
-        body.charter는 승인한 CHARTER.md 전문 또는 sha256 앞 12자 이상 — 승인한 것과 다른 내용이 반영되지 않게."""
+        """R&R 변경 승인: 그 층 Leader가 done 한 decision(data.module, data.charter). Leader 자신의 R&R은 사람 승인.
+        data.charter는 승인한 CHARTER.md 전문 또는 sha256 앞 12자 이상 — 승인한 것과 다른 내용이 반영되지 않게."""
         t = self._check_approval(approval, mid, "human" if "/" + mid == self.cfg["leader"] else "leader")
-        want = (t["body"] or {}).get("charter")
+        want = (t["data"] or {}).get("charter")
         if not isinstance(want, str) or not want.strip():
-            raise TFError("승인 티켓에 body.charter(승인한 CHARTER.md 전문 또는 sha256 앞 12자 이상)가 있어야 해요")
+            raise TFError("승인 티켓에 data.charter(승인한 CHARTER.md 전문 또는 sha256 앞 12자 이상)가 있어야 해요")
         want, h = want.strip(), self._hash(text) or ""
         if not (want == text or (len(want) >= 12 and h.startswith(want.lower()))):
-            raise TFError(f"승인한 R&R(body.charter)이 반영할 CHARTER.md와 달라요(지금 sha256 {h[:12] or '없음'})")
+            raise TFError(f"승인한 R&R(data.charter)이 반영할 CHARTER.md와 달라요(지금 sha256 {h[:12] or '없음'})")
 
     def update_charter(self, actor, mid, approval):
         """홈의 CHARTER.md를 등록본으로 — 등록 담당(DV) 또는 바깥(사람)만. 처음 등록(옛 설치본 옮기기)도 같은 길.
@@ -464,7 +464,7 @@ class Engine:
                 self.incident(mid, ("홈에 CHARTER.md(R&R)가 생겼는데 아직 등록되지 않았어요" if first else
                                     "홈의 CHARTER.md(R&R)가 등록본과 달라요") +
                               f" — 반영 전까지 {'R&R 없이' if first else '등록본으로'} 동작해요. R&R은 모듈이 못 고쳐요. "
-                              "바꾸려면 Leader가 승인 decision(body.module, body.charter = 승인한 내용의 sha256 앞 12자)을 "
+                              "바꾸려면 Leader가 승인 decision(data.module, data.charter = 승인한 내용의 sha256 앞 12자)을 "
                               "남기고 등록 담당이 update_charter로 반영해요", kind="charter_drift")
         elif self.store.meta_get(f"charter_warned:{mid}"):
             with self.store.tx():
@@ -630,8 +630,8 @@ class Engine:
         t = self.store.ticket_full(tid) if tid else None
         if not t or t["kind"] != "decision" or t["status"] != "done":
             raise TFError("승인 근거는 done 된 decision 티켓이어야 해요")
-        if (t["body"] or {}).get("module") != mid:
-            raise TFError(f"승인 티켓의 body.module이 {mid}여야 해요")
+        if (t["data"] or {}).get("module") != mid:
+            raise TFError(f"승인 티켓의 data.module이 {mid}여야 해요")
         by_up = t["to_addr"] == "@up"            # 사람(층 0) 또는 바깥 층이 결정
         by_leader = t["to_addr"] == self.cfg["leader"]
         if need == "human" and not by_up:
@@ -694,7 +694,7 @@ class Engine:
         need = "human" if (d["removed"] or d["changed"] or d["secrets_changed"]) else "leader"
         if actor != "@outer":
             self._check_approval(approval, mid, need)
-        # 팩에 CHARTER.md가 있고 등록본과 다르면 R&R 변경(처음 등록 포함, issue #54) — R&R 승인(body.charter)이 따로 필요
+        # 팩에 CHARTER.md가 있고 등록본과 다르면 R&R 변경(처음 등록 포함, issue #54) — R&R 승인(data.charter)이 따로 필요
         charter = self._read(os.path.join(src, self.CHARTER))
         charter_changed = bool(charter) and charter != (self.store.meta_get(f"charter:{mid}") or {}).get("text", "")
         if charter_changed and actor != "@outer":
@@ -865,7 +865,7 @@ class Engine:
             raise TFError(f"받는 주소 {to}가 이 층에 없어요")
         return to
 
-    def _check_kind(self, to, kind, body):
+    def _check_kind(self, to, kind, data):
         if to in ("@up", "@up:AU"):
             if kind not in UP_KINDS:
                 raise TFError(f"바깥으로는 {UP_KINDS}만 보낼 수 있어요")
@@ -876,21 +876,49 @@ class Engine:
             raise TFError(f"{to}는 {kind!r} 종류를 받지 않아요 (받는 종류: {sorted(accepts)})")
         if kind in {t["name"] for t in m["manifest"]["timers"]}:
             raise TFError(f"{kind!r}는 {to}의 정기 일정이라 @timer만 보낼 수 있어요")
-        errs = validate(body, accepts[kind])
+        errs = validate(data, accepts[kind], "data")
         if errs:
-            raise TFError("body가 스키마에 맞지 않아요: " + "; ".join(errs))
+            raise TFError("data가 스키마에 맞지 않아요: " + "; ".join(errs))
+
+    @staticmethod
+    def _check_title(title):
+        if not isinstance(title, str) or not title.strip():
+            raise TFError("title(한 줄 요약)이 비어 있어요")
+        if "\n" in title.strip() or "\r" in title.strip():
+            raise TFError("title은 줄바꿈 없는 한 줄이어야 해요")
+        if len(title.strip()) > TITLE_MAX:
+            raise TFError(f"title은 {TITLE_MAX}자까지예요({len(title.strip())}자)")
+        return title.strip()
+
+    @staticmethod
+    def _check_body(body):
+        if not isinstance(body, str) or not body.strip():
+            raise TFError("body(마크다운 본문)가 비어 있어요")
+        return body.strip()
+
+    def _envelope(self, kind, title, body, data):
+        """봉투의 글(issue #105): title(한 줄) + body(마크다운) + data(기계용 JSON, 받는 쪽 스키마로 검사).
+        형식만 본다(원칙 3). body에 JSON 객체를 주거나 title·body를 둘 다 빼면 옛 형식 —
+        그 값을 data로 보고 title·body를 data에서 채운다(옛 티켓 옮기기와 같은 규칙)."""
+        if isinstance(body, dict) and data is None:
+            data, body = body, None
+        data = data if data is not None else {}
+        if title is None and body is None:
+            title, body = legacy_text(kind, data)
+        return self._check_title(title), self._check_body(body), data
 
     # ------------------------------------------------------------------ 보내기
     def send(self, actor, to, kind, body=None, priority=None, blocks=None, refs=None,
-             deadline=None, attachments=None, mirror_of=None, run=None, trace=None, _trusted=False):
-        body = body if body is not None else {}
+             deadline=None, attachments=None, mirror_of=None, run=None, trace=None, _trusted=False,
+             title=None, data=None):
         refs = list(refs or [])
         attachments = list(attachments or [])
         with self.lock:
             try:
+                title, body, data = self._envelope(kind, title, body, data)
                 if not _trusted:
                     to_addr = self._resolve_to(actor, to)
-                    self._check_kind(to_addr, kind, body)
+                    self._check_kind(to_addr, kind, data)
                 else:
                     to_addr = to
                 if priority is not None and priority not in PRIORITIES:
@@ -926,10 +954,12 @@ class Engine:
                 else:
                     trace = f"{self.cfg['layer']}:{tid}"
                 db.execute(
-                    "INSERT INTO tickets(id,from_addr,to_addr,queue,kind,priority,status,body,trace,deadline,"
-                    "mirror_of,waiting_since_active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (tid, actor, to_addr, queue, kind, priority, "todo", json.dumps(body, ensure_ascii=False),
-                     trace, deadline, mirror_of, self.store.active_seconds(), now, now))
+                    "INSERT INTO tickets(id,from_addr,to_addr,queue,kind,priority,status,title,body,data,trace,"
+                    "deadline,mirror_of,waiting_since_active,created_at,updated_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (tid, actor, to_addr, queue, kind, priority, "todo", title, body,
+                     json.dumps(data, ensure_ascii=False), trace, deadline, mirror_of, self.store.active_seconds(),
+                     now, now))
                 for r in refs:
                     db.execute("INSERT INTO refs(ticket_id,ref_id) VALUES(?,?)", (tid, r))
                 for h in attachments:
@@ -1135,28 +1165,38 @@ class Engine:
         return self.store.ticket_full(tid)
 
     # ------------------------------------------------------------------ 낡은 티켓 (INTERFACE 4-2)
-    def amend(self, actor, tid, body=None, priority=None, deadline=None, refs=None, attachments=None):
-        """refs·attachments는 준 목록으로 통째로 바꾼다(issue #94)."""
+    def amend(self, actor, tid, body=None, priority=None, deadline=None, refs=None, attachments=None,
+              title=None, data=None):
+        """refs·attachments는 준 목록으로 통째로 바꾼다(issue #94). title·body·data는 준 것만 바꾼다
+        (body에 JSON 객체를 주면 옛 형식 — data로 본다)."""
+        if isinstance(body, dict) and data is None:
+            data, body = body, None
         with self.lock:
             t = self._need_ticket(tid)
             self._check_sender_or_leader(actor, t)
             if t["status"] in TERMINAL:
                 raise TFError(f"{tid}는 이미 끝났어요")
-            fields = {k: v for k, v in (("body", body), ("priority", priority), ("deadline", deadline), ("refs", refs),
-                                        ("attachments", attachments)) if v is not None}
+            title = self._check_title(title) if title is not None else None
+            body = self._check_body(body) if body is not None else None
+            fields = {k: v for k, v in (("title", title), ("body", body), ("data", data), ("priority", priority),
+                                        ("deadline", deadline), ("refs", refs), ("attachments", attachments))
+                      if v is not None}
             if priority is not None and priority not in PRIORITIES:
                 raise TFError(f"priority는 {PRIORITIES} 중 하나예요")
             for r in refs or []:
                 self._need_ticket(r)
             self._check_attachments(attachments or [])
-            if body is not None and t["to_addr"].startswith("/"):
-                self._check_kind(t["to_addr"], t["kind"], body)
+            if data is not None and t["to_addr"].startswith("/"):
+                self._check_kind(t["to_addr"], t["kind"], data)
             with self.store.tx() as db:
                 if t["status"] == "doing":
                     self.store.add_log(tid, "change_request", fields)
                 else:
-                    if body is not None:
-                        db.execute("UPDATE tickets SET body=? WHERE id=?", (json.dumps(body, ensure_ascii=False), tid))
+                    for k, v in (("title", title), ("body", body)):
+                        if v is not None:
+                            db.execute(f"UPDATE tickets SET {k}=? WHERE id=?", (v, tid))
+                    if data is not None:
+                        db.execute("UPDATE tickets SET data=? WHERE id=?", (json.dumps(data, ensure_ascii=False), tid))
                     if priority is not None:
                         db.execute("UPDATE tickets SET priority=? WHERE id=?", (priority, tid))
                     if deadline is not None:
@@ -1189,7 +1229,10 @@ class Engine:
         self._changed()
         return self.store.ticket_full(tid)
 
-    def supersede(self, actor, tid, kind=None, body=None, to=None, priority=None):
+    def supersede(self, actor, tid, kind=None, body=None, to=None, priority=None, title=None, data=None):
+        """새 티켓의 title·body·data는 준 것만 바꾸고 나머지는 옛 티켓 그대로(body에 JSON 객체를 주면 옛 형식 — data로 본다)."""
+        if isinstance(body, dict) and data is None:
+            data, body = body, None
         with self.lock:
             t = self._need_ticket(tid)
             self._check_sender_or_leader(actor, t)
@@ -1197,7 +1240,9 @@ class Engine:
                 raise TFError(f"{tid}는 이미 끝났어요")
             sender = t["from_addr"]
             new = self.send(sender if actor == self.cfg["leader"] and sender.startswith("/") else actor,
-                            to or t["to_addr"], kind or t["kind"], body if body is not None else json.loads(t["body"]),
+                            to or t["to_addr"], kind or t["kind"], body if body is not None else t["body"],
+                            title=title if title is not None else t["title"],
+                            data=data if data is not None else json.loads(t["data"]),
                             priority=priority or t["priority"],
                             refs=[r["ref_id"] for r in self.store.db.execute("SELECT ref_id FROM refs WHERE ticket_id=?", (tid,))])
             with self.store.tx() as db:
@@ -1219,7 +1264,8 @@ class Engine:
         return t
 
     def queue(self, actor, which="all"):
-        q = "SELECT id, from_addr, kind, priority, status, queue, created_at FROM tickets WHERE status IN ('todo','doing')"
+        q = ("SELECT id, from_addr, kind, priority, status, queue, title, created_at FROM tickets "
+             "WHERE status IN ('todo','doing')")
         args = []
         if actor == "@outer":
             q += " AND to_addr IN ('@up','@up:AU')"
@@ -1340,17 +1386,22 @@ class Engine:
             return f.read()
 
     # ------------------------------------------------------------------ 엔진이 보내는 티켓
-    def engine_send(self, sender, to, kind, body):
-        return self.send(sender, to, kind, body, _trusted=True)
+    def engine_send(self, sender, to, kind, title, body, data):
+        return self.send(sender, to, kind, body, title=title, data=data, _trusted=True)
 
     def incident(self, module, reason, run=None, ticket=None, kind=None):
         """kind: 엔진이 나중에 다시 찾을 incident의 종류(예: charter_drift — R&R 반영 때 엔진이 닫는다)."""
         self.event("incident", module=module, run=run, reason=reason)
         if self._mod(self.cfg["leader"]):
-            body = {"module": module, "reason": reason, "run": run, "ticket": ticket}
+            data = {"module": module, "reason": reason, "run": run, "ticket": ticket}
             if kind:
-                body["kind"] = kind
-            self.engine_send("@engine", self.cfg["leader"], "incident", body)
+                data["kind"] = kind
+            first = " ".join(reason.split())
+            title = f"/{module} 이상: {first}"
+            title = title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
+            body = f"엔진이 /{module}에서 이상을 발견했어요.\n\n{reason}" + "".join(
+                f"\n- **{k}**: {v}" for k, v in (("실행", run), ("티켓", ticket)) if v)
+            self.engine_send("@engine", self.cfg["leader"], "incident", title, body, data)
 
     # ------------------------------------------------------------------ ⑦ 하트비트의 시간 사건
     def tick_time(self, elapsed):
@@ -1364,7 +1415,9 @@ class Engine:
                 with self.store.tx() as db:
                     db.execute("UPDATE timers SET next_at=? WHERE module=? AND name=?",
                                (self._timer_next(dict(tm), now), tm["module"], tm["name"]))
-                self.engine_send("@timer", "/" + tm["module"], tm["name"], {"scheduled_at": _now_iso(now)})
+                self.engine_send("@timer", "/" + tm["module"], tm["name"], f"정기 일정 {tm['name']}",
+                                 f"정기 일정 `{tm['name']}`이 돌아왔어요({_now_iso(now)}).",
+                                 {"scheduled_at": _now_iso(now)})
                 self.event("timer.fired", module=tm["module"], name=tm["name"])
             with self.store.tx() as db:
                 for t in db.execute("SELECT * FROM tickets WHERE deadline IS NOT NULL AND deadline<=? AND deadline_noted=0 "

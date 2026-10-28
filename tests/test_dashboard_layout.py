@@ -135,6 +135,7 @@ class Layout(unittest.TestCase):
         self.assertIn("<h4>1. 한 일</h4>", dom)
         self.assertNotIn("## 1. 한 일", dom)
         self.assertEqual(len(re.findall(r'<details class="card" data-id="[A-Z]', dom)), 13)  # 접힘(open 없음)
+        self.assertRegex(dom, r'<span class="tt ttl">보고 \d+번째 — 10-28 오전 진행 정리</span>')  # 제목을 크게(issue #105)
         # 위쪽 요약 줄
         self.assertRegex(dom, r"사람 대기 <b>13</b>")
         self.assertRegex(dom, r"처리 중 <b>2</b>")

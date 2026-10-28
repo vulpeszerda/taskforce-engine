@@ -28,7 +28,7 @@ class HumanBoard(unittest.TestCase):
         self.assertIn("피드백", out[0][2])
         fb = self.e.next("/Leader")
         self.assertEqual((fb["kind"], fb["refs"]), ("directive", [r]))
-        self.assertIn("3)은 추가해", fb["body"]["text"])
+        self.assertIn("3)은 추가해", fb["data"]["text"])
 
     def test_hold_keeps_ticket(self):
         d = self.e.send("/Leader", "@up", "decision", {"question": "Q"})

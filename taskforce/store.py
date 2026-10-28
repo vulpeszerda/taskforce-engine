@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS tickets (
   id TEXT PRIMARY KEY, from_addr TEXT NOT NULL, to_addr TEXT NOT NULL, queue TEXT NOT NULL,
   kind TEXT NOT NULL, priority TEXT NOT NULL, status TEXT NOT NULL,
-  body TEXT NOT NULL, result TEXT, trace TEXT NOT NULL, deadline REAL,
+  title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}',
+  result TEXT, trace TEXT NOT NULL, deadline REAL,
   run_id TEXT, fail_count INTEGER NOT NULL DEFAULT 0, superseded_by TEXT, mirror_of TEXT,
   wake_once INTEGER NOT NULL DEFAULT 0, deadline_noted INTEGER NOT NULL DEFAULT 0,
   waiting_since_active REAL NOT NULL DEFAULT 0, progress TEXT, progress_at REAL,
@@ -46,6 +47,34 @@ CREATE TABLE IF NOT EXISTS modules (
 CREATE TABLE IF NOT EXISTS timers (module TEXT NOT NULL, name TEXT NOT NULL, every REAL NOT NULL, next_at REAL NOT NULL, cron TEXT, PRIMARY KEY (module, name));
 CREATE TABLE IF NOT EXISTS attachments (hash TEXT PRIMARY KEY, size INTEGER, mime TEXT, created_by TEXT, created_at REAL);
 """
+
+TITLE_MAX = 80  # 티켓 제목 최대 길이(issue #105)
+TITLE_KEYS = ("title", "summary", "question", "text", "reason", "problem", "action")
+
+
+def legacy_text(kind, data):
+    """옛 형식(data만 있는 티켓)의 title·body(마크다운)를 data에서 채운다(issue #105) — 옛 티켓 옮기기와
+    title·body 없이 보낸 옛 호출이 같은 규칙을 쓴다. title = 사람이 읽을 만한 칸의 첫 줄, 없으면 kind."""
+    d = data if isinstance(data, dict) else {"value": data}
+    title = ""
+    for k in TITLE_KEYS:
+        v = d.get(k)
+        if isinstance(v, str) and v.strip():
+            title = " ".join(next(x for x in v.splitlines() if x.strip()).split())
+            break
+    title = title or f"{kind} 티켓"
+    title = title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
+    parts, bullets = [], []
+    for k, v in d.items():
+        if isinstance(v, str) and "\n" in v.strip():
+            parts += ["\n".join(bullets)] if bullets else []
+            parts.append(f"**{k}**\n\n{v.strip()}")
+            bullets = []
+        else:
+            v = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+            bullets.append(f"- **{k}**: {v}")
+    parts += ["\n".join(bullets)] if bullets else []
+    return title, "\n\n".join(parts) or title
 
 
 class _Rows:
@@ -98,6 +127,24 @@ class Store:
         if "progress" not in {r["name"] for r in self.db.execute("PRAGMA table_info(tickets)")}:
             self.db.execute("ALTER TABLE tickets ADD COLUMN progress TEXT")  # issue #37 이전에 만든 DB
             self.db.execute("ALTER TABLE tickets ADD COLUMN progress_at REAL")
+        if "data" not in {r["name"] for r in self.db.execute("PRAGMA table_info(tickets)")}:
+            self._migrate_title_body()  # issue #105 이전에 만든 DB
+
+    def _migrate_title_body(self):
+        """옛 티켓의 body(JSON)를 data로 옮기고, title·body(마크다운)를 그 data에서 채운다(issue #105)."""
+        with self.tx() as db:
+            if "data" in {r["name"] for r in db.execute("PRAGMA table_info(tickets)")}:
+                return  # 같은 DB를 연 다른 프로세스(엔진·대시보드)가 먼저 옮겼다
+            db.execute("ALTER TABLE tickets ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+            db.execute("ALTER TABLE tickets ADD COLUMN data TEXT NOT NULL DEFAULT '{}'")
+            for r in db.execute("SELECT id, kind, body FROM tickets").fetchall():
+                try:
+                    data = json.loads(r["body"])
+                except ValueError:
+                    data = {"text": r["body"]}
+                title, body = legacy_text(r["kind"], data)
+                db.execute("UPDATE tickets SET title=?, body=?, data=? WHERE id=?",
+                           (title, body, json.dumps(data, ensure_ascii=False), r["id"]))
 
     @contextlib.contextmanager
     def tx(self):
@@ -167,7 +214,7 @@ class Store:
         t = self.ticket(tid)
         if not t:
             return None
-        t["body"] = json.loads(t["body"])
+        t["data"] = json.loads(t["data"])
         t["blockers"] = [dict(r) for r in self.db.execute(
             "SELECT blocker_id, resolved_at, outcome FROM blockers WHERE ticket_id=? ORDER BY blocker_id", (tid,))]
         t["refs"] = [r["ref_id"] for r in self.db.execute("SELECT ref_id FROM refs WHERE ticket_id=?", (tid,))]

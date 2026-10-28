@@ -31,7 +31,7 @@ c.call("take", id=t["id"])
 res = [l["data"] for l in t["log"] if l["type"] == "blocker_resolved"]
 if t["kind"] == "directive":
     if not res:
-        c.call("send", to="/M3", kind="job", body={{"text": t["body"]["text"]}}, blocks=t["id"])
+        c.call("send", to="/M3", kind="job", body={{"text": t["data"]["text"]}}, blocks=t["id"])
     else:
         c.call("send", to="@up", kind="report", body={{"summary": res[-1]["result"]}})
         c.call("done", id=t["id"], result="보고함")
@@ -51,9 +51,10 @@ c.call("take", id=t["id"])
 res = [l["data"] for l in t["log"] if l["type"] == "blocker_resolved"]
 if t["kind"] == "job":
     if len(res) == 0:
-        c.call("send", to="@up", kind="decision", body={{"question": "진행할까?"}}, blocks=t["id"])
+        c.call("send", to="@up", kind="decision", title="안쪽 일을 진행할까?", body="**진행할까?** 위임 범위 밖이에요.",
+               data={{"question": "진행할까?"}}, blocks=t["id"])
     elif len(res) == 1:
-        c.call("send", to="/Worker", kind="task", body={{"what": t["body"]["text"]}}, blocks=t["id"])
+        c.call("send", to="/Worker", kind="task", body={{"what": t["data"]["text"]}}, blocks=t["id"])
     else:
         c.call("done", id=t["id"], result="안쪽 처리: " + res[-1]["result"])
 else:
@@ -120,12 +121,13 @@ class Recursion(unittest.TestCase):
                     print(f, open(os.path.join(err, f)).read()[-800:])
         self.assertTrue(ok, "사람에게 보고가 오지 않았어요")
         rep = self.e.get("@outer", self.e.queue("@outer")[0]["id"])
-        self.assertIn("작업 완료", rep["body"]["summary"])
+        self.assertIn("작업 완료", rep["data"]["summary"])
         trace = self.e.store.ticket(d)["trace"]
         self.assertEqual(rep["trace"], trace)
-        # 바깥에서 본 안쪽의 결정 요청: M3가 바깥 Leader에게 보낸 decision, 승인됨
+        # 바깥에서 본 안쪽의 결정 요청: M3가 바깥 Leader에게 보낸 decision, 승인됨 — 제목·본문이 층을 넘어 그대로(issue #105)
         dec = self.e.store.db.execute("SELECT * FROM tickets WHERE kind='decision'").fetchone()
         self.assertEqual((dec["from_addr"], dec["to_addr"], dec["status"]), ("/M3", "/Leader", "done"))
+        self.assertEqual((dec["title"], dec["body"]), ("안쪽 일을 진행할까?", "**진행할까?** 위임 범위 밖이에요."))
         self.assertEqual(dec["trace"], trace)
         # 안쪽 층은 독립 티켓 프로젝트 — 따로 ID를 세고, 같은 trace를 잇는다
         from taskforce.core import Engine

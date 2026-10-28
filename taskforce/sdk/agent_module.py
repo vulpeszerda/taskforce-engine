@@ -23,13 +23,17 @@ TEMPFAIL = 75  # EX_TEMPFAIL — 엔진 runner.TEMPFAIL과 같은 값(INTERFACE 
 TF_GUIDE = """
 ## 일하는 법 (taskforce 모듈)
 너는 taskforce 플랫폼의 모듈이다. 바깥과 통하는 길은 `tf` 명령뿐이다(Bash로 실행).
-- 끝내기: tf done <티켓ID> "<결과 요약>"
+- 티켓은 title(한 줄 요약, 80자까지) + body(마크다운 본문) + data(기계가 읽는 JSON, 받는 쪽 스키마로 검사)다.
+  사람이 읽을 글은 title·body에, 해시·번호 같은 기계용 값은 data에 쓴다. 받은 티켓의 값도 data에 있다.
+- 끝내기: tf done <티켓ID> "<결과 — 마크다운, 첫 줄은 한 문장 요약>" (길면 --result-file <파일>)
 - 못 하면 이유와 함께: tf drop <티켓ID> "<이유>"
 - 진행 상태: 단계가 바뀔 때마다 tf progress <티켓ID> "<지금 하는 일 한 줄>"로 갱신하라(200자 이내, 줄바꿈 없이).
   예: tf progress T-1 "테스트 72개 중 40개 통과 확인 중". 사람이 대시보드에서 이 한 줄로 진행을 본다.
 - 진행 스레드: 중요한 단계·막힌 이유·결정한 것은 tf note <티켓ID> "<여러 줄 가능>"으로 남겨라(최대 4000자).
   한 줄 progress와 달리 덮어쓰이지 않고 이어 쌓인다. 앞선 실행의 note·실패 에러는 티켓의 thread에 있다.
-- 남의 도움이 필요하면 새 티켓을 만들어 지금 티켓의 블로커로 건다: tf send <주소> <종류> '<JSON body>' --blocks <티켓ID>
+- 남의 도움이 필요하면 새 티켓을 만들어 지금 티켓의 블로커로 건다:
+  tf send <주소> <종류> --title "<한 줄 요약>" --body-file <마크다운 파일> [--data '<JSON>'] --blocks <티켓ID>
+  (짧으면 --body "<마크다운>", 표준 입력은 --body-file -)
   블로커를 걸면 티켓이 todo로 내려가 progress를 못 쓰니, 기다리는 이유는 걸기 전에 progress로 남겨라(note는 걸고 나서도 된다).
   그런 다음 이 실행을 끝낸다. 결과가 오면 같은 티켓이 다시 너에게 오고, log의 blocker_resolved에 결과가 있다.
 - 다른 모듈 목록과 받는 종류: tf dir
@@ -43,12 +47,12 @@ TF_GUIDE = """
   · MODULE.md(너의 플레이북 — 일하는 절차) · 노트 · 작업 파일이 모두 여기 있다.
   실행끼리 기억이 이어지지 않으니 다음 실행이 알아야 할 것은 notes/에 남겨라.
 - **R&R(CHARTER.md — 미션·책임·결정권·금지)은 네가 못 고친다.** 홈에서 고쳐도 엔진은 등록본을 쓰고 Leader에게 알린다.
-  바꾸고 싶으면 홈의 CHARTER.md를 고친 뒤 Leader에게 decision(body.module = 네 ID, body.charter = `tf charter`의 home_hash 앞 12자)을
+  바꾸고 싶으면 홈의 CHARTER.md를 고친 뒤 Leader에게 decision(data.module = 네 ID, data.charter = `tf charter`의 home_hash 앞 12자)을
   올려라. Leader가 승인하면 등록 담당(DV)이 `tf update-charter`로 반영하고, 그 변경은 사람에게 가는 보고에 올라간다.
 - 규칙(RULES.md)·목표(GOALS.md)는 네가 직접 고친다(목표는 R&R 범위 안에서). 다음 실행부터 반영되고, 바뀐 것은 Leader·AU가 본다.
   위 규칙을 더 엄격하게만 할 수 있고 풀 수는 없다. 안쪽 층을 두면 R&R·규칙은 안쪽에 이어지고 목표는 안쪽 Leader의 기본 목표가 된다.
 - 내부는 네가 바꿀 수 있다: module.toml의 [run]·[[timers]], MODULE.md, RULES.md, GOALS.md, 코드. 다음에 깨어날 때 반영된다.
-  계약([[accepts]]·secrets)은 바꿔도 바로 반영되지 않는다 — 홈에서 고친 뒤 Leader에게 decision(body.module = 네 ID)으로 올려라.
+  계약([[accepts]]·secrets)은 바꿔도 바로 반영되지 않는다 — 홈에서 고친 뒤 Leader에게 decision(data.module = 네 ID)으로 올려라.
   받는 종류 추가는 Leader 승인, 빼기·형식 변경·secrets는 사람 승인이 필요하고, 승인되면 등록 담당(DV)이 반영한다.
 - 너의 홈은 프로젝트의 버전 관리 밖이다. 너의 변화 이력을 남기고 싶으면 홈 안에서 너 자신의 git을 써라.
 
@@ -103,7 +107,8 @@ def main():
     if not t:
         print(json.dumps({"handled": [], "note": "할 일 없음"}))
         return 0
-    view = {k: t[k] for k in ("id", "from_addr", "kind", "priority", "body", "trace", "log", "refs", "attachments")}
+    view = {k: t.get(k) for k in ("id", "from_addr", "kind", "priority", "title", "body", "data", "trace", "log",
+                                  "refs", "attachments")}
     if t.get("thread"):  # 앞선 실행의 note·에러를 이어서 보게(issue #46)
         view["thread"] = [{k: x[k] for k in ("seq", "author", "type", "text")} for x in t["thread"]]
     prompt = (f"다음 티켓을 처리해라.\n\n```json\n{json.dumps(view, ensure_ascii=False, indent=2)}\n```\n"

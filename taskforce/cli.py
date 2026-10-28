@@ -5,7 +5,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce register <project> <module.toml>
   taskforce run <project> [--beat 30]
   taskforce human <project> [--via 이름 --user 누구] <명령> …            # 사람 창구 — 결과는 JSON, 실패는 종료 1 + stderr {"error"}
-  taskforce human <project> send <text> [--refs T-..] [--priority P2]   # 사람 → Leader directive
+  taskforce human <project> send <text|-> [--title T] [--refs T-..] [--priority P2]   # 사람 → Leader directive(text = 마크다운 본문)
   taskforce human <project> inbox                                       # 최상위 @up이 사람에게 온 것
   taskforce human <project> board · summary                             # 대시보드 /api/board · /api/summary와 같은 JSON
   taskforce human <project> cancel <id> [reason]                        # 내가 보낸 지시 취소(doing이면 취소 요청)
@@ -29,21 +29,23 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf next | inbox | backlog | dir | alive
   tf rules [module]                                                     # 나에게 쌓인 규칙(위가 우선) — 다른 모듈 기준은 Leader·AU만
   tf subscribe [--since-seq N] [--on 접두어 …] [--timeout 20]           # Leader·AU — seq N 다음 사건(없으면 기다림)
-  tf take <id> · tf done <id> [result] · tf drop <id> [reason] · tf show <id>
+  tf take <id> · tf done <id> [result] [--result-file F|-] · tf drop <id> [reason] · tf show <id>   # result = 마크다운, 첫 줄은 한 문장 요약
   tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(스레드에도 쌓임)
   tf note <id> <여러 줄 가능>                                           # 티켓 진행 스레드에 이어 쓰기(주인·보낸 쪽)
   tf logs <R-…>                                                         # 실행 로그 전문(그 실행의 모듈·Leader·AU)
-  tf send <to> <kind> [body-json] [--blocks ID] [--priority P1] [--refs A,B] [--attach R] [--deadline EPOCH]
-                                                                        # --refs·--attach는 반복해도 모두 쌓인다
+  tf send <to> <kind> --title T (--body MD | --body-file F|-) [--data JSON] [--blocks ID] [--priority P1]
+          [--refs A,B] [--attach R] [--deadline EPOCH]                  # --refs·--attach는 반복해도 모두 쌓인다
+                                                                        # title·body 없이 data만 주면 엔진이 data에서 채운다(옛 형식)
   tf block <id> <blocker> · tf unblock <id> <blocker>
-  tf amend <id> [--body JSON] [--priority P1] [--refs A,B] [--attach R]   # refs·첨부는 준 목록으로 통째로 바꿈
-  tf cancel <id> [reason] · tf supersede <id> [--kind K] [--body JSON] [--to ADDR]
+  tf amend <id> [--title T] [--body MD|--body-file F] [--data JSON] [--priority P1] [--refs A,B] [--attach R]
+                                                                        # refs·첨부는 준 목록으로 통째로 바꿈
+  tf cancel <id> [reason] · tf supersede <id> [--kind K] [--title T] [--body MD] [--data JSON] [--to ADDR]
   tf attach <file> · tf fetch <ref> <out>
   tf share <file>                                                       # 첨부하고 config share 명령으로 링크({ref, url}, 없으면 url=null)
   tf pause <module> [--reason ..] · tf resume <module> [--reason ..]   # Leader만
   tf restart [reason]                                                  # 등록 담당·Leader만 — 엔진 재시작 요청
   tf charter [module] [--pack <팩>]                                    # R&R(CHARTER.md) 등록본·홈(·팩) 비교와 sha256
-  tf update-charter <module> --approval <T-…>                          # 등록 담당만 — Leader 승인(body.charter) 뒤 R&R 반영
+  tf update-charter <module> --approval <T-…>                          # 등록 담당만 — Leader 승인(data.charter) 뒤 R&R 반영
 """
 import argparse
 import base64
@@ -107,6 +109,7 @@ def engine_main(argv=None):
     p.add_argument("--via", default=None); p.add_argument("--user", default="")  # 거친 창구·누가(issue #79)
     hs = p.add_subparsers(dest="hcmd", required=True)
     q = hs.add_parser("send"); q.add_argument("text"); q.add_argument("--refs", default=""); q.add_argument("--priority")
+    q.add_argument("--title")  # 한 줄 요약(없으면 text 첫 줄) — issue #105
     hs.add_parser("inbox")
     hs.add_parser("board")
     hs.add_parser("summary")
@@ -202,9 +205,9 @@ def human_main(a):
         e = Engine(a.project)
         via = (lambda action, r: dashboard.record_via(e, a.via, a.user, action, r)) if a.via else (lambda *_: None)
         if a.hcmd == "send":
-            refs = [r for r in a.refs.split(",") if r]
-            r = {"id": e.send("@outer", e.cfg["leader"], "directive", {"text": a.text, **({"refs": refs} if refs else {})},
-                              priority=a.priority, refs=refs)}
+            text = sys.stdin.read() if a.text == "-" else a.text
+            r = dashboard.act(e, "send", {"text": text, "title": a.title, "priority": a.priority,
+                                          "refs": [x for x in a.refs.split(",") if x]})
             via("send", r)
         elif a.hcmd == "inbox":
             r = e.queue("@outer")
@@ -279,6 +282,38 @@ def hub_main(a):
 
 MULTI = "여러 개는 반복(--refs A --refs B)하거나 쉼표(A,B)로"
 ATTACH = "파일 경로(실행 디렉터리 기준, 올려서 붙인다) 또는 tf attach가 준 sha256:<해시>. " + MULTI
+FILE = "글을 이 파일에서 읽는다('-'이면 표준 입력)"
+
+
+def text_args(p):
+    """티켓 글(issue #105): --title 한 줄 · --body 마크다운(또는 --body-file) · --data 기계용 JSON."""
+    p.add_argument("--title", help="한 줄 요약(무엇을, 왜) — 80자까지")
+    p.add_argument("--body", help="마크다운 본문")
+    p.add_argument("--body-file", help=FILE)
+    p.add_argument("--data", help="기계가 읽는 JSON(받는 쪽 스키마로 검사)")
+
+
+def read_text(inline, path):
+    if inline is not None and path:
+        raise APIError("글과 파일을 함께 줄 수 없어요(하나만)")
+    if not path:
+        return inline
+    if path == "-":
+        return sys.stdin.read()
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def text_fields(a, legacy=None):
+    """title·body·data 인자 — 안 준 것은 None(엔진이 그대로 둔다)."""
+    if legacy is not None and a.data is not None:
+        raise APIError("data JSON은 자리 인자와 --data 중 하나로만 주세요")
+    raw = a.data if a.data is not None else legacy
+    try:
+        data = json.loads(raw) if raw is not None else None
+    except ValueError as ex:
+        raise APIError(f"data가 JSON이 아니에요: {ex}")
+    return {"title": a.title, "body": read_text(a.body, a.body_file), "data": data}
 
 
 def tf_main(argv=None):
@@ -291,21 +326,24 @@ def tf_main(argv=None):
     for n in ("take", "show"):
         sub.add_parser(n).add_argument("id")
     p = sub.add_parser("done"); p.add_argument("id"); p.add_argument("result", nargs="?", default="")
+    p.add_argument("--result-file", help=FILE)
     p.add_argument("--attach", action="append", default=[], help=ATTACH)
     p = sub.add_parser("drop"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("cancel"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("progress"); p.add_argument("id"); p.add_argument("text")
     p = sub.add_parser("note"); p.add_argument("id"); p.add_argument("text")
     sub.add_parser("logs").add_argument("run")
-    p = sub.add_parser("send"); p.add_argument("to"); p.add_argument("kind"); p.add_argument("body", nargs="?", default="{}")
+    p = sub.add_parser("send"); p.add_argument("to"); p.add_argument("kind")
+    p.add_argument("legacy_data", nargs="?", metavar="data-json", help="옛 형식 — --data와 같다")
+    text_args(p)
     p.add_argument("--blocks"); p.add_argument("--priority"); p.add_argument("--refs", action="append", default=[], help=MULTI)
     p.add_argument("--deadline", type=float); p.add_argument("--attach", action="append", default=[], help=ATTACH)
     for n in ("block", "unblock"):
         q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
-    p = sub.add_parser("amend"); p.add_argument("id"); p.add_argument("--body"); p.add_argument("--priority")
+    p = sub.add_parser("amend"); p.add_argument("id"); text_args(p); p.add_argument("--priority")
     p.add_argument("--refs", action="append", help=MULTI + " — 주면 refs 전체를 이 목록으로 바꾼다(--refs ''이면 비움)")
     p.add_argument("--attach", action="append", help=ATTACH + " — 주면 첨부 전체를 이 목록으로 바꾼다(--attach ''이면 비움)")
-    p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--kind"); p.add_argument("--body"); p.add_argument("--to")
+    p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--kind"); text_args(p); p.add_argument("--to")
     p = sub.add_parser("observe"); p.add_argument("--since"); p.add_argument("--limit", type=int, default=200); p.add_argument("--type")
     p = sub.add_parser("subscribe"); p.add_argument("--since-seq", type=int); p.add_argument("--on", nargs="+")
     p.add_argument("--timeout", type=float, default=20)
@@ -353,7 +391,8 @@ def tf_main(argv=None):
         elif a.cmd == "show":
             r = c.call("get", id=a.id)
         elif a.cmd == "done":
-            r = c.call("done", id=a.id, result=a.result, attachments=attach_refs(a.attach))
+            r = c.call("done", id=a.id, result=read_text(a.result or None, a.result_file) or "",
+                       attachments=attach_refs(a.attach))
         elif a.cmd == "drop":
             r = c.call("drop", id=a.id, reason=a.reason)
         elif a.cmd == "progress":
@@ -365,16 +404,20 @@ def tf_main(argv=None):
         elif a.cmd == "cancel":
             r = c.call("cancel", id=a.id, reason=a.reason)
         elif a.cmd == "send":
-            r = c.call("send", to=a.to, kind=a.kind, body=json.loads(a.body), blocks=a.blocks, priority=a.priority,
+            f = text_fields(a, a.legacy_data)
+            if f["title"] is None and f["body"] is None:
+                print("알림: --title·--body 없이 보냈어요 — 엔진이 data에서 제목·본문을 채워요. "
+                      "사람이 읽을 글은 --title·--body(--body-file)로 쓰세요", file=sys.stderr)
+            r = c.call("send", to=a.to, kind=a.kind, **f, blocks=a.blocks, priority=a.priority,
                        refs=lst(a.refs), deadline=a.deadline, attachments=attach_refs(a.attach))
         elif a.cmd in ("block", "unblock"):
             r = c.call(a.cmd, id=a.id, blocker=a.blocker)
         elif a.cmd == "amend":
-            r = c.call("amend", id=a.id, body=json.loads(a.body) if a.body else None, priority=a.priority,
+            r = c.call("amend", id=a.id, **text_fields(a), priority=a.priority,
                        refs=None if a.refs is None else lst(a.refs) or [],
                        attachments=None if a.attach is None else attach_refs(a.attach) or [])
         elif a.cmd == "supersede":
-            r = c.call("supersede", id=a.id, kind=a.kind, body=json.loads(a.body) if a.body else None, to=a.to)
+            r = c.call("supersede", id=a.id, kind=a.kind, **text_fields(a), to=a.to)
         elif a.cmd == "observe":
             r = c.call("observe", since=a.since, limit=a.limit, type=a.type)
         elif a.cmd == "subscribe":
@@ -406,7 +449,7 @@ def tf_main(argv=None):
                 f.write(base64.b64decode(c.call("attach_get", ref=a.ref)))
             r = a.out
         _print(r)
-    except APIError as ex:
+    except (APIError, OSError) as ex:
         print(f"거절: {ex}", file=sys.stderr)
         return 2
     return 0

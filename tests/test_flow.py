@@ -28,7 +28,8 @@ c.call("take", id=t["id"])
 if t["kind"] == "directive":
     resolved = [l for l in t["log"] if l["type"] == "blocker_resolved"]
     if not resolved:
-        c.call("send", to="/ST", kind="recall", body={{"query": t["body"]["text"]}}, blocks=t["id"])
+        c.call("send", to="/ST", kind="recall", title="자료 조회", body="지시를 처리하려고 자료를 찾아요.",
+               data={{"query": t["data"]["text"]}}, blocks=t["id"])
     else:
         r = resolved[0]["data"]["result"]
         c.call("send", to="@up", kind="report", body={{"summary": "조회 결과: " + r}})
@@ -108,7 +109,8 @@ class Flow(unittest.TestCase):
         rep = self.e.queue("@outer")[0]
         full = self.e.get("@outer", rep["id"])
         self.assertEqual(full["kind"], "report")
-        self.assertIn("팩: 3건", full["body"]["summary"])
+        self.assertIn("팩: 3건", full["data"]["summary"])
+        self.assertTrue(full["title"].startswith("조회 결과"))  # 옛 형식(data만)은 엔진이 제목을 채운다
         self.assertEqual(full["trace"], self.e.store.ticket(d)["trace"])  # trace가 끝까지 이어짐
         self.assertTrue(self.wait(lambda: self.e.store.ticket(d)["status"] == "done"))
         self.e.done("@outer", rep["id"], "확인")
@@ -125,7 +127,7 @@ class Flow(unittest.TestCase):
 
     def test_dropped_incident_sends_no_new_incident(self):
         # incident 처리에 실패해도 새 incident를 보내지 않는다 — 연쇄 방지(issue #81)
-        t = self.e.engine_send("@engine", "/Broken", "incident", {"module": "X", "reason": "r"})
+        t = self.e.engine_send("@engine", "/Broken", "incident", "X 이상", "r", {"module": "X", "reason": "r"})
         self.assertTrue(self.wait(lambda: self.e.store.ticket(t)["status"] == "dropped"))
         time.sleep(0.3)
         inc = self.e.store.db.execute("SELECT id FROM tickets WHERE kind='incident'").fetchall()
