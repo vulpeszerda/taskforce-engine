@@ -10,7 +10,8 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce human <project> show <id>
   taskforce human <project> note <id> <text>                            # 티켓 진행 스레드에 글 이어 쓰기
   taskforce human <project> apply [file]                                # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
-  taskforce dashboard <project> [--port 8787]                           # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
+  taskforce dashboard <project> [--port 8787] [--base-path /x] [--allow-host H]   # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
+  taskforce hub [--config F] serve [--port 8700] [--host H] · add <이름> --url U · remove <이름> · list · passwd · cf-email add|remove <메일>
   taskforce status <project>
   taskforce watch <project> [--on 접두어 …] [--since-seq N]           # 엔진 사건을 한 줄(JSON)씩 계속 출력 — 순번으로 이어 받기
   taskforce logs <project> <R-…> [--stream out|err]                    # 실행 로그 전문(stdout·stderr)
@@ -76,6 +77,15 @@ def engine_main(argv=None):
         p = sub.add_parser(n); p.add_argument("project"); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("restart"); p.add_argument("project"); p.add_argument("--reason", default="")
     p = sub.add_parser("dashboard"); p.add_argument("project"); p.add_argument("--port", type=int, default=8787)
+    p.add_argument("--base-path", default=""); p.add_argument("--allow-host", action="append", default=[])
+    p = sub.add_parser("hub"); p.add_argument("--config", default=None)
+    hb = p.add_subparsers(dest="hubcmd", required=True)
+    q = hb.add_parser("serve"); q.add_argument("--port", type=int, default=8700); q.add_argument("--host", default="127.0.0.1")
+    q = hb.add_parser("add"); q.add_argument("name"); q.add_argument("--url", required=True)
+    hb.add_parser("remove").add_argument("name")
+    hb.add_parser("list")
+    hb.add_parser("passwd").add_argument("--stdin", action="store_true")
+    q = hb.add_parser("cf-email"); q.add_argument("op", choices=("add", "remove")); q.add_argument("email")
     p = sub.add_parser("human"); p.add_argument("project")
     hs = p.add_subparsers(dest="hcmd", required=True)
     q = hs.add_parser("send"); q.add_argument("text"); q.add_argument("--refs", default=""); q.add_argument("--priority")
@@ -126,7 +136,10 @@ def engine_main(argv=None):
                 pass
         elif a.cmd == "dashboard":
             from .dashboard import Dashboard
-            d = Dashboard(Engine(a.project), a.port)
+            try:
+                d = Dashboard(Engine(a.project), a.port, base_path=a.base_path, allow_hosts=a.allow_host)
+            except ValueError as ex:
+                raise TFError(str(ex))
             print(f"대시보드: {d.url} (끄려면 Ctrl-C)", flush=True)
             try:
                 d.serve_forever()
@@ -134,6 +147,8 @@ def engine_main(argv=None):
                 pass
             finally:
                 d.server_close()
+        elif a.cmd == "hub":
+            return hub_main(a)
         elif a.cmd == "human":
             e = Engine(a.project)
             if a.hcmd == "send":
@@ -154,6 +169,44 @@ def engine_main(argv=None):
                 for tid, choice, note in apply(e, text):
                     print(f"{tid}\t{choice}\t{note}")
     except TFError as ex:
+        print(f"거절: {ex}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def hub_main(a):
+    """taskforce hub — 대시보드 허브(issue #49). 설정은 ~/.config/taskforce/hub.toml(--config·TASKFORCE_HUB_CONFIG)."""
+    from . import hub
+    try:
+        if a.hubcmd == "serve":
+            h = hub.Hub(a.config, a.host, a.port)
+            print(f"허브: {h.url} (끄려면 Ctrl-C) — 설정 {h.config}", flush=True)
+            try:
+                h.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                h.server_close()
+        elif a.hubcmd == "add":
+            _print(hub.add(a.name, a.url, a.config))
+        elif a.hubcmd == "remove":
+            hub.remove(a.name, a.config)
+            print(f"뺐어요: {a.name}")
+        elif a.hubcmd == "list":
+            _print(hub.describe(a.config))
+        elif a.hubcmd == "passwd":
+            if a.stdin:
+                pw = sys.stdin.readline().rstrip("\n")
+            else:
+                import getpass
+                pw = getpass.getpass("새 비밀번호: ")
+                if pw != getpass.getpass("한 번 더: "):
+                    raise hub.HubError("두 번 적은 비밀번호가 달라요")
+            hub.set_password(pw, a.config)
+            print(f"비밀번호를 정했어요(해시만 저장) — {hub.config_path(a.config)}")
+        elif a.hubcmd == "cf-email":
+            _print(hub.cf_email(a.op, a.email, a.config))
+    except hub.HubError as ex:
         print(f"거절: {ex}", file=sys.stderr)
         return 2
     return 0
