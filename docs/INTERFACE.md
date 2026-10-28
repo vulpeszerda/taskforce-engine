@@ -103,7 +103,8 @@ flowchart TD
 ```
 
 - **R&R 지키기**(계약과 같은 방식): 설치·처음 등록 때 홈의 `CHARTER.md`를 엔진이 등록본으로 저장한다(`module.charter_registered`). 다시 등록해도 덮어쓰지 않는다.
-  홈에서 고쳐도 등록본을 쓰고, 그 층 Leader에 incident를 보낸다(`module.charter_drift`, 같은 내용이면 한 번).
+  홈에서 고쳐도 등록본을 쓰고, 그 층 Leader에 incident를 보낸다(`module.charter_drift`, 같은 내용이면 한 번, body.kind = `charter_drift`).
+  등록본이 바뀌면(반영·업그레이드) 그 모듈의 끝나지 않은 이 incident는 엔진이 취소한다(이미 꺼냈으면 취소 요청).
 - **R&R 변경 승인**: 그 층 Leader가 done 한 `decision`(또는 `@up`으로 올라간 decision)에 `body.module`과 `body.charter`가 있어야 한다.
   `body.charter` = 승인한 `CHARTER.md` 전문 또는 sha256 앞 12자 이상 — 엔진이 반영할 내용과 같은지 확인한다(승인한 것과 다른 내용이 들어가지 않게).
   **Leader 자신의 R&R은 사람 승인**(`@up`). 반영은 등록 담당이 `update_charter`로, 그러면 엔진이 `module.charter_updated`(누가·승인 티켓·sha256·첫 줄 요약)를 남긴다.

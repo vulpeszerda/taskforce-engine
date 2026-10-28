@@ -401,6 +401,12 @@ class Engine:
             self.store.meta_set(f"charter_warned:{mid}", None)
         self.event(event, module=mid, by=by, approval=approval, first=not (old or {}).get("text"),
                    hash=(self._hash(text) or "")[:12] or None, summary=self._first_line(text) or "(R&R 지움)")
+        # 등록본이 바뀌면 그 모듈의 끝나지 않은 R&R incident는 낡았다 — 엔진이 닫는다(아직 다르면 깨울 때 새로 보낸다)
+        for r in self.store.db.execute("SELECT id, body FROM tickets WHERE from_addr='@engine' AND kind='incident' "
+                                       "AND status NOT IN ('done','dropped','cancelled')").fetchall():
+            b = json.loads(r["body"] or "{}")
+            if b.get("kind") == "charter_drift" and b.get("module") == mid:
+                self.cancel("@engine", r["id"], "R&R 등록본이 반영됨" + (f"(승인 티켓 {approval})" if approval else ""))
 
     def _check_charter_approval(self, approval, mid, text):
         """R&R 변경 승인: 그 층 Leader가 done 한 decision(body.module, body.charter). Leader 자신의 R&R은 사람 승인.
@@ -443,7 +449,7 @@ class Engine:
                                     "홈의 CHARTER.md(R&R)가 등록본과 달라요") +
                               f" — 반영 전까지 {'R&R 없이' if first else '등록본으로'} 동작해요. R&R은 모듈이 못 고쳐요. "
                               "바꾸려면 Leader가 승인 decision(body.module, body.charter = 승인한 내용의 sha256 앞 12자)을 "
-                              "남기고 등록 담당이 update_charter로 반영해요")
+                              "남기고 등록 담당이 update_charter로 반영해요", kind="charter_drift")
         elif self.store.meta_get(f"charter_warned:{mid}"):
             with self.store.tx():
                 self.store.meta_set(f"charter_warned:{mid}", None)
@@ -1269,11 +1275,14 @@ class Engine:
     def engine_send(self, sender, to, kind, body):
         return self.send(sender, to, kind, body, _trusted=True)
 
-    def incident(self, module, reason, run=None, ticket=None):
+    def incident(self, module, reason, run=None, ticket=None, kind=None):
+        """kind: 엔진이 나중에 다시 찾을 incident의 종류(예: charter_drift — R&R 반영 때 엔진이 닫는다)."""
         self.event("incident", module=module, run=run, reason=reason)
         if self._mod(self.cfg["leader"]):
-            self.engine_send("@engine", self.cfg["leader"], "incident",
-                             {"module": module, "reason": reason, "run": run, "ticket": ticket})
+            body = {"module": module, "reason": reason, "run": run, "ticket": ticket}
+            if kind:
+                body["kind"] = kind
+            self.engine_send("@engine", self.cfg["leader"], "incident", body)
 
     # ------------------------------------------------------------------ ⑦ 하트비트의 시간 사건
     def tick_time(self, elapsed):
