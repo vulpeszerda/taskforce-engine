@@ -4,6 +4,7 @@
 기본은 127.0.0.1에만 연다. 바깥에서 쓰려면 앞에 대시보드 허브(hub.py, issue #49)를 둔다 — 로그인은 허브가 맡는다.
 화면은 정적 HTML/JS 한 장이고, 아래 JSON API를 부른다. 바뀐 것은 실시간 구독(/api/events, issue #45)으로 바로 알고,
 짧은 주기 새로 고침은 연결이 끊겼을 때의 대비다. 폭 640px 이하(휴대폰)에서는 카드 목록·전체 화면 상세로 바뀐다.
+inbox 카드는 첫 줄 요약으로 접어 두고, 펼치면 본문을 마크다운(md — 제목·목록·표·코드)으로 그린다(issue #74).
 
     GET  /api/board            모듈별 티켓(todo·doing·막힘·끝남), 사람 inbox, 내가 보낸 지시
     GET  /api/summary          층 이름·사람 대기 수·처리 중 수(허브의 인스턴스 카드용)
@@ -59,6 +60,67 @@ def _title(body, limit=120):
     return ""
 
 
+_ESC = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})
+_SEP = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
+_LI = re.compile(r"^\s*(?:([-*])|\d+[.)])\s+(.*)$")
+
+
+def _inline(s):
+    s = s.translate(_ESC)
+    parts = re.split(r"(`[^`]+`)", s)  # 코드 안은 굵게를 보지 않는다
+    return "".join(f"<code>{p[1:-1]}</code>" if p.startswith("`") and p.endswith("`") and len(p) > 1
+                   else re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", p) for p in parts)
+
+
+def _cells(line):
+    line = line.strip()
+    line = line[1:] if line.startswith("|") else line
+    line = line[:-1] if line.endswith("|") else line
+    return [c.strip() for c in line.split("|")]
+
+
+def md(text):
+    """보고서 본문 마크다운을 HTML로(issue #74) — 제목·목록·표·코드·굵게만. 모든 글자는 먼저 이스케이프한다."""
+    lines, out, i = (text or "").splitlines(), [], 0
+    while i < len(lines):
+        ln = lines[i]
+        if ln.strip().startswith("```"):
+            j = i + 1
+            while j < len(lines) and not lines[j].strip().startswith("```"):
+                j += 1
+            out.append("<pre><code>" + "\n".join(lines[i + 1:j]).translate(_ESC) + "</code></pre>")
+            i = j + 1
+        elif m := re.match(r"^(#{1,6})\s+(.*)$", ln):
+            out.append(f"<h4>{_inline(m.group(2))}</h4>")  # 카드 안이라 크기는 한 단계로
+            i += 1
+        elif ln.lstrip().startswith("|") and i + 1 < len(lines) and _SEP.match(lines[i + 1]):
+            head, rows, i = _cells(ln), [], i + 2
+            while i < len(lines) and lines[i].lstrip().startswith("|"):
+                rows.append(_cells(lines[i]))
+                i += 1
+            out.append('<div class="tbl"><table><thead><tr>' + "".join(f"<th>{_inline(c)}</th>" for c in head)
+                       + "</tr></thead><tbody>" + "".join(
+                           "<tr>" + "".join(f"<td>{_inline(c)}</td>" for c in r) + "</tr>" for r in rows)
+                       + "</tbody></table></div>")
+        elif m := _LI.match(ln):
+            tag, items = ("ul" if m.group(1) else "ol"), []
+            while i < len(lines) and (m := _LI.match(lines[i])) and (m.group(1) is not None) == (tag == "ul"):
+                items.append(f"<li>{_inline(m.group(2))}</li>")
+                i += 1
+            out.append(f"<{tag}>{''.join(items)}</{tag}>")
+        elif not ln.strip():
+            i += 1
+        else:
+            para = []
+            while i < len(lines) and lines[i].strip() and not re.match(r"^(#{1,6}\s|```)", lines[i].lstrip()) \
+                    and not _LI.match(lines[i]) and not (lines[i].lstrip().startswith("|") and i + 1 < len(lines)
+                                                          and _SEP.match(lines[i + 1])):
+                para.append(_inline(lines[i]))
+                i += 1
+            out.append("<p>" + "<br>".join(para) + "</p>")
+    return "".join(out)
+
+
 def _row(e, r):
     body = json.loads(r["body"])
     blocked = e.store.open_blockers(r["id"]) if r["status"] not in TERMINAL else []
@@ -95,8 +157,10 @@ def board(e):
     for r in db.execute("SELECT * FROM tickets WHERE to_addr IN ('@up','@up:AU') AND status IN ('todo','doing') "
                         "ORDER BY priority, created_at"):
         t = _row(e, r)
-        t.update(body=json.loads(r["body"]), choices=list(humanboard.choices(r["kind"])),
-                 via="AU 직통" if r["to_addr"] == "@up:AU" else r["from_addr"])
+        body = json.loads(r["body"])
+        t.update(body=body, choices=list(humanboard.choices(r["kind"])),
+                 via="AU 직통" if r["to_addr"] == "@up:AU" else r["from_addr"],
+                 md={k: md(v) for k, v in body.items() if isinstance(v, str)} if isinstance(body, dict) else {})
         inbox.append(t)
     mine = [_row(e, r) for r in db.execute(
         "SELECT * FROM tickets WHERE from_addr='@outer' ORDER BY created_at DESC LIMIT ?", (MINE_LIMIT,))]
@@ -280,7 +344,15 @@ section{background:var(--card);border:1px solid var(--line);border-radius:14px;p
 .grid.head{color:var(--sub);font-size:12px;font-weight:700;padding-top:0}.colh{display:none}
 .mod{font-weight:800}.t{display:block;border:1px solid var(--line);border-radius:10px;padding:5px 8px;margin:0 0 6px;cursor:pointer;background:var(--card)}
 .t:hover{border-color:var(--acc)}.id{font-weight:800;color:var(--acc);margin-right:4px;cursor:pointer}.t .pg,.pg{display:block;color:var(--ok);font-size:12.5px}.t .tt{display:block;font-size:12.5px;color:var(--sub)}
-.card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px}.card dt{font-weight:700;color:var(--sub);font-size:12px;margin-top:4px}.card dd{margin:0;white-space:pre-wrap}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px;min-width:0}
+details.card>summary{cursor:pointer;list-style:none}details.card>summary::-webkit-details-marker{display:none}
+details.card>summary .tt{display:block;font-weight:700;margin-top:2px}details.card>summary::after{content:"펼치기 ▾";color:var(--acc);font-size:12.5px;font-weight:700}
+details.card[open]>summary::after{content:"접기 ▴"}.card dd.md{white-space:normal}
+.md h4{font-size:14px;margin:10px 0 2px}.md p,.md ul,.md ol{margin:4px 0}.md ul,.md ol{padding-left:20px}
+code{background:var(--soft);border-radius:4px;padding:0 3px;font-size:12.5px}.md pre{white-space:pre;overflow-x:auto;overflow-wrap:normal}.md pre code{padding:0;background:none}
+.tbl{max-width:100%;overflow-x:auto;margin:6px 0}.md table{border-collapse:collapse;font-size:12.5px}.md th,.md td{border:1px solid var(--line);padding:3px 8px;text-align:left;vertical-align:top;overflow-wrap:normal;word-break:keep-all}
+#top{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+#top a{color:var(--acc);font-weight:700;text-decoration:none}section{scroll-margin-top:56px}.card dt{font-weight:700;color:var(--sub);font-size:12px;margin-top:4px}.card dd{margin:0;white-space:pre-wrap}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.chips label{cursor:pointer;font-size:13px;border:1px solid var(--line);border-radius:999px;padding:3px 11px}
 .chips input{display:none}.chips label:has(input:checked){border-color:var(--acc);background:var(--acc-soft);color:var(--acc);font-weight:800}
 textarea,input[type=text],select{width:100%;font:inherit;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:6px 8px}textarea{min-height:52px}
@@ -304,14 +376,15 @@ button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:6px 14px;
 </style></head><body><div class="wrap">
 <span class="tag" id="layer"></span> <span class="sub"><span class="live" id="live"></span><span id="upd"></span></span>
 <h1>taskforce 대시보드</h1><p class="sub">티켓 진행 상태를 보고, 사람에게 온 결정·보고에 답하고, Leader에게 지시를 보내요. 바뀌면 저절로 새로 고쳐요.</p>
-<section><h2>사람 inbox <span class="sub" id="inbox-n"></span></h2><div id="inbox"></div></section>
+<nav id="top"><span id="counts" class="sub"></span><a href="#s-inbox">inbox</a><a href="#s-board">보드</a><a href="#s-send">새 지시</a><a href="#s-mine">내 지시</a></nav>
+<section id="s-inbox"><h2>사람 inbox <span class="sub" id="inbox-n"></span></h2><div id="inbox"></div></section>
 <section><h2>지금 하는 중 <span class="sub" id="doing-n"></span></h2><div id="doing"></div></section>
-<section><h2>새 지시 → <span id="leader"></span></h2><textarea id="d-text" placeholder="무엇을, 왜"></textarea>
+<section id="s-send"><h2>새 지시 → <span id="leader"></span></h2><textarea id="d-text" placeholder="무엇을, 왜"></textarea>
 <div class="row"><input type="text" id="d-refs" placeholder="참고 티켓(쉼표로, 선택)" style="max-width:260px">
 <select id="d-pri" style="max-width:120px"><option value="">우선순위</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option></select>
 <button onclick="sendDirective()">보내기</button></div></section>
-<section><h2>보드</h2><div class="grid head"><div>모듈</div><div>할 일(todo)</div><div>하는 중(doing)</div><div>막힘</div><div>끝남(최근)</div></div><div id="board"></div></section>
-<section><h2>내가 보낸 지시</h2><div id="mine"></div></section>
+<section id="s-board"><h2>보드</h2><div class="grid head"><div>모듈</div><div>할 일(todo)</div><div>하는 중(doing)</div><div>막힘</div><div>끝남(최근)</div></div><div id="board"></div></section>
+<section id="s-mine"><h2>내가 보낸 지시</h2><div id="mine"></div></section>
 </div><div id="detail" onclick="if(event.target===this)closeDetail()"><div class="box" id="detail-box"></div></div><div id="msg"></div>
 <script>
 const B=__BASE__;
@@ -325,22 +398,27 @@ async function post(path,data){const h={...H},c=csrf();if(c)h['X-CSRF-Token']=c;
  const r=await fetch(B+'/api/'+path,{method:'POST',headers:h,body:JSON.stringify(data),credentials:'same-origin'});
  let j;try{j=await r.json()}catch(e){j={error:'응답을 읽지 못했어요('+r.status+')'}}
  if(!r.ok){toast('거절: '+j.error);throw new Error(j.error)}return j}
-const idl=id=>`<span class="id" onclick="event.stopPropagation();openTicket('${esc(id)}')">${esc(id)}</span>`;
+const idl=id=>`<span class="id" onclick="event.preventDefault();event.stopPropagation();openTicket('${esc(id)}')">${esc(id)}</span>`;
 function chip(t){const b=t.blocked_by&&t.blocked_by.length?`<span class="tt">막힘: ${esc(t.blocked_by.join(', '))}</span>`:'';
  const st=['dropped','cancelled'].includes(t.status)?` <span class="tag warn">${esc(t.status)}</span>`:'';
  return `<a class="t" onclick="openTicket('${esc(t.id)}')"><span class="id">${esc(t.id)}</span><span class="tag">${esc(t.kind)}</span> <span class="sub">${esc(t.priority)} · ${esc(t.from)}</span>${st}`+
   (t.title?`<span class="tt">${esc(t.title)}</span>`:'')+(t.progress?`<span class="pg">▶ ${esc(t.progress)} <span class="sub">${ts(t.progress_at)}</span></span>`:'')+b+'</a>'}
+const first=s=>String(s||'').split('\n').map(x=>x.replace(/^[\s#>*|-]+/,'').trim()).find(Boolean)||'';
+function renderCounts(d){const n=k=>d.modules.reduce((a,m)=>a+m[k].length,0);
+ document.getElementById('counts').innerHTML=`사람 대기 <b>${d.inbox.length}</b> · 처리 중 <b>${n('doing')}</b> · 막힘 <b>${n('blocked')}</b>`}
 let inboxKey='';
 function renderInbox(items){const key=items.map(t=>t.id).join(',');document.getElementById('inbox-n').textContent=`(${items.length})`;
  if(key===inboxKey)return;inboxKey=key;const el=document.getElementById('inbox');
  if(!items.length){el.innerHTML='<p class="sub">대기 중인 것이 없어요.</p>';return}
- el.innerHTML=items.map(t=>{const b=t.body||{};const f=[['질문',b.question],['추천',b.recommendation],['근거',b.reasons],
-  ['선택지',(b.options||[]).map(o=>typeof o==='string'?o:JSON.stringify(o)).join('\n')],['모듈',b.module],['요약',b.summary]].filter(x=>x[1]);
-  return `<div class="card" data-id="${esc(t.id)}">${idl(t.id)}
+ el.innerHTML=items.map(t=>{const b=t.body||{},m=t.md||{};
+  const f=[['질문','question'],['추천','recommendation'],['근거','reasons'],['모듈','module'],['요약','summary']].filter(x=>m[x[1]]).map(x=>[x[0],m[x[1]]]);
+  const op=(b.options||[]).map(o=>typeof o==='string'?o:JSON.stringify(o)).join('\n');if(op)f.splice(3,0,['선택지',`<p style="white-space:pre-wrap">${esc(op)}</p>`]);
+  return `<details class="card" data-id="${esc(t.id)}"><summary>${idl(t.id)}
   <span class="tag">${esc(t.kind)}</span> <span class="tag">${esc(t.priority)}</span> <b>${esc(t.via)}</b> <span class="sub">${ts(t.created_at)}</span>
-  <dl>${f.map(x=>`<dt>${esc(x[0])}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl>
+  <span class="tt">${esc(first(b.question||b.summary)||t.title)}</span></summary>
+  <dl>${f.map(x=>`<dt>${esc(x[0])}</dt><dd class="md">${x[1]}</dd>`).join('')}</dl>
   <div class="chips">${t.choices.map(c=>`<label><input type="radio" name="c-${esc(t.id)}" value="${esc(c)}">${esc(c)}</label>`).join('')}</div>
-  <textarea placeholder="결과·조건·코멘트"></textarea><div class="row"><button onclick="answer('${esc(t.id)}')">답하기</button></div></div>`}).join('')}
+  <textarea placeholder="결과·조건·코멘트"></textarea><div class="row"><button onclick="answer('${esc(t.id)}')">답하기</button></div></details>`}).join('')}
 function renderDoing(mods){const all=mods.flatMap(m=>m.doing.map(t=>({...t,mod:m.address})));document.getElementById('doing-n').textContent=`(${all.length})`;
  document.getElementById('doing').innerHTML=all.length?all.map(chip).join(''):'<p class="sub">지금 도는 티켓이 없어요.</p>'}
 function renderBoard(mods){document.getElementById('board').innerHTML=mods.map(m=>{const p=m.paused;
@@ -353,7 +431,7 @@ function renderMine(rows){document.getElementById('mine').innerHTML=rows.length?
  <div>${['todo','doing'].includes(t.status)?`<button class="ghost" onclick="cancelTicket('${esc(t.id)}')">취소</button>`:''}</div></div>`).join(''):'<p class="sub">보낸 지시가 없어요.</p>'}
 async function refresh(){try{const r=await fetch(B+'/api/board',{credentials:'same-origin'});if(!r.ok)throw new Error(r.status);const d=await r.json();
  document.getElementById('layer').textContent=d.layer+' 층';document.getElementById('leader').textContent=d.leader;
- document.getElementById('upd').textContent='갱신 '+ts(d.now);renderInbox(d.inbox);renderDoing(d.modules);renderBoard(d.modules);renderMine(d.mine)}
+ document.getElementById('upd').textContent='갱신 '+ts(d.now);renderCounts(d);renderInbox(d.inbox);renderDoing(d.modules);renderBoard(d.modules);renderMine(d.mine)}
  catch(e){document.getElementById('upd').textContent='연결 끊김 — 다시 시도 중'}}
 let pending=null;function soon(){clearTimeout(pending);pending=setTimeout(refresh,300)}
 async function live(){let seq=null;const dot=document.getElementById('live');
