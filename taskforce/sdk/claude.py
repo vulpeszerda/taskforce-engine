@@ -15,6 +15,8 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 ISOLATION = ["--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]
 DEFAULT_TOOLS = ["Bash(tf:*)", "Read", "Write", "Edit", "Glob", "Grep"]
@@ -36,17 +38,70 @@ FAILURE_KINDS = ("quota", "auth", "network", "stall", "crash", "other")
 TEMPFAIL_KINDS = ("quota", "auth", "network")  # 일 자체가 아니라 환경 문제 — 모듈은 종료 코드 75로 끝낸다(issue #48)
 _RESET_EPOCH = re.compile(r"limit reached\|(\d{9,11})")  # claude CLI: "Claude AI usage limit reached|<풀리는 epoch초>"
 _RETRY_SECS = re.compile(r"retry[- _]after[\"':= ]+(\d+(?:\.\d+)?)")
+# claude CLI: "You've hit your session limit · resets 10:30am (Asia/Seoul)" — 날짜 없이 시각만 있는 형식(issue #149)
+_RESET_AT = re.compile(r"resets (\d{1,2})(?::(\d{2}))?\s*([ap]m) \(([^)]+)\)", re.I)
+RESET_MARGIN = 60  # 시계 오차 여유(초)
 
 
 def retry_after(text, now=None):
     """에러 글에 한도가 풀리는 때가 있으면 남은 초, 없으면 None. 모르면 엔진이 1분부터 두 배씩 쉰다."""
+    now = time.time() if now is None else now
+    if m := _RESET_AT.search(text or ""):
+        return _until_clock(m, now)
     text = (text or "").lower()
     if m := _RESET_EPOCH.search(text):
-        left = int(m.group(1)) - (time.time() if now is None else now)
+        left = int(m.group(1)) - now
         return float(max(1, int(left))) if left > 0 else None
     if m := _RETRY_SECS.search(text):
         return float(m.group(1)) or None
     return None
+
+
+def _until_clock(m, now):
+    """`resets 10:30am (Asia/Seoul)` → 그 시간대에서 now 다음에 오는 그 시각까지 남은 초(+여유). 시간대를 모르면 None."""
+    hour, minute, ampm, tz = int(m.group(1)), int(m.group(2) or 0), m.group(3).lower(), m.group(4).strip()
+    if not (1 <= hour <= 12 and minute < 60):
+        return None
+    try:
+        zone = ZoneInfo(tz)
+    except (ValueError, KeyError, OSError):
+        return None
+    cur = datetime.fromtimestamp(now, zone)
+    at = cur.replace(hour=hour % 12 + (12 if ampm == "pm" else 0), minute=minute, second=0, microsecond=0)
+    if at <= cur:
+        at += timedelta(days=1)
+    return float(int(at.timestamp() - now) + RESET_MARGIN)
+
+
+def quota_path():
+    """사용량 한도 공용 파일 — 사용자 단위라 같은 claude 계정을 쓰는 모든 모듈·인스턴스가 함께 본다(issue #149)."""
+    return os.environ.get("TASKFORCE_CLAUDE_QUOTA") or os.path.expanduser("~/.cache/taskforce/claude-quota.json")
+
+
+def quota_left(now=None):
+    """공용 파일의 한도가 아직 안 풀렸으면 (남은 초, 원문), 아니면 None. 파일이 없거나 깨졌으면 무시한다."""
+    try:
+        with open(quota_path()) as f:
+            q = json.load(f)
+        left = float(q["until"]) - (time.time() if now is None else now)
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    return (left, str(q.get("seen", ""))) if left > 0 else None
+
+
+def _save_quota(until, seen):
+    """한도가 풀리는 시각을 공용 파일에 원자적으로(임시 파일 → rename) 남긴다. 실패해도 실행 결과는 그대로다."""
+    path = quota_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".claude-quota-")
+        with os.fdopen(fd, "w") as f:
+            json.dump({"until": until, "seen": seen[-300:]}, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 _PATTERNS = (  # 에러 글에서 찾는 말(소문자) — 앞에서부터 처음 맞는 종류
     ("quota", ("usage limit", "rate limit", "rate_limit", "quota", "credit balance", "limit reached", "session limit", "429",
                "overloaded", "too many requests")),
@@ -87,6 +142,9 @@ def _env():
 def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None, stall_timeout=600,
               claude="claude"):
     """에이전트 한 번 실행. stall_timeout초 동안 출력이 없으면 멈춘 것으로 보고 끊는다."""
+    if q := quota_left():  # 같은 계정의 다른 모듈·인스턴스가 이미 한도를 봤다 — 띄우지 않고 그 시각까지 쉰다(issue #149)
+        return AgentResult(error=f"사용량 한도 중이라 claude를 띄우지 않았어요(공용 한도 파일): {q[1]}", failure="quota",
+                           retry_after=float(max(1, int(q[0]))))
     exe = shutil.which(claude)
     if not exe:
         return AgentResult(error="claude CLI가 없어요", failure="crash")
@@ -132,6 +190,8 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
         res.failure = classify(res)
         if res.failure == "quota":
             res.retry_after = retry_after(res.error or res.text)
+            if res.retry_after:
+                _save_quota(time.time() + res.retry_after, (res.error or res.text).strip())
     finally:
         if proc.poll() is None:
             _kill_group(proc)
