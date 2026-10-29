@@ -341,6 +341,14 @@ class SDKPrompt(unittest.TestCase):
         self.assertIn("R&R(CHARTER.md — 미션·책임·결정권·금지)은 네가 못 고친다", TF_GUIDE)
         self.assertIn("RULES.md", TF_GUIDE)
 
+    def test_parallel_guide(self):  # issue #152 — 모든 모듈 공통 안내에 병렬·돌아보기 규칙
+        from taskforce.sdk.agent_module import system_prompt
+        p = system_prompt("너는 DV다.", "")
+        self.assertIn("병렬로 할 수 있으면 병렬로", p)
+        self.assertIn("한 번에 보내 모두 블로커로 건다", p)
+        self.assertIn("[run] concurrency", p)
+        self.assertIn("오래 걸린 티켓은 돌아본다", p)
+
 
 if __name__ == "__main__":
     unittest.main()
