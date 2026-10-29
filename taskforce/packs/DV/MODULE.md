@@ -76,7 +76,14 @@ report와 done 결과는 tf 글쓰기 기준대로 쓴다 — 아래 절차가 "
    - 다르면 실패다(명령이 거부되거나 조용히 실패했을 수 있다). 재시작하지 않고, report·done 결과 첫 줄에
      "설치본 최신화 실패(설치본 <x> ≠ main <y>)"라고 적어 사람·Leader가 손으로 최신화하게 한다.
 7) 티켓 done(위 "보고·결과 쓰는 법" — title은 바뀐 것 한 문장, `## 확인`에 issue·PR·테스트·설치본 해시) → **맨 마지막에** `tf restart "<이유>"` 하나만 부른다
-   (설치본이 있으면 6)의 확인이 통과했을 때만).
+   (설치본이 있으면 6)의 확인이 통과했을 때만). **엔진 데몬이 읽는 코드가 바뀐 PR에서만** 부른다 — 재시작 동안 모든 모듈이 멈춘다(issue #153).
+   - 재시작함: `gh pr diff <PR> -R R --name-only`에 `taskforce/` 바로 아래 `core.py`·`store.py`·`server.py`·`runner.py`·`cron.py`·`hooks.py`·
+     `manifest.py`·`schema.py`·`upgrade.py`·`nodes.py` 중 하나가 있다(데몬 `tf run`이 메모리에 올려 둔 코드, DB 마이그레이션도 다시 뜰 때 한다).
+     `cli.py`·`client.py`는 `run` 부분이나 서버에 보내는 형식이 바뀌었을 때만(새 `tf`가 옛 데몬에 거절된다, issue #114).
+   - 재설치만(다음 실행부터 반영): `taskforce/sdk/`(모듈 실행마다 새 프로세스) · `taskforce/packs/`(쓸 때마다 파일을 읽는다)
+     · 위 예외 밖의 `cli.py`·`client.py`·`tf.py`(`tf` 명령마다 새 프로세스) · `writing.py`(데몬은 새 층을 만들 때만 씀)
+     · `dashboard.py`·`humanboard.py`·`hub.py`·`bridge.py`(데몬 밖 프로세스) · 문서·테스트.
+   - 재시작하지 않으면 done 결과 `## 확인`에 "재시작 안 함(데몬 코드 변경 없음)"이라고 적는다.
    /Leader report는 **Leader가 할 일이 있을 때만** done 앞에 보낸다 — DV 밖 모듈의 코어 팩 파일이 바뀜(Leader가 그 모듈에 improve를 보냄)
    · R&R(CHARTER.md) 변경 · 머지·최신화·재시작 실패 · 그 밖에 Leader 결정이 필요함. 나머지 머지는 done만 한다
    (Leader가 daily-report에서 `tf observe`로 done 결과를 모은다).
