@@ -30,6 +30,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
 tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf next | inbox | backlog | dir | alive
   tf rules [module]                                                     # 나에게 쌓인 규칙(위가 우선) — 다른 모듈 기준은 Leader·AU만
+  tf timers [module]                                                    # 엔진에 잡힌 타이머(every/cron)와 다음 실행 시각(지역)
   tf subscribe [--since-seq N] [--on 접두어 …] [--timeout 20]           # Leader·AU — seq N 다음 사건(없으면 기다림)
   tf take <id> · tf done <id> [result] [--result-file F|-] · tf drop <id> [reason] · tf show <id>   # result = 마크다운, 첫 줄은 한 문장 요약
   tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(스레드에도 쌓임)
@@ -368,6 +369,7 @@ def tf_main(argv=None):
     for n in ("next", "claim", "inbox", "backlog", "dir", "alive"):
         sub.add_parser(n)
     sub.add_parser("rules").add_argument("module", nargs="?")  # 다른 모듈 기준은 Leader·AU만
+    sub.add_parser("timers").add_argument("module", nargs="?")  # issue #146
     sub.add_parser("wait").add_argument("--timeout", type=float, default=20)
     for n in ("take", "show"):
         sub.add_parser(n).add_argument("id")
@@ -439,6 +441,8 @@ def tf_main(argv=None):
             r = c.call("wait", timeout=a.timeout)
         elif a.cmd == "dir":
             r = c.call("directory")
+        elif a.cmd == "timers":
+            r = c.call("timers", module=a.module)
         elif a.cmd == "rules":
             print((c.call("rules", module=a.module) if a.module else c.call("rules"))["text"] or "(규칙 없음)")
             return 0

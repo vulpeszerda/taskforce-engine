@@ -86,6 +86,17 @@ class CronTimers(unittest.TestCase):
         row = self.e.store.db.execute("SELECT * FROM timers").fetchone()
         self.assertEqual(at(row["next_at"]), dt.datetime(2026, 11, 9, 9, 0))
 
+    def test_timers_lists_next_at(self):
+        # issue #146 — 모듈이 타이머 갱신을 확인할 수 있게 엔진에 잡힌 타이머를 보여 준다
+        self.e.clock = lambda: ts(2026, 10, 28, 12, 0)
+        self.e.register(module(self.dir, "LN", ["signal"], timers=[("learn", "cron:0 9 * * MON")])[1])
+        self.e.register(module(self.dir, "AU", [], timers=[("audit", "1h")])[1])
+        rows = self.e.timers()
+        self.assertEqual([(r["module"], r["name"]) for r in rows], [("/AU", "audit"), ("/LN", "learn")])
+        self.assertEqual(rows[0]["every"], 3600)
+        self.assertEqual((rows[1]["cron"], rows[1]["next_at"][:16]), ("0 9 * * MON", "2026-11-02T09:00"))
+        self.assertEqual([r["name"] for r in self.e.timers("/LN")], ["learn"])
+
     def test_refresh_switches_every_to_cron(self):
         md, p = module(self.dir, "LN", ["signal"], timers=[("learn", "1d")])
         self.e.register(p)

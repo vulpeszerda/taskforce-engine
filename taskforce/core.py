@@ -1059,6 +1059,16 @@ class Engine:
             out.append(d)
         return out
 
+    def timers(self, module=None):
+        """엔진에 잡힌 타이머와 다음 발화 시각(issue #146) — 읽기만, 누구나."""
+        q, args = "SELECT * FROM timers", ()
+        if module:
+            q, args = q + " WHERE module=?", (module.lstrip("/"),)
+        return [{"module": "/" + r["module"], "name": r["name"],
+                 **({"cron": r["cron"]} if r["cron"] else {"every": r["every"]}),
+                 "next_at": _now_iso(r["next_at"])}
+                for r in self.store.db.execute(q + " ORDER BY module, name", args).fetchall()]
+
     # ------------------------------------------------------------------ 검사 도우미
     def _mod(self, addr):
         if not addr.startswith("/"):

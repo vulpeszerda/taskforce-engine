@@ -258,7 +258,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | 서비스 | 연산 | 비고 |
 |---|---|---|
 | **큐** | `queue.create(name)` · `queue.put(name, item)` · `queue.pop(name)` · `queue.ack/nack` | 모듈 **내부 전용** 큐. 바깥에서 안 보이고, 바깥 AU의 감사 대상도 아님 |
-| **timer tick** | 매니페스트 `[[timers]]` 선언 | 때가 되면 `@timer`가 보낸 티켓(kind = 구독 이름)이 내 backlog에. 바꾸려면 매니페스트를 갱신 |
+| **timer tick** | 매니페스트 `[[timers]]` 선언 · `timers(module?)` · `tf timers [module]` | 때가 되면 `@timer`가 보낸 티켓(kind = 구독 이름)이 내 backlog에. 바꾸려면 매니페스트를 갱신. `timers`는 엔진에 지금 잡힌 타이머(`module`·`name`·`every`초 또는 `cron`·`next_at` 지역 시각)를 보여 준다 — 읽기만, 모든 모듈(issue #146) |
 | **첨부** | `attach.put(file) → ref` · `attach.get(ref)` | 변경 불가 보관. 티켓에 실어 보낸 상대만 읽기 가능 |
 | **첨부 공유** | `share(ref, name?) → {ref, url}` · `tf share <file>`(첨부하고 공유까지) | 사람에게 가는 HTML 보고서를 링크로 주려고(issue #102). 층 `config.toml`의 `share`(사람이 정하는 명령 — 파일 경로를 마지막 인자로 받아 stdout 첫 줄에 링크)를 첨부 사본 경로로 부른다. `share`가 없으면 `url`은 null(첨부만). 관찰 기록에 `attachment.shared` |
 | **디렉터리** | `directory()` | 내 층의 모듈 목록 + 각자의 `summary`·받는 kind·스키마 + 동시 실행 수(`concurrency`) + 멈춤 여부(`paused`, 멈췄으면 `paused_by`·`paused_reason`·`paused_at`) |
