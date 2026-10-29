@@ -846,7 +846,8 @@ class Engine:
                 "id_changed": live["id"] != snap["id"], "live": live}
 
     def _check_approval(self, tid, mid, need):
-        """승인 티켓 조건: decision · done · data.module = 대상(모듈마다 하나) · 답한 쪽(need).
+        """승인 티켓 조건: decision · done · data.module에 대상이 있음 · 답한 쪽(need).
+        data.module은 모듈 하나, 쉼표 목록("AU, LN") 또는 배열 — 여러 모듈을 한 결정으로 승인할 수 있다(issue #163).
         거절 메시지는 어느 조건이 모자란지와 그 티켓의 실제 값을 적는다(issue #133)."""
         t = self.store.ticket_full(tid) if tid else None
         if not t:
@@ -856,8 +857,10 @@ class Engine:
         if t["status"] != "done":
             raise TFError(f"{tid}는 {t['status']} 상태 — 승인 티켓은 done 된 decision이어야 해요")
         got = (t["data"] or {}).get("module")
-        if got != mid:
-            raise TFError(f"{tid}의 data.module이 {got or '없음'} — 대상 모듈 {mid}여야 해요(모듈마다 승인 티켓이 하나씩 필요해요)")
+        mods = [m.strip() for m in got.split(",")] if isinstance(got, str) else got if isinstance(got, list) else []
+        if mid not in mods:
+            raise TFError(f"{tid}의 data.module이 {got or '없음'} — 대상 모듈 {mid}가 들어 있어야 해요"
+                          "(모듈 하나, 쉼표 목록 또는 배열)")
         by_up = t["to_addr"] == "@up"            # 사람(층 0) 또는 바깥 층이 결정
         by_leader = t["to_addr"] == self.cfg["leader"]
         if need == "human" and not by_up:
