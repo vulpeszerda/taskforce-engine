@@ -123,7 +123,7 @@ class Upgrade(unittest.TestCase):
             self.inst["commit"] = NEW
         with mock.patch.object(upgrade, "reinstall", reinstall):
             r = self.e.upgrade("/DV")
-        self.assertEqual(self.reinstalled, [("ssh://git@github.com/o/r.git", "main")])
+        self.assertEqual(self.reinstalled, [("ssh://git@github.com/o/r.git", NEW)])  # 브랜치가 아니라 확인한 커밋(issue #162)
         self.assertTrue(r["reinstalled"])
         self.assertEqual(self.e.restart_request()["by"], "/DV")
         self.assertEqual((self.e.store.meta_get("upgrade:base"), self.e.store.meta_get("upgrade:previous")), (NEW, OLD))
@@ -147,20 +147,47 @@ class Upgrade(unittest.TestCase):
 
         def reinstall(url, ref):
             self.reinstalled.append(ref)
-            if ref == "main":
+            if ref == NEW:
                 self.inst["commit"] = "c" * 40  # 반쯤 설치되고 실패
                 raise upgrade.UpgradeError("pip 실패")
             self.inst["commit"] = ref
         with mock.patch.object(upgrade, "reinstall", reinstall):
             with self.assertRaises(TFError):
                 self.e.upgrade("/DV")
-        self.assertEqual((self.reinstalled, self.inst["commit"]), (["main", OLD], OLD))
+        self.assertEqual((self.reinstalled, self.inst["commit"]), ([NEW, OLD], OLD))
         ev = events(self.e, "engine.upgrade_failed")[-1]
         self.assertTrue(ev["rolled_back"])
         self.assertIn("pip 실패", ev["reason"])
         inc = self.e.store.db.execute("SELECT title FROM tickets WHERE kind='incident' AND to_addr='/Leader'").fetchall()
         self.assertEqual(len(inc), 1)
         self.assertIn("되돌렸다", inc[0]["title"])
+
+    def test_main_moving_during_install_still_installs_checked_commit(self):  # issue #162 결함 1
+        self.head = NEW
+
+        def reinstall(url, ref):  # 확인 뒤 main이 한 번 더 움직였다 — 브랜치 이름이면 그 커밋을 받는다
+            self.head = "c" * 40
+            self.inst["commit"] = self.inst["ref"] = ref if ref != "main" else self.head
+        with mock.patch.object(upgrade, "reinstall", reinstall):
+            r = self.e.upgrade("/DV")
+        self.assertEqual((r["to"], self.inst["commit"]), (NEW, NEW))
+        self.assertTrue(r["reinstalled"])
+
+    def test_after_rollback_check_follows_remembered_branch(self):  # issue #162 결함 2
+        asked = []
+        self.e.upgrade_check("/DV")  # main으로 설치된 동안 따라갈 곳을 기억한다
+        self.inst["ref"] = OLD  # 되돌리기가 커밋으로 다시 설치했다
+        with mock.patch.object(upgrade, "latest", lambda url, ref: asked.append(ref) or NEW):
+            r = self.e.upgrade_check("/DV")
+        self.assertEqual((asked, r["ref"], r["latest"]), (["main"], "main", NEW))
+
+    def test_commit_install_without_remembered_branch_follows_head(self):  # issue #162 — 고치기 전에 되돌린 인스턴스
+        asked = []
+        self.inst["ref"] = OLD
+        with mock.patch.object(upgrade, "latest", lambda url, ref: asked.append(ref) or NEW):
+            self.e.upgrade_check("/DV")
+        self.assertEqual(asked, ["HEAD"])
+        self.assertIsNone(self.e.store.meta_get("upgrade:ref"))
 
     def test_permissions(self):
         with self.assertRaises(TFError):
@@ -178,9 +205,9 @@ class AutoUpgrade(unittest.TestCase):
     """issue #122 — [upgrade] cron 주기 확인, 재시작 직전 시험(upgrade_switch)과 되돌리기, 다시 뜬 뒤 기록."""
     setUp = Upgrade.setUp
 
-    def bump(self, url, ref):
+    def bump(self, url, ref):  # pip처럼 커밋으로 설치하면 requested_revision도 그 커밋이 된다
         self.reinstalled.append(ref)
-        self.inst["commit"] = NEW if ref == "main" else ref
+        self.inst["commit"] = self.inst["ref"] = ref
 
     def tick(self, due_passed=True):
         self.e.upgrade_tick(1_000_000)  # 처음 — 다음 시각만 정한다
@@ -219,7 +246,7 @@ class AutoUpgrade(unittest.TestCase):
         self.head = NEW
         with mock.patch.object(upgrade, "reinstall", self.bump):
             self.tick()
-        self.assertEqual(self.reinstalled, ["main"])
+        self.assertEqual(self.reinstalled, [NEW])
         self.assertEqual(self.e.restart_request()["by"], "@engine")
         self.assertEqual(self.e.store.meta_get("upgrade:base"), OLD)  # 팩 변경은 DV upgrade-check가 계속 알린다
 

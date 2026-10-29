@@ -625,7 +625,14 @@ class Engine:
             inst = upgrade_mod.installed()
             if not inst:
                 raise TFError("tf가 git에서 pip로 설치된 것이 아니라 비교할 수 없어요(소스 실행·편집 설치)")
-            head = upgrade_mod.latest(inst["url"], inst["ref"])
+            # 따라갈 곳(보통 main)은 엔진이 기억한다 — 커밋으로 설치하면(올리기·되돌리기) 설치본에 SHA만 남는다(issue #162)
+            ref = inst["ref"]
+            if upgrade_mod.is_commit(ref):
+                ref = self.store.meta_get("upgrade:ref") or "HEAD"
+            elif ref != self.store.meta_get("upgrade:ref"):
+                with self.store.tx():
+                    self.store.meta_set("upgrade:ref", ref)
+            head = upgrade_mod.latest(inst["url"], ref)
         except upgrade_mod.UpgradeError as ex:
             raise TFError(f"새 버전을 확인하지 못했어요: {ex}")
         base = self.store.meta_get("upgrade:base")
@@ -633,7 +640,7 @@ class Engine:
             base = inst["commit"]
             with self.store.tx():
                 self.store.meta_set("upgrade:base", base)
-        r = {"url": inst["url"], "ref": inst["ref"], "installed": inst["commit"], "latest": head,
+        r = {"url": inst["url"], "ref": ref, "installed": inst["commit"], "latest": head,
              "new_version": inst["commit"] != head, "base": base, "commits": [], "packs": {},
              "previous": self.store.meta_get("upgrade:previous")}
         if base != head:
@@ -653,7 +660,7 @@ class Engine:
             return None
         if c["new_version"]:
             try:
-                upgrade_mod.reinstall(c["url"], c["ref"])
+                upgrade_mod.reinstall(c["url"], c["latest"])  # 브랜치가 아니라 확인한 커밋 — 그 사이 main이 움직여도(issue #162)
                 now = (upgrade_mod.installed() or {}).get("commit")
                 err = None if now == c["latest"] else f"설치본 {(now or '없음')[:7]} ≠ 새 버전 {c['latest'][:7]}"
             except upgrade_mod.UpgradeError as ex:
