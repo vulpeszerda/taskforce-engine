@@ -19,4 +19,4 @@ schema = "schemas/improve.json"
 
 [[timers]]
 name = "learn"
-every = "30d"
+every = "12h"
