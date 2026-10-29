@@ -348,6 +348,11 @@ class SDKPrompt(unittest.TestCase):
         self.assertIn("한 번에 보내 모두 블로커로 건다", p)
         self.assertIn("[run] concurrency", p)
         self.assertIn("오래 걸린 티켓은 돌아본다", p)
+        # issue #156 — 공용 자원 충돌 대안이 있어야 병렬, concurrency 2 이상이면 MODULE.md에 점검표
+        self.assertIn("공용 자원 충돌을 막을 대안이 있어야 병렬로 한다", p)
+        self.assertIn("운영 서버·재시작", p)
+        self.assertIn("대안이 없으면 차례로 한다", p)
+        self.assertIn("MODULE.md에 점검표", p)
 
 
 if __name__ == "__main__":
