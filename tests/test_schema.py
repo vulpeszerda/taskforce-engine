@@ -50,6 +50,17 @@ class CorePackProse(unittest.TestCase):
                 seen += 1
         self.assertGreaterEqual(seen, 10)
 
+    def test_leader_decision_prose_optional(self):
+        """decision의 question·recommendation·reasons는 필수가 아니고 reasons는 목록도 된다(issue #166)."""
+        import json, os
+        p = os.path.join(os.path.dirname(__file__), "..", "taskforce", "packs", "Leader", "schemas", "decision.json")
+        with open(p) as f:
+            s = json.load(f)
+        self.assertEqual(validate({}, s), [])
+        self.assertEqual(validate({"reasons": ["a", "b"]}, s), [])
+        self.assertEqual(validate({"reasons": "a"}, s), [])
+        self.assertTrue(validate({"reasons": 1}, s))
+
 
 if __name__ == "__main__":
     unittest.main()

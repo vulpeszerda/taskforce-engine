@@ -146,7 +146,7 @@
 | 종류 | 받는 곳 | 필수 | 선택 |
 |---|---|---|---|
 | `directive` | Leader | `text` | `refs` |
-| `decision` | Leader·사람 | `question` · `recommendation` · `reasons` | `options[]` · `attachments` |
+| `decision` | Leader·사람 | — | `question` · `recommendation` · `reasons`(글 또는 목록) · `options[]` · `attachments` |
 | `report` | Leader·사람 | — | `summary` · `period` · `items[]` · `direct_decisions[]`(Leader 정기 보고) |
 | `incident` | Leader | `module` · `reason` | `run` · `ticket` |
 | `improve` | 모든 모듈 | — | `observation` · `suggestion` · `evidence[]`(티켓·사건 참조) |
