@@ -325,7 +325,7 @@ MULTI = "여러 개는 반복(--refs A --refs B)하거나 쉼표(A,B)로"
 ATTACH = "파일 경로(실행 디렉터리 기준, 올려서 붙인다) 또는 tf attach가 준 sha256:<해시>. " + MULTI
 FILE = "글을 이 파일에서 읽는다('-'이면 표준 입력)"
 # --approval 승인 티켓 조건(core._check_approval) — 명령마다 누가 답해야 하는지만 다르다(issue #133)
-APPROVAL = ("승인 티켓 ID. 조건: kind=decision · status=done · data.module=대상 모듈(모듈마다 따로 하나씩)"
+APPROVAL = ("승인 티켓 ID. 조건: kind=decision · status=done · data.module=대상 모듈(여럿이면 쉼표 목록 또는 배열)"
             " · 답한 쪽 — ")
 HUMAN = "사람 승인(@up으로 올라가 사람이 done 한 decision. Leader가 done 한 decision은 안 됨)"
 LEADER = "Leader 승인(Leader가 done 한 decision, 또는 사람 승인)"

@@ -35,7 +35,8 @@ class Contract(unittest.TestCase):
             t = self.e.send("/Leader", "@up", "decision", {"question": "계약 변경", "module": mid})
             self.e.done("@outer", t, "승인")
         else:
-            t = self.e.send("/" + mid, "/Leader", "decision", {"question": "계약 변경", "module": mid})
+            frm = "/" + mid if isinstance(mid, str) and "," not in mid else "/Leader"
+            t = self.e.send(frm, "/Leader", "decision", {"question": "계약 변경", "module": mid})
             self.e.take("/Leader", t)
             self.e.done("/Leader", t, "승인")
         return t
@@ -81,6 +82,16 @@ class Contract(unittest.TestCase):
         self._edit_home(None, '\n[[accepts]]\nkind = "summary"\n')
         with self.assertRaisesRegex(TFError, "data.module"):
             self.e.update_contract("/DV", "ST", self._decision(False, mid="Leader"))
+
+    def test_approval_may_name_several_modules(self):  # issue #163 — 한 결정으로 여러 모듈 승인
+        for mods in ("AU, ST ,LN", ["AU", "ST"]):
+            self._edit_home(None, f'\n[[accepts]]\nkind = "k{len(mods)}"\n')
+            self.e.update_contract("/DV", "ST", self._decision(False, mid=mods))
+        self._edit_home(None, '\n[[accepts]]\nkind = "more"\n')
+        for mods in ("AU, LN", ["AU", "LN"], "STX"):
+            with self.assertRaisesRegex(TFError, "대상 모듈 ST가 들어 있어야"):
+                self.e.update_contract("/DV", "ST", self._decision(False, mid=mods))
+        self.e.update_contract("/DV", "ST", self._decision(False))  # 단일 값(기존 방식)
 
     def test_rejection_names_missing_condition(self):  # issue #133 — 어느 조건이 모자란지와 실제 값을 적는다
         self._edit_home('[[accepts]]\nkind = "record"\n', "")

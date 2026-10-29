@@ -78,7 +78,7 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
   - **내부**(`run`·`timers`·`prefix`): 바로 반영(`prefix`는 새 티켓부터). 모듈이 자기 실행 방식·내부 구조(taskforce 중첩 포함)를 다시 등록 없이 스스로 바꾼다.
   - **계약**(`accepts`·`secrets`·`id`): 등록값을 쓴다. 홈에서 바꾸면 그 층 Leader에 incident가 가고, 승인 후 등록 담당(DV)이 반영한다 —
     **받는 종류 추가는 Leader 승인, 빼기·형식 변경·secrets는 사람 승인**. 엔진이 차이와 승인 티켓(done 된 decision, `data.module`)을 기계적으로 확인한다. `id`는 바꿀 수 없다(새 모듈로 설치).
-- **승인 티켓 조건**(`--approval`, issue #133): 모든 명령에 공통으로 ① `kind` = `decision` ② `status` = `done` ③ `data.module` = 대상 모듈(모듈마다 승인 티켓이 하나씩 — 여러 모듈을 한 티켓으로 승인할 수 없다).
+- **승인 티켓 조건**(`--approval`, issue #133): 모든 명령에 공통으로 ① `kind` = `decision` ② `status` = `done` ③ `data.module`에 대상 모듈이 들어 있음(모듈 하나, 쉼표 목록 `"AU, LN"` 또는 배열 — 여러 모듈을 한 티켓으로 승인할 수 있다, issue #163).
   ④ 누가 답해야 하는지는 명령·변경마다 다르다. 사람 승인 = `@up`으로 올라가 사람이 done 한 decision. Leader 승인 = 그 층 Leader가 받아 done 한 decision(사람 승인도 된다). report나 Leader가 done 한 decision은 사람 승인이 아니다.
 
   | 명령 | 필요한 승인 |
