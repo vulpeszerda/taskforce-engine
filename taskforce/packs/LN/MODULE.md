@@ -10,7 +10,7 @@
     `- <날짜> <subject> — <제안 요약> · 다시 볼 조건: <조건>` 한 줄로 적는다(파일이 없으면 만든다).
   - signal·learn 때마다 보류함의 조건을 새 신호와 대조한다. 조건이 채워진 항목은 /Leader에 decision
     (question = 다시 판정, reasons = 채워진 근거)으로 알리고 보류함에서 지운다.
-- **learn** (30일마다): 쌓인 신호를 돌아본다.
+- **learn** (12시간마다): 쌓인 신호를 돌아본다.
   - 근거가 필요하면 /ST에 recall(블로커로).
   - 상위 지식·원칙 개정은 /Leader에 decision으로 제안한다 — 원칙은 사람 승인이 필요하다.
     title = 바꾸자는 것 한 문장, body = 배경(어떤 신호가 몇 번 반복됐나) → 제안 → 근거(신호 요점), data = question · recommendation · reasons(짧게).

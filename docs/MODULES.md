@@ -90,7 +90,7 @@ AU·AR·LN의 **구조·지식 변경 제안**은 Leader에게 `decision`으로 
 
 ```toml
 [[accepts]] kind = "audit-request"   # 누구든 감사 요청 가능(대상·의심 지점)
-[[timers]]  name = "audit"   every = "7d"
+[[timers]]  name = "audit"   every = "12h"
 ```
 
 | 내보내는 것 | 받는 곳 | 언제 |
@@ -158,7 +158,7 @@ AU·AR·LN의 **구조·지식 변경 제안**은 Leader에게 `decision`으로 
 
 ```toml
 [[accepts]] kind = "signal"   # 학습 신호: 완료 결과·사람 피드백·회고 (주로 Leader가 넘김)
-[[timers]]  name = "learn"    every = "30d"
+[[timers]]  name = "learn"    every = "12h"
 ```
 
 | 내보내는 것 | 받는 곳 | 언제 |
@@ -190,5 +190,5 @@ AU·AR·LN의 **구조·지식 변경 제안**은 Leader에게 `decision`으로 
 ## 8. 열린 점 (이 초안에서 정하지 않은 것)
 
 - 각 종류의 body 스키마 세부 — D4 데이터 계약에서.
-- 정기 일정의 기본값(감사 7일·학습 30일 등) — D12 운영 정책에서 조정.
+- 정기 일정의 기본값(감사·학습 12시간 등) — D12 운영 정책에서 조정.
 - 코어 모듈의 안쪽 구성(리더/워커·안쪽 층 여부) — 각 모듈이 구현 때 정한다.
