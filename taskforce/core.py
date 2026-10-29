@@ -7,6 +7,7 @@ import datetime
 import fcntl
 import hashlib
 import json
+import mimetypes
 import os
 import shutil
 import subprocess
@@ -1576,9 +1577,11 @@ class Engine:
                 f.write(data)
             os.replace(p + ".tmp", p)
             os.chmod(p, 0o444)
+        name = os.path.basename(name or "") or None  # 경로가 아니라 파일 이름만(issue #143)
+        mime = mime or (mimetypes.guess_type(name)[0] if name else None)
         with self.lock, self.store.tx() as db:
-            db.execute("INSERT OR IGNORE INTO attachments(hash,size,mime,created_by,created_at) VALUES(?,?,?,?,?)",
-                       (h, len(data), mime, actor, self.clock()))
+            db.execute("INSERT OR IGNORE INTO attachments(hash,size,mime,created_by,created_at,name) VALUES(?,?,?,?,?,?)",
+                       (h, len(data), mime, actor, self.clock(), name))
         self.event("attachment.stored", ref="sha256:" + h, size=len(data), by=actor, new=new)
         return "sha256:" + h
 
@@ -1615,7 +1618,21 @@ class Engine:
                 raise TFError(f"첨부 {ref}가 없어요")
 
     def attach_get(self, actor, ref):
-        h = ref.split(":", 1)[-1]
+        with open(self._attach_path(actor, ref), "rb") as f:
+            return f.read()
+
+    def attach_info(self, actor, ref):
+        """첨부의 이름·크기·MIME과 저장 파일 경로(읽기 전용) — 사람 창구가 내용을 꺼낼 때(issue #143).
+        볼 수 있는 쪽은 attach_get과 같다."""
+        p = self._attach_path(actor, ref)
+        r = self.store.db.execute("SELECT size, mime, name FROM attachments WHERE hash=?", (os.path.basename(p),)).fetchone()
+        r = dict(r) if r else {"size": os.path.getsize(p), "mime": None, "name": None}
+        return {"ref": "sha256:" + os.path.basename(p), **r, "path": p}
+
+    def _attach_path(self, actor, ref):
+        h = str(ref).split(":", 1)[-1]
+        if len(h) != 64 or any(c not in "0123456789abcdef" for c in h):  # 첨부 폴더 밖 경로를 막는다
+            raise TFError(f"첨부 참조 {ref!r}는 sha256:<해시> 형식이 아니에요")
         ok = actor in ("@outer", self.cfg["leader"])
         if not ok:
             ok = self.store.db.execute(
@@ -1629,8 +1646,7 @@ class Engine:
             raise TFError("이 첨부를 볼 수 없어요(실린 티켓의 양쪽과 결과를 받은 쪽만)")
         if not os.path.exists(os.path.join(self.attach_dir, h)):
             raise TFError("보존 기간이 지나 정리된 첨부예요")
-        with open(os.path.join(self.attach_dir, h), "rb") as f:
-            return f.read()
+        return os.path.join(self.attach_dir, h)
 
     # ------------------------------------------------------------------ 엔진이 보내는 티켓
     def engine_send(self, sender, to, kind, title, body, data):

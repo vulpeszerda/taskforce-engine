@@ -294,7 +294,7 @@ def _act(e, action, data):
         title = (data.get("title") or "").strip() or short_title(text)
         tid = e.send("@outer", e.cfg["leader"], "directive", text, title=title,
                      data={"text": text, **({"refs": refs} if refs else {})},
-                     priority=data.get("priority") or None, refs=refs)
+                     priority=data.get("priority") or None, refs=refs, attachments=data.get("attachments"))
         return {"id": tid}
     if action == "cancel":
         t = e.cancel("@outer", str(data.get("id", "")), data.get("reason", ""))

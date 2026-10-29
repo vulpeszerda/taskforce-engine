@@ -79,7 +79,7 @@
 | `runs` | `id` · `module` · `mode` · `token_hash` · `started_at` · `last_alive_at` · `ended_at` · `exit_code` · `status`(running/ok/failed/lost) · `summary`(JSON) |
 | `modules` | `id` · `version` · `manifest`(JSON) · `registered_at` · `active` |
 | `timers` | `module` · `name` · `schedule` · `next_at` |
-| `attachments` | `hash` · `size` · `mime` · `created_by` · `created_at` — 파일은 `attachments/<hash>` |
+| `attachments` | `hash` · `size` · `mime` · `created_by` · `created_at` · `name`(올릴 때의 파일 이름, issue #143) — 파일은 `attachments/<hash>` |
 
 - 토큰은 해시만 저장한다(원문은 실행 환경변수에만).
 

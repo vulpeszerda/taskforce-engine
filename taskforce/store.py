@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS modules (
   registered_at REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS timers (module TEXT NOT NULL, name TEXT NOT NULL, every REAL NOT NULL, next_at REAL NOT NULL, cron TEXT, PRIMARY KEY (module, name));
-CREATE TABLE IF NOT EXISTS attachments (hash TEXT PRIMARY KEY, size INTEGER, mime TEXT, created_by TEXT, created_at REAL);
+CREATE TABLE IF NOT EXISTS attachments (hash TEXT PRIMARY KEY, size INTEGER, mime TEXT, created_by TEXT, created_at REAL, name TEXT);
 """
 
 TITLE_MAX = 80  # 티켓 제목 최대 길이(issue #105)
@@ -115,9 +115,15 @@ def _m3_title_body(db):
                    (title, body, json.dumps(data, ensure_ascii=False), r["id"]))
 
 
+def _m4_attachment_name(db):
+    """attachments.name 칸 — 올릴 때의 파일 이름(issue #143)"""
+    if "name" not in _columns(db, "attachments"):
+        db.execute("ALTER TABLE attachments ADD COLUMN name TEXT")
+
+
 # 마이그레이션 — 번호(1부터) 순서대로 한 번씩(issue #120). 새 칸·표는 SCHEMA에도 넣고 여기 끝에 하나 더한다.
 # 버전 기록 전에 만든 DB도 이 목록을 처음부터 돈다 — 그래서 저마다 이미 바뀐 DB면 건너뛴다.
-MIGRATIONS = (_m1_timer_cron, _m2_progress, _m3_title_body)
+MIGRATIONS = (_m1_timer_cron, _m2_progress, _m3_title_body, _m4_attachment_name)
 
 
 class _Rows:
@@ -278,8 +284,10 @@ class Store:
         t["blockers"] = [dict(r) for r in self.db.execute(
             "SELECT blocker_id, resolved_at, outcome FROM blockers WHERE ticket_id=? ORDER BY blocker_id", (tid,))]
         t["refs"] = [r["ref_id"] for r in self.db.execute("SELECT ref_id FROM refs WHERE ticket_id=?", (tid,))]
-        t["attachments"] = [dict(r) for r in self.db.execute(
-            "SELECT hash, name FROM ticket_attachments WHERE ticket_id=?", (tid,))]
+        t["attachments"] = [dict(r) for r in self.db.execute(  # 이름·크기·MIME은 올릴 때 기록(issue #143)
+            "SELECT a.hash, COALESCE(a.name, f.name) name, f.size, f.mime FROM ticket_attachments a "
+            "LEFT JOIN attachments f ON a.hash IN (f.hash, 'sha256:' || f.hash) WHERE a.ticket_id=? ORDER BY a.rowid",
+            (tid,))]
         t["log"] = [dict(r, data=json.loads(r["data"])) for r in self.db.execute(
             "SELECT seq, at, type, data FROM log WHERE ticket_id=? ORDER BY seq", (tid,))]
         t["thread"] = self.thread(tid)
