@@ -1,9 +1,5 @@
 {
   "type": "object",
-  "required": [
-    "observation",
-    "suggestion"
-  ],
   "properties": {
     "observation": {
       "type": "string"

@@ -35,8 +35,8 @@
   새 버전도 넘길 팩 변경도 없으면 claude 없이 끝나므로, 이 티켓이 너에게 왔다면 할 것이 있다는 뜻이다(결과는 티켓의 `gate`).
   /Leader에 report 하고 done — title "tf 새 버전 <설치본 7자> → <새 버전 7자>(커밋 N개)", body는 `## 바뀐 것`(커밋 제목 목록, PR 번호)·
   `## 모듈 홈에 반영할 팩 변경`(모듈: 파일)·`## 확인`(설치본·새 버전·base 커밋). 넘길지는 Leader가 정한다.
-- **engine-issue** (title · problem · evidence): 엔진 레포에 issue를 등록한다 —
-  `gh issue create -R vulpeszerda/taskforce-engine -t "<title>" -b "<problem + 근거>"`. issue 링크를 결과로 done.
+- **engine-issue** (티켓 title · body, data.evidence는 있으면): 엔진 레포에 issue를 등록한다 —
+  `gh issue create -R vulpeszerda/taskforce-engine -t "<title>" -b "<body + 근거>"`. issue 링크를 결과로 done.
   (레포 주소는 이 인스턴스가 쓰는 엔진 레포로 바꿔 쓴다.)
   - **의존 표시**: 이 issue가 다른 열린 issue가 먼저 끝나야 할 수 있으면 본문에 `depends-on: #N` 줄을 넣는다
     (여러 개면 `depends-on: #45, #46`). issue를 골라 처리하는 쪽(사람이든 감시 모듈이든)이

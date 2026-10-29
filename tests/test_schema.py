@@ -35,5 +35,21 @@ class Unsupported(unittest.TestCase):
         self.assertEqual(unsupported(None), [])
 
 
+class CorePackProse(unittest.TestCase):
+    """사람용 글은 title·body로 오므로 코어 팩 스키마가 data에 요구하지 않는다(issue #158)."""
+    PROSE = {"improve": None, "report": "Leader", "engine-issue": "DV", "audit-request": "AU", "design-request": "AR"}
+
+    def test_prose_kinds_accept_empty_data(self):
+        import glob, json, os
+        packs = os.path.join(os.path.dirname(__file__), "..", "taskforce", "packs")
+        seen = 0
+        for kind, pack in self.PROSE.items():
+            for p in glob.glob(os.path.join(packs, pack or "*", "schemas", f"{kind}.json")):
+                with open(p) as f:
+                    self.assertEqual(validate({}, json.load(f)), [], p)
+                seen += 1
+        self.assertGreaterEqual(seen, 10)
+
+
 if __name__ == "__main__":
     unittest.main()
