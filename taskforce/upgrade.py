@@ -44,6 +44,11 @@ def _run(cmd, timeout):
     return r.stdout
 
 
+def is_commit(ref):
+    """커밋 SHA(40자)인가 — 커밋으로 설치하면 requested_revision이 SHA라 따라갈 곳으로 못 쓴다(issue #162)."""
+    return bool(re.fullmatch(r"[0-9a-f]{40}", ref or ""))
+
+
 def latest(url, ref):
     out = _run(["git", "ls-remote", url, ref], 60).split()
     if not out:
@@ -70,7 +75,7 @@ def compare(url, base, head):
 
 
 def reinstall(url, ref):
-    """ref = 브랜치·태그·커밋. 되돌릴 때는 이전 설치본의 커밋을 준다(issue #122)."""
+    """ref = 브랜치·태그·커밋. 올릴 때는 확인한 새 커밋, 되돌릴 때는 이전 설치본의 커밋을 준다(issue #122·#162)."""
     spec = f"git+{url}" + ("" if ref == "HEAD" else f"@{ref}")
     _run([sys.executable, "-m", "pip", "install", "-q", "--force-reinstall", "--no-deps", spec], 600)
 
