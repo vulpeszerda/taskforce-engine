@@ -160,7 +160,9 @@ flowchart LR
 - 쉼 상태는 tickets.db `meta`(`backoff:<모듈>`)에 둔다 — 엔진이 다시 떠도 이어진다.
 - 쉬는 동안 디스패치는 그 모듈을 건너뛴다. 멈춤(pause)과 달리 시간이 지나면 저절로 풀린다.
 - 사건: `module.backoff`(module·attempt·seconds·until·failure·run), `module.backoff_ended`(module·attempt). 훅·`watch`로 사람에게 알릴 수 있다.
-- SDK(`taskforce.sdk.agent_module`): 실패 종류가 `quota`·`auth`·`network`면 75, `stall`·`crash`·`other`면 1. claude 한도 메시지에 풀리는 시각(`…limit reached|<epoch>`)이 있으면 `retry_after`로 싣는다.
+- SDK(`taskforce.sdk.agent_module`): 실패 종류가 `quota`·`auth`·`network`면 75, `stall`·`crash`·`other`면 1. claude 한도 메시지에 풀리는 시각(`…limit reached|<epoch>`, `resets 10:30am (Asia/Seoul)`)이 있으면 `retry_after`로 싣는다.
+  한도는 계정 단위라 SDK가 그 시각을 사용자 단위 공용 파일(`~/.cache/taskforce/claude-quota.json`, `TASKFORCE_CLAUDE_QUOTA`로 바꿈)에 남기고,
+  같은 계정의 다른 모듈·인스턴스는 그 시각 전에는 claude를 띄우지 않고 바로 `quota`·`retry_after`로 끝낸다(issue #149). 엔진은 바뀌지 않는다.
 - 동시 실행: 모듈당 기본 1(매니페스트로 늘림), 층 전체 상한은 D12.
 - `timeout`을 선언한 모듈만 시간 초과로 끊는다(4-1절).
 

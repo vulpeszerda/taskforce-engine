@@ -1,12 +1,17 @@
 """환경 실패(종료 코드 75, issue #48) — 실패로 세지 않고 todo로, 모듈은 1분부터 두 배씩(최대값까지) 쉬었다 다시 깨운다."""
+import json
 import os
+import sys
+import tempfile
 import unittest
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from taskforce.runner import BACKOFF_BASE, TEMPFAIL, Runner
 from taskforce.sdk import agent_module
-from taskforce.sdk.claude import AgentResult, classify, retry_after
+from taskforce.sdk.claude import RESET_MARGIN, AgentResult, classify, quota_left, retry_after, run_agent
 
-from helpers import module, project
+from helpers import module, project, script
 
 
 class Clock:
@@ -154,6 +159,88 @@ class SDK(unittest.TestCase):
         self.assertEqual(retry_after("Retry-After: 12"), 12)
         self.assertIsNone(retry_after("usage limit reached"))
         self.assertIsNone(retry_after(""))
+
+
+SEOUL = ZoneInfo("Asia/Seoul")
+SESSION = "You've hit your session limit · resets 10:30am (Asia/Seoul)"
+# 가짜 claude: 부르면 표시 파일에 한 글자 남기고, 한도 결과 줄(RESULT)로 끝난다.
+FAKE_CLAUDE = """
+#!{py}
+import os
+open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "called"), "a").write("x")
+print({line!r})
+"""
+
+
+def fake_claude(d, text):
+    line = json.dumps({"type": "result", "is_error": True, "result": text})
+    return script(d, "fake-claude", FAKE_CLAUDE.format(py=sys.executable, line=line))
+
+
+def kst(h, m):
+    return datetime(2026, 10, 29, h, m, tzinfo=SEOUL).timestamp()
+
+
+class ResetClock(unittest.TestCase):
+    """claude CLI의 `resets 10:30am (Asia/Seoul)`를 읽어 풀리는 시각까지 쉰다(issue #149)."""
+
+    def test_today(self):
+        self.assertEqual(retry_after(SESSION, now=kst(10, 0)), 1800 + RESET_MARGIN)
+        self.assertEqual(retry_after("hit your limit · resets 2pm (Asia/Seoul)", now=kst(13, 0)), 3600 + RESET_MARGIN)
+        self.assertEqual(retry_after("resets 12am (Asia/Seoul)", now=kst(23, 0)), 3600 + RESET_MARGIN)
+
+    def test_passed_means_next_day(self):
+        self.assertEqual(retry_after(SESSION, now=kst(10, 40)), 24 * 3600 - 600 + RESET_MARGIN)
+
+    def test_unknown_zone(self):
+        self.assertIsNone(retry_after("resets 10:30am (Mars/Base)", now=kst(10, 0)))
+
+
+class SharedQuota(unittest.TestCase):
+    """한도를 본 실행이 공용 파일에 남기면, 다른 실행은 claude를 띄우지 않고 그 시각까지 쉰다(issue #149)."""
+
+    def setUp(self):
+        self.old = os.environ["TASKFORCE_CLAUDE_QUOTA"]
+        self.path = os.environ["TASKFORCE_CLAUDE_QUOTA"] = os.path.join(tempfile.mkdtemp(prefix="tf-quota-"), "q.json")
+        self.dir = tempfile.mkdtemp(prefix="tf-claude-")
+        self.exe = fake_claude(self.dir, SESSION)
+
+    def tearDown(self):
+        os.environ["TASKFORCE_CLAUDE_QUOTA"] = self.old
+
+    def called(self):
+        p = os.path.join(self.dir, "called")
+        return open(p).read().count("x") if os.path.exists(p) else 0
+
+    def test_first_writes_then_others_skip(self):
+        res = run_agent("x", claude=self.exe)
+        self.assertEqual((res.failure, self.called()), ("quota", 1))
+        self.assertGreater(res.retry_after, 0)
+        with open(self.path) as f:
+            self.assertIn("resets 10:30am", json.load(f)["seen"])
+        self.assertIsNotNone(quota_left())
+
+        res2 = run_agent("x", claude=self.exe)
+        self.assertEqual(self.called(), 1)  # 두 번째는 claude를 띄우지 않았다
+        self.assertEqual(res2.failure, "quota")
+        self.assertEqual(agent_module.exit_code(res2), TEMPFAIL)
+        self.assertAlmostEqual(res2.retry_after, res.retry_after, delta=5)
+
+    def test_past_or_broken_file_ignored(self):
+        with open(self.path, "w") as f:
+            json.dump({"until": 1, "seen": "옛 한도"}, f)
+        self.assertIsNone(quota_left())
+        with open(self.path, "w") as f:
+            f.write("{깨짐")
+        self.assertIsNone(quota_left())
+        run_agent("x", claude=self.exe)
+        self.assertEqual(self.called(), 1)
+
+    def test_unknown_time_not_shared(self):
+        self.exe = fake_claude(self.dir, "Claude usage limit reached")
+        res = run_agent("x", claude=self.exe)
+        self.assertEqual((res.failure, res.retry_after), ("quota", None))
+        self.assertFalse(os.path.exists(self.path))
 
 
 if __name__ == "__main__":
