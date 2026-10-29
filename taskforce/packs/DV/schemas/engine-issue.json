@@ -1,9 +1,5 @@
 {
   "type": "object",
-  "required": [
-    "title",
-    "problem"
-  ],
   "properties": {
     "title": {
       "type": "string"

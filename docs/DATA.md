@@ -147,13 +147,13 @@
 |---|---|---|---|
 | `directive` | Leader | `text` | `refs` |
 | `decision` | Leader·사람 | `question` · `recommendation` · `reasons` | `options[]` · `attachments` |
-| `report` | Leader·사람 | `summary` | `period` · `items[]` · `direct_decisions[]`(Leader 정기 보고) |
+| `report` | Leader·사람 | — | `summary` · `period` · `items[]` · `direct_decisions[]`(Leader 정기 보고) |
 | `incident` | Leader | `module` · `reason` | `run` · `ticket` |
-| `improve` | 모든 모듈 | `observation` · `suggestion` | `evidence[]`(티켓·사건 참조) |
-| `audit-request` | AU | `target` · `suspicion` | — |
-| `design-request` | AR | `need` | `evidence[]` |
+| `improve` | 모든 모듈 | — | `observation` · `suggestion` · `evidence[]`(티켓·사건 참조) |
+| `audit-request` | AU | — | `target` · `suspicion` |
+| `design-request` | AR | — | `need` · `evidence[]` |
 | `build` | DV | `approval`(승인 결정 티켓 ID) · `design`(첨부) | — |
-| `engine-issue` | DV | `title` · `problem` | `evidence[]` |
+| `engine-issue` | DV | — | `title` · `problem` · `evidence[]` |
 | `ops` | DV | `action` · `target` | — |
 | `record` | ST | `facts[]` · `source` | `tags[]` |
 | `recall` | ST | `query` | `scope` — 결과는 조회 팩 첨부 |

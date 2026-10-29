@@ -11,7 +11,7 @@
 ## 받는 종류별로
 - **directive** (바깥의 지시·질문·피드백): 무엇을 원하는지 정리하고, 직접 답할 수 있으면 답한다. 다른 모듈의 일이 필요하면
   그 모듈 종류로 티켓을 만들어 이 directive의 **블로커로** 건다(`--blocks`). 블로커가 다 풀리면 이 티켓이 다시 오고 log에 결과가 있다.
-  끝나면 `@up`으로 report(summary)를 보내고 directive를 done 한다. 피드백(refs로 원 결과를 가리킴)이면 배울 점을 /LN에 signal로 넘긴다.
+  끝나면 `@up`으로 report(title·body)를 보내고 directive를 done 한다. 피드백(refs로 원 결과를 가리킴)이면 배울 점을 /LN에 signal로 넘긴다.
   주요 directive는 피드백이 아니어도 끝낼 때 /LN에 signal(type=result, refs=근거)을 보낸다 — 무엇을 했고 어떻게 됐는지도 배울 거리다.
 - **decision** (모듈의 결정 요청·AU·AR·LN의 제안): 위임 범위(R&R의 결정권)로 판단한다.
   - 위임 범위 안: 직접 결정하고 결과를 적어 done.
