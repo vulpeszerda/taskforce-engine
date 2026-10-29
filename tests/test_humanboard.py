@@ -52,6 +52,16 @@ class HumanBoard(unittest.TestCase):
         self.assertIn("다시 해 줘", fb["title"])
         self.assertIn("근거를 붙여서", fb["data"]["text"])
 
+    def test_human_task_choices(self):  # issue #148 — 사람에게 맡긴 일은 결정용이 아니라 작업용 선택지
+        d = self.e.send("/Leader", "@up", "decision", {"question": "launchd 재등록해 주세요", "human_task": True})
+        self.assertEqual(choices(self.e.store.ticket(d)), ["했어요", "결과 붙임", "못 해요", "보류"])
+        out = apply(self.e, f"- {d} | 채택 | \n- {d} | 결과 붙임 | \n- {d} | 못 해요 | \n- {d} | 결과 붙임 | exit 0\n")
+        self.assertEqual([o[1] for o in out], ["건너뜀", "건너뜀", "건너뜀", "결과 붙임"])
+        self.assertIn("코멘트가 필요", out[2][2])
+        self.assertEqual(self.e.store.ticket(d)["result"], "결과 붙임 — exit 0")
+        t = self.e.send("/Leader", "@up", "decision", {"question": "재시작해 주세요", "human_task": True})
+        self.assertEqual(apply(self.e, f"- {t} | 했어요 | ")[0][1], "했어요")
+
     def test_hold_keeps_ticket(self):
         d = self.e.send("/Leader", "@up", "decision", {"question": "Q"})
         out = apply(self.e, f"- {d} | 보류 | 더 생각해 볼게")
