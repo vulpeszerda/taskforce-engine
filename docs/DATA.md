@@ -174,6 +174,7 @@
 |---|---|
 | decision, `data.options` 있음 | 각 안(`<id>: <label>`, 추천 안엔 ` (추천)`) · `기각` · `보류` · `다른 방향`* |
 | decision, `data.options` 없음 | `채택` · `수정 채택` · `기각` · `보류` |
+| decision, `data.human_task: true`(사람에게 맡긴 일, issue #148) | `했어요` · `결과 붙임`* · `못 해요`* · `보류` |
 | report | `확인` · `다시 해 줘`* · `후속 지시`* |
 
 \* 코멘트가 있어야 받는다. 안은 id만 적어도 된다(`- UP-13 | B | 코멘트`). 결과에는 `<id>: <label> — 코멘트`로 남는다.
@@ -181,6 +182,9 @@ report에 단 코멘트는 고른 값과 함께 Leader에게 피드백 지시(di
 
 `data.options` 형식(decision, 안 2~4개): `[{"id": "A", "label": "<한 줄 요약>", "effect": "<고르면 무엇이 달라지나>", "recommended": true}, …]`
 — `id`·`label`은 필수, 추천 안 하나에만 `recommended: true`.
+
+`data.human_task: true`(decision): 비교할 안 없이 사람이 직접 해야 하는 일(명령 실행·재설치·확인 등)을 맡길 때 쓴다.
+`채택`은 "그 안으로 하자"일 뿐 "했다"가 아니라서 따로 둔다. 이 표시가 있으면 `options`보다 먼저다.
 
 ## 7. 열린 점
 

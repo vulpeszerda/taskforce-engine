@@ -5,24 +5,30 @@ apply는 이 형식의 텍스트를 받는다(옛 결정 보드의 '답변 모�
     결정 보드 답변
     - UP-12 | 채택 | 코멘트        (옛 번호 T-000012도 그대로 받는다)
     - UP-13 | B | 코멘트           (data.options가 있는 decision은 안의 id로 고른다)
+    - UP-14 | 결과 붙임 | 실행 결과  (data.human_task가 참인 decision — 사람에게 맡긴 일, issue #148)
 """
 import json
 import re
 
 CHOICES_DECISION = ("채택", "수정 채택", "기각", "보류")  # data.options가 없는 decision(옛 티켓과 같음)
 CHOICES_OPTIONS_TAIL = ("기각", "보류", "다른 방향")  # data.options가 있으면 각 안 뒤에 붙는다(issue #131)
+CHOICES_TASK = ("했어요", "결과 붙임", "못 해요", "보류")  # data.human_task가 참인 decision — 사람에게 맡긴 일(issue #148)
 CHOICES_REPORT = ("확인", "다시 해 줘", "후속 지시")
-NEEDS_NOTE = ("다른 방향", "다시 해 줘", "후속 지시")  # 코멘트가 없으면 받지 않는다
+NEEDS_NOTE = ("다른 방향", "다시 해 줘", "후속 지시", "결과 붙임", "못 해요")  # 코멘트가 없으면 받지 않는다
+
+
+def _data(t):
+    data = t.get("data") or {}
+    if isinstance(data, str):
+        data = json.loads(data)
+    return data if isinstance(data, dict) else {}
 
 
 def options(t):
     """decision의 data.options 중 id·label이 있는 안 — [{"id", "label", "effect"?, "recommended"?}, …]."""
     if t.get("kind") != "decision":
         return []
-    data = t.get("data") or {}
-    if isinstance(data, str):
-        data = json.loads(data)
-    opts = data.get("options") if isinstance(data, dict) else None
+    opts = _data(t).get("options")
     return [o for o in opts if isinstance(o, dict) and o.get("id") and o.get("label")] if isinstance(opts, list) else []
 
 
@@ -34,6 +40,8 @@ def choices(t):
     """티켓 하나에 고를 수 있는 선택지(문자열 목록). 대시보드 inbox의 choices도 이것이다."""
     if t.get("kind") != "decision":
         return list(CHOICES_REPORT)
+    if _data(t).get("human_task"):
+        return list(CHOICES_TASK)
     opts = options(t)
     return [_option_choice(o) for o in opts] + list(CHOICES_OPTIONS_TAIL) if opts else list(CHOICES_DECISION)
 
