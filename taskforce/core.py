@@ -1418,9 +1418,28 @@ class Engine:
             with self.store.tx() as db:
                 if b["status"] in TERMINAL:
                     raise TFError(f"{blocker}는 이미 끝나서 블로커로 걸 수 없어요")
+                if path := self._blocker_path(blocker, tid):  # 잠금 안에서 검사 — 동시에 서로 걸어도 늦은 쪽이 거절된다
+                    raise TFError(f"거절: 고리가 생김 {' → '.join([tid] + path)} — 서로 기다리면 둘 다 다시 돌지 않아요")
                 self._add_blocker(db, t, blocker)
             self.event("ticket.changed", ticket=tid, by=actor, fields={"blocker_added": blocker})
         return self.store.ticket_full(tid)
+
+    def _blocker_path(self, start, goal):
+        """start가 풀리지 않은 블로커를 따라(직접이든 건너서든) goal을 기다리면 그 경로 [start, …, goal](issue #168)."""
+        prev, queue = {start: None}, [start]
+        while queue:
+            cur = queue.pop(0)
+            if cur == goal:
+                path = []
+                while cur is not None:
+                    path.append(cur)
+                    cur = prev[cur]
+                return path[::-1]
+            for nxt in self.store.open_blockers(cur):
+                if nxt not in prev:
+                    prev[nxt] = cur
+                    queue.append(nxt)
+        return None
 
     def unblock(self, actor, tid, blocker):
         with self.lock:

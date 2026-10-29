@@ -107,6 +107,44 @@ class Blockers(Base):
         with self.assertRaisesRegex(TFError, "내 티켓"):
             self.e.send("/DV", "/ST", "recall", {}, blocks=a)
 
+    def leader_tickets(self, n):
+        return [self.e.send("@outer", "/Leader", "directive", {"text": str(i)}) for i in range(n)]
+
+    def test_block_rejects_cycles(self):  # issue #168
+        a, b, c = self.leader_tickets(3)
+        with self.assertRaisesRegex(TFError, f"고리가 생김 {a} → {a}"):
+            self.e.block("/Leader", a, a)
+        self.e.block("/Leader", a, b)
+        with self.assertRaisesRegex(TFError, f"고리가 생김 {b} → {a} → {b}"):
+            self.e.block("/Leader", b, a)  # 직접 고리
+        self.e.block("/Leader", b, c)
+        with self.assertRaisesRegex(TFError, f"고리가 생김 {c} → {a} → {b} → {c}"):
+            self.e.block("/Leader", c, a)  # 건너는 고리
+        self.assertEqual(self.e.store.open_blockers(c), [])
+        self.e.unblock("/Leader", a, b)
+        self.e.block("/Leader", c, a)  # 고리가 끊기면 걸 수 있다
+        self.assertEqual(self.e.store.open_blockers(c), [a])
+
+    def test_block_concurrent_mutual(self):  # 두 실행이 동시에 서로를 걸어도 하나만 받아들인다
+        import threading
+        a, b = self.leader_tickets(2)
+        start, errors = threading.Barrier(2), []
+
+        def go(x, y):
+            start.wait()
+            try:
+                self.e.block("/Leader", x, y)
+            except TFError as e:
+                errors.append(str(e))
+        ts = [threading.Thread(target=go, args=p) for p in ((a, b), (b, a))]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        self.assertEqual(len(errors), 1)
+        self.assertIn("고리가 생김", errors[0])
+        self.assertEqual(len(self.e.store.open_blockers(a)) + len(self.e.store.open_blockers(b)), 1)
+
 
 class StaleTickets(Base):
     def test_supersede_moves_blockers(self):
