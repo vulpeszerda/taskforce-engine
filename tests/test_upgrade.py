@@ -64,7 +64,7 @@ class Migrations(unittest.TestCase):
         with mock.patch.object(store, "MIGRATIONS", store.MIGRATIONS + (broken,)):
             with self.assertRaises(TFError) as cm:
                 Engine(self.dir)
-        self.assertIn("마이그레이션 4번(깨진 마이그레이션)", str(cm.exception))
+        self.assertIn(f"마이그레이션 {len(store.MIGRATIONS) + 1}번(깨진 마이그레이션)", str(cm.exception))
         con = sqlite3.connect(self.path)
         self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 2)  # 하나도 반영되지 않았다
         self.assertNotIn("x", {r[1] for r in con.execute("PRAGMA table_info(tickets)")})

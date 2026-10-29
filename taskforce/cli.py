@@ -5,12 +5,13 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce register <project> <module.toml>
   taskforce run <project> [--beat 30]
   taskforce human <project> [--via 이름 --user 누구] <명령> …            # 사람 창구 — 결과는 JSON, 실패는 종료 1 + stderr {"error"}
-  taskforce human <project> send <text|-> [--title T] [--refs T-..] [--priority P2]   # 사람 → Leader directive(text = 마크다운 본문)
+  taskforce human <project> send <text|-> [--title T] [--refs T-..] [--priority P2] [--attach 파일]   # 사람 → Leader directive(text = 마크다운 본문)
   taskforce human <project> inbox                                       # 최상위 @up이 사람에게 온 것
   taskforce human <project> board · summary                             # 대시보드 /api/board · /api/summary와 같은 JSON
   taskforce human <project> cancel <id> [reason]                        # 내가 보낸 지시 취소(doing이면 취소 요청)
-  taskforce human <project> answer <id> <result> [--drop]               # 결정·보고 처리 → 기다리던 블로커가 풀림
+  taskforce human <project> answer <id> <result> [--drop] [--attach 파일]  # 결정·보고 처리 → 기다리던 블로커가 풀림
   taskforce human <project> show <id>
+  taskforce human <project> attachment <sha256:…>                       # 첨부의 name·size·mime·path(읽기 전용 원본)
   taskforce human <project> note <id> <text>                            # 티켓 진행 스레드에 글 이어 쓰기
   taskforce human <project> apply [file]                                # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
   taskforce dashboard <project> [--port 8787] [--base-path /x] [--allow-host H]   # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
@@ -118,6 +119,7 @@ def engine_main(argv=None):
     hs = p.add_subparsers(dest="hcmd", required=True)
     q = hs.add_parser("send"); q.add_argument("text"); q.add_argument("--refs", default=""); q.add_argument("--priority")
     q.add_argument("--title")  # 한 줄 요약(없으면 text 첫 줄) — issue #105
+    q.add_argument("--attach", action="append", default=[], help=ATTACH)  # issue #143
     hs.add_parser("inbox")
     hs.add_parser("board")
     hs.add_parser("summary")
@@ -125,7 +127,9 @@ def engine_main(argv=None):
     q.add_argument("--status", nargs="+", action="extend"); q.add_argument("--limit", type=int, default=20)
     q = hs.add_parser("cancel"); q.add_argument("id"); q.add_argument("reason", nargs="?", default="")
     q = hs.add_parser("answer"); q.add_argument("id"); q.add_argument("result"); q.add_argument("--drop", action="store_true")
+    q.add_argument("--attach", action="append", default=[], help=ATTACH)
     q = hs.add_parser("show"); q.add_argument("id")
+    q = hs.add_parser("attachment"); q.add_argument("ref")  # 이름·크기·MIME·저장 경로(issue #143)
     q = hs.add_parser("note"); q.add_argument("id"); q.add_argument("text")
     q = hs.add_parser("apply"); q.add_argument("file", nargs="?", default="-")
     a = ap.parse_args(argv)
@@ -221,10 +225,25 @@ def human_main(a):
     try:
         e = Engine(a.project)
         via = (lambda action, r: dashboard.record_via(e, a.via, a.user, action, r)) if a.via else (lambda *_: None)
+
+        def attach_refs(xs):
+            """--attach 값: sha256:<해시>는 그대로, 파일 경로는 올려서 그 참조로 — 모듈 tf send와 같다(issue #143)."""
+            out = []
+            for x in (y for v in xs for y in v.split(",") if y):
+                if x.startswith("sha256:"):
+                    out.append(x)
+                elif os.path.isfile(x):
+                    with open(x, "rb") as f:
+                        out.append(e.attach_put("@outer", f.read(), os.path.basename(x)))
+                else:
+                    raise TFError(f"첨부 {x!r}: 파일이 없고 sha256:<해시>도 아니에요")
+            return out
+
         if a.hcmd == "send":
             text = sys.stdin.read() if a.text == "-" else a.text
             r = dashboard.act(e, "send", {"text": text, "title": a.title, "priority": a.priority,
-                                          "refs": [x for x in a.refs.split(",") if x]})
+                                          "refs": [x for x in a.refs.split(",") if x],
+                                          "attachments": attach_refs(a.attach)})
             via("send", r)
         elif a.hcmd == "inbox":
             r = e.queue("@outer")
@@ -238,10 +257,14 @@ def human_main(a):
             r = dashboard.act(e, "cancel", {"id": a.id, "reason": a.reason})
             via("cancel", r)
         elif a.hcmd == "answer":
-            r = e.drop("@outer", a.id, a.result) if a.drop else e.done("@outer", a.id, a.result)
+            if a.drop and a.attach:
+                raise TFError("--drop에는 첨부를 붙일 수 없어요")
+            r = e.drop("@outer", a.id, a.result) if a.drop else e.done("@outer", a.id, a.result, attach_refs(a.attach))
             via("answer", r)
         elif a.hcmd == "show":
             r = e.get("@outer", a.id)
+        elif a.hcmd == "attachment":
+            r = e.attach_info("@outer", a.ref)
         elif a.hcmd == "note":
             r = e.note("@outer", a.id, a.text)
             via("note", r)

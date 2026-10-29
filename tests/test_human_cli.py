@@ -95,6 +95,33 @@ class HumanCLI(unittest.TestCase):
             self.assertEqual((code, out), (1, None), bad)
             self.assertIn("error", last_json(err))
 
+    def test_send_attach_and_read(self):
+        """사람이 이미지를 붙여 보내면 Leader가 첨부(이름·크기·MIME)로 보고, 사람 창구로 원본을 꺼낸다(issue #143)."""
+        import hashlib
+        import os
+        png = os.path.join(self.dir, "캡처.png")
+        with open(png, "wb") as f:
+            f.write(b"\x89PNG fake")
+        code, r, _ = self.run_cli("send", "이 버튼 위치가 이상해", "--attach", png)
+        self.assertEqual(code, 0)
+        t = self.e.get("/Leader", r["id"])
+        ref = "sha256:" + hashlib.sha256(b"\x89PNG fake").hexdigest()
+        self.assertEqual(t["attachments"], [{"hash": ref, "name": "캡처.png", "size": 9, "mime": "image/png"}])
+        code, info, _ = self.run_cli("attachment", ref)
+        self.assertEqual((code, info["name"], info["size"], info["mime"]), (0, "캡처.png", 9, "image/png"))
+        with open(info["path"], "rb") as f:
+            self.assertEqual("sha256:" + hashlib.sha256(f.read()).hexdigest(), ref)
+        # 답에도 붙인다 · 없는 파일과 엉터리 참조는 거절
+        d = self.e.send("/Leader", "@up", "decision", {"question": "할까?"})
+        code, _, _ = self.run_cli("answer", d, "채택", "--attach", ref)
+        self.assertEqual(code, 0)
+        self.assertEqual([x["hash"] for x in self.e.get("@outer", d)["attachments"]], [ref])
+        code, _, err = self.run_cli("send", "x", "--attach", "/없는/파일.png")
+        self.assertEqual(code, 1)
+        self.assertIn("error", last_json(err))
+        code, _, err = self.run_cli("attachment", "sha256:../../tickets.db")
+        self.assertEqual(code, 1)
+
     def test_error_is_json(self):
         code, out, err = self.run_cli("cancel", "T-999999")
         self.assertEqual((code, out), (1, None))
