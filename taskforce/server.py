@@ -74,6 +74,8 @@ class Service:
                     self._work.wait(timeout=min(left, 1.0))
         if op == "directory":
             return self.e.directory()
+        if op == "timers":
+            return self.e.timers(args.get("module"))
         if op == "rules":
             return self.e.rules_for(actor, args.get("module"))  # 부른 모듈 기준으로 쌓은 규칙(issue #54)
         if op == "charter":
