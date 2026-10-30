@@ -74,6 +74,22 @@ def _now_iso(ts):
     return time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(ts))
 
 
+def _iso_ts(at, name="시각"):
+    """ISO 시각 → timestamp(issue #202). 시간대가 없으면 로컬 시각으로 본다. 잘못된 형식은 거절한다."""
+    try:
+        return datetime.datetime.fromisoformat(at).astimezone().timestamp()
+    except (TypeError, ValueError):
+        raise TFError(f"{name}은 ISO 시각이어야 해요(예: 2026-10-30T13:09:00Z): {at!r}") from None
+
+
+def _ev_ts(ev):
+    """사건의 at → timestamp. at이 없거나 깨졌으면 가장 이른 시각으로 본다(기간 시작에 걸러진다)."""
+    try:
+        return datetime.datetime.fromisoformat(ev.get("at", "")).astimezone().timestamp()
+    except (TypeError, ValueError):
+        return float("-inf")
+
+
 class Engine:
     def __init__(self, project, clock=time.time):
         self.project = os.path.abspath(project)
@@ -1766,7 +1782,7 @@ class Engine:
         """관찰 기록 읽기 — 그 층의 Leader·AU만(INTERFACE 9절). 내용(body·result)은 원래 기록에 없다."""
         if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
             raise TFError("관찰 기록은 그 층의 Leader·AU만 볼 수 있어요")
-        out = []
+        out, since = [], _iso_ts(since, "--since") if since else None
         if not os.path.exists(self.events_path):
             return out
         with open(self.events_path, encoding="utf-8") as f:
@@ -1775,7 +1791,7 @@ class Engine:
                     ev = json.loads(line)
                 except ValueError:
                     continue
-                if since and ev.get("at", "") < since:
+                if since is not None and _ev_ts(ev) < since:
                     continue
                 if type_prefix and not ev.get("type", "").startswith(type_prefix):
                     continue
@@ -1827,8 +1843,9 @@ class Engine:
         def ts(at):
             return datetime.datetime.strptime(at, "%Y-%m-%dT%H:%M:%S%z").timestamp()
 
+        end = _iso_ts(until, "--until") if until else None
         for ev in self.observe(actor, since, limit=10 ** 9):
-            if until and ev.get("at", "") >= until:
+            if end is not None and _ev_ts(ev) >= end:
                 continue
             typ = ev.get("type")
             if typ == "ticket.rejected":
