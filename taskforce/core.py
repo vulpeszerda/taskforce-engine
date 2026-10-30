@@ -741,8 +741,41 @@ class Engine:
             if upgrade_mod.installed():  # 소스 실행·편집 설치는 올릴 것이 없다
                 self.upgrade("@engine", auto=True)
         except TFError as ex:  # 설치 실패는 upgrade가 이미 남겼다 — 확인 실패(네트워크 등)만 기록하고 다음 주기에
-            if not str(ex).endswith("재시작하지 않았어요"):
+            installing = str(ex).endswith("재시작하지 않았어요")
+            if not installing:
                 self.event("engine.upgrade_failed", by="@engine", reason=str(ex), rolled_back=False)
+            self._upgrade_streak(str(ex), told=installing)
+            return
+        self._upgrade_streak(None)
+
+    UPGRADE_ALERT_AFTER = 3  # 주기 확인이 이만큼 연속 실패하면 Leader에 incident 한 번(issue #170)
+
+    def _upgrade_streak(self, reason, told=False):
+        """주기 확인의 연속 실패를 센다(meta upgrade:failing). 성공(reason None)이면 0으로.
+        UPGRADE_ALERT_AFTER회째에 Leader에 incident를 한 번 보내고, 성공하기 전에는 다시 보내지 않는다(issue #81처럼 쌓이지 않게).
+        told = 설치 실패라 _upgrade_failed가 이미 incident를 보냈다."""
+        s = self.store.meta_get("upgrade:failing")
+        if reason is None:
+            if s:
+                with self.store.tx():
+                    self.store.meta_set("upgrade:failing", None)
+            return
+        s = s or {"count": 0, "since": self.clock(), "alerted": False}
+        s.update(count=s["count"] + 1, reason=reason, alerted=s["alerted"] or told)
+        send = not s["alerted"] and s["count"] >= self.UPGRADE_ALERT_AFTER and bool(self._mod(self.cfg["leader"]))
+        if send:
+            s["alerted"] = True
+        with self.store.tx():
+            self.store.meta_set("upgrade:failing", s)
+        if send:
+            since = time.strftime("%Y-%m-%d %H:%M", time.localtime(s["since"]))
+            body = (f"엔진의 주기 업그레이드 확인이 {since}부터 {s['count']}회 연속 실패했어요. "
+                    "서비스는 지금 설치본으로 돌지만, 이대로면 새 버전(엔진 수정)을 받지 못해요.\n\n"
+                    f"## 마지막 실패 이유\n{reason}\n\n"
+                    "사람이 설치본을 확인해 풀어야 할 수 있어요. 성공하기 전에는 이 알림을 다시 보내지 않아요.")
+            self.engine_send("@engine", self.cfg["leader"], "incident",
+                             f"tf 자동 업그레이드가 {s['count']}회 연속 실패 — 새 버전을 받지 못하고 있다", body,
+                             {"module": "@engine", "reason": reason})
 
     def upgrade_switch(self):
         """재시작 직전(도는 실행이 다 끝나 엔진이 멈춘 뒤, 다시 뜨기 전) — `taskforce run`이 부른다(issue #122).
