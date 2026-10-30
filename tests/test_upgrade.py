@@ -346,6 +346,35 @@ class AutoUpgrade(unittest.TestCase):
         self.assertEqual(self.upgraded_tickets(self.e), [])
         self.assertEqual(self.e.store.meta_get("upgrade:base"), OLD)
 
+    def test_started_recompares_old_marker(self):  # issue #213 — 옛 엔진이 쓴 마커엔 base·commits·migrations가 없다
+        self.e.install("Leader")
+        self.prepare_switch()
+        m = self.e._upgrade_marker()
+        for k in ("base", "commits", "packs", "migrations"):
+            m.pop(k, None)
+        self.e._upgrade_marker(m)
+        seen = []
+        cmp = {"commits": [{"sha": "bbbbbbb", "title": "필수 칸 (#185)"}], "packs": {}, "migrations": ["#185: 이행"]}
+        with mock.patch.object(upgrade, "compare", lambda url, base, head: seen.append((base, head)) or dict(cmp)):
+            self.e.upgrade_started()
+        self.assertEqual(seen, [(OLD, NEW)])
+        t = self.upgraded_tickets(self.e)
+        self.assertEqual(len(t), 1)
+        self.assertIn("#185: 이행", t[0]["body"])
+        self.assertEqual(self.e.store.meta_get("upgrade:base"), NEW)
+
+    def test_started_keeps_base_when_compare_fails(self):  # issue #213 — 못 본 변경을 다시 확인할 길을 남긴다
+        self.e.install("Leader")
+        fail = {"commits": None, "packs": None, "migrations": None, "error": "gh 실패"}
+        with mock.patch.object(upgrade, "compare", lambda url, base, head: dict(fail)):
+            self.prepare_switch()
+            self.e.upgrade_started()
+        t = self.upgraded_tickets(self.e)
+        self.assertEqual(len(t), 1)
+        self.assertIn("비교하지 못했어요", t[0]["body"])
+        self.assertIn("옮기지 않았어요", t[0]["body"])
+        self.assertEqual(self.e.store.meta_get("upgrade:base"), OLD)
+
     def test_migrations_are_added_items_only(self):  # issue #209 — 두 버전 차이의 더한 `- ` 줄
         patch = "@@ -5,2 +5,3 @@\n 설명\n - #185: 옛 항목\n+- #209: 새 항목\n+설명 줄\n-- #1: 지운 항목"
         files = [{"filename": "README.md", "patch": "+- 아님"}, {"filename": "MIGRATIONS.md", "patch": patch}]
