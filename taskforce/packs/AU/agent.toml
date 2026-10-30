@@ -1,0 +1,3 @@
+# 사전 확인 — 지난 감사 뒤 새 근거가 없으면 기록만 남기고 claude 없이 끝낸다(issue #223)
+[gates]
+audit = ["python3", "tools/audit-gate.py"]
