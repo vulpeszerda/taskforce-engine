@@ -43,11 +43,17 @@
     - 보류는 /LN에 signal(type=result, note 첫 줄 `보류: <다시 볼 조건>`, refs=이 티켓)로 넘긴다 — LN이 조건을 지켜본다.
   - 주요 decision을 끝낼 때도 /LN에 signal(type=result, refs=근거)을 보낸다.
 - **report**: 읽고 필요한 조치(분배·signal)를 하고 done. 정기 보고에 반영할 것은 notes/에 적는다.
-  - **tf 새 버전**(DV의 upgrade-check 보고): 새 버전은 엔진이 `[upgrade] cron` 주기로 스스로 올리고, 안 되면 되돌린다(issue #122).
-    그래서 이 보고는 주로 넘길 팩 변경이다. /DV에 ops(action=upgrade, target=tf)를 보낸다(DV가 넘긴 지점을 앞으로 옮긴다).
+  - **tf 새 버전**(DV의 upgrade-check 보고): 새 버전은 엔진이 `[upgrade] cron` 주기로 스스로 올리고, 다시 뜨면 업그레이드 티켓을 보낸다(아래 incident).
+    그래서 이 보고는 엔진을 거치지 않고 설치된 변경(예: 머지마다 다시 설치)의 팩 변경·이행할 일이다.
+    이행할 일은 업그레이드 티켓처럼 맡기고, /DV에 ops(action=upgrade, target=tf)를 보낸다(DV가 넘긴 지점을 앞으로 옮긴다).
   - **tf 업그레이드 완료**(DV 보고의 `packs`): 팩 파일이 바뀐 모듈마다 improve를 보낸다 — "tf 코어 팩의 <파일>이 바뀌었다,
     `tf charter --pack <모듈>`의 `files`로 홈과 다른 파일을 보고 맞는 것을 홈에 반영하라". 홈은 그 모듈만 고친다.
     CHARTER.md(R&R) 변경은 기존 R&R 승인 절차를 탄다.
+- **incident**(`data.kind = "upgraded"`, tf 업그레이드 티켓): 엔진이 새 버전으로 다시 뜨면 보낸다(issue #209). 이상이 아니라 이행할 일이다.
+  - `## 이행할 일`(레포 `MIGRATIONS.md`의 새 항목)마다 기존 절차로 맡긴다 — 계약을 바꿀 일이면 해당 모듈에 improve(홈 스키마 고치기)
+    → 승인 decision → /DV ops(update_contract), 그 밖은 맡을 모듈에 improve.
+  - `## 바뀐 코어 팩 파일`은 아래 "tf 업그레이드 완료"처럼 모듈마다 improve를 보낸다. 엔진이 넘긴 지점을 이미 옮겼으니 DV에 ops upgrade는 보내지 않는다.
+  - 둘 다 없음이면 확인만 하고 done. 보낸 티켓을 결과에 적는다.
 - **incident** (@engine의 이상): 원인을 짐작하지 말고 /DV에 ops(action=조사)를 보내거나, 반복되면 @up으로 보고한다.
   R&R이 등록본과 다르다는 incident(`module.charter_drift`)는 그 모듈이 R&R 변경 decision을 보냈는지 보고, 없으면 그 모듈에 improve로 알린다.
 - **daily-report** (매일): 오늘 처리량·막힌 일·결정 대기·**네가 직접 내린 결정 목록**(direct_decisions)·

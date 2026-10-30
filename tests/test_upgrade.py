@@ -314,6 +314,44 @@ class AutoUpgrade(unittest.TestCase):
         self.assertEqual((ev["installed"], ev["latest"], ev["reinstalled"]), (OLD, NEW, True))
         self.assertIsNone(e2._upgrade_marker())
 
+    def upgraded_tickets(self, e):
+        return [r for r in e.store.db.execute("SELECT title, body, data FROM tickets WHERE kind='incident' "
+                                              "AND to_addr='/Leader'").fetchall()
+                if json.loads(r["data"]).get("kind") == "upgraded"]
+
+    def test_started_sends_leader_changes_and_migrations(self):  # issue #209
+        self.e.install("Leader")
+        cmp = {"commits": [{"sha": "bbbbbbb", "title": "필수 칸 (#185)"}], "packs": {"DV": ["MODULE.md"]},
+               "migrations": ["#185: 받는 종류에 required를 적고 update_contract"]}
+        with mock.patch.object(upgrade, "compare", lambda url, base, head: dict(cmp)):
+            self.prepare_switch()
+        with mock.patch.object(upgrade, "verify", lambda project: None):
+            self.e.upgrade_switch()
+        e2 = Engine(self.dir)
+        e2.upgrade_started()
+        t = self.upgraded_tickets(e2)
+        self.assertEqual(len(t), 1)
+        self.assertIn(f"{OLD[:7]} → {NEW[:7]}(커밋 1개)", t[0]["title"])
+        for s in ("#185: 받는 종류에 required", "/DV: MODULE.md", "`bbbbbbb` 필수 칸 (#185)"):
+            self.assertIn(s, t[0]["body"])
+        self.assertEqual(e2.store.meta_get("upgrade:base"), NEW)  # 팩 변경을 넘겼다 — upgrade-check가 다시 알리지 않는다
+        e2.upgrade_started()  # 마커가 없어졌으니 다시 보내지 않는다
+        self.assertEqual(len(self.upgraded_tickets(e2)), 1)
+
+    def test_started_without_commits_sends_nothing(self):  # issue #209 — 커밋 0개
+        self.e.install("Leader")
+        with mock.patch.object(upgrade, "compare", lambda url, base, head: {"commits": [], "packs": {}, "migrations": []}):
+            self.prepare_switch()
+        self.e.upgrade_started()
+        self.assertEqual(self.upgraded_tickets(self.e), [])
+        self.assertEqual(self.e.store.meta_get("upgrade:base"), OLD)
+
+    def test_migrations_are_added_items_only(self):  # issue #209 — 두 버전 차이의 더한 `- ` 줄
+        patch = "@@ -5,2 +5,3 @@\n 설명\n - #185: 옛 항목\n+- #209: 새 항목\n+설명 줄\n-- #1: 지운 항목"
+        files = [{"filename": "README.md", "patch": "+- 아님"}, {"filename": "MIGRATIONS.md", "patch": patch}]
+        self.assertEqual(upgrade.migrations(files), ["#209: 새 항목"])
+        self.assertEqual(upgrade.migrations([]), [])
+
     def test_switch_failure_rolls_back_install_and_db(self):
         self.e.install("Leader")
         self.prepare_switch()

@@ -679,7 +679,7 @@ class Engine:
             with self.store.tx():
                 self.store.meta_set("upgrade:base", base)
         r = {"url": inst["url"], "ref": ref, "installed": inst["commit"], "latest": head,
-             "new_version": inst["commit"] != head, "base": base, "commits": [], "packs": {},
+             "new_version": inst["commit"] != head, "base": base, "commits": [], "packs": {}, "migrations": [],
              "previous": self.store.meta_get("upgrade:previous")}
         if base != head:
             r.update(upgrade_mod.compare(inst["url"], base, head))
@@ -690,7 +690,7 @@ class Engine:
         """새 버전이면 venv에 다시 설치 → 설치본이 latest와 같은지 확인 → 재시작 요청. 등록 담당·사람·엔진(주기 확인)만.
         설치가 안 되거나 설치본이 다르면 이전 커밋으로 다시 설치하고 실패를 돌려준다(issue #122).
         재시작 뒤 새 버전을 시험하고 안 되면 되돌리는 것은 upgrade_switch. auto(주기 확인)는 새 버전만 올리고
-        팩 변경을 넘긴 지점(base)은 그대로 둔다 — 팩 변경은 DV의 upgrade-check가 Leader에 알린다(issue #120)."""
+        팩 변경을 넘긴 지점(base)은 여기서 옮기지 않는다 — 새 버전이 뜨면 upgrade_started가 Leader에 티켓으로 넘기며 옮긴다(issue #209)."""
         if actor not in (self.cfg["registrar"], "@outer", "@engine"):
             raise TFError(f"업그레이드는 등록 담당({self.cfg['registrar']})만 해요")
         c = self.upgrade_check("@outer")
@@ -707,7 +707,8 @@ class Engine:
                 self._upgrade_failed(actor, c, err + " — 재시작하지 않았어요")
                 raise TFError(err + " — 재시작하지 않았어요")
             self._upgrade_marker({"from": c["installed"], "to": c["latest"], "url": c["url"], "by": actor,
-                                  "packs": c["packs"]})
+                                  "base": c["base"], "commits": c["commits"], "packs": c["packs"],
+                                  "migrations": c.get("migrations")})
         with self.lock, self.store.tx():
             if c["new_version"]:
                 self.store.meta_set("upgrade:previous", c["installed"])  # 되돌릴 때 쓸 이전 설치본
@@ -848,14 +849,35 @@ class Engine:
         return {"ok": False, "reason": err, "db_restored": restored}
 
     def upgrade_started(self):
-        """다시 뜬 엔진이 engine.started 뒤에 부른다 — 시험을 통과한 업그레이드면 engine.upgraded(from → to)."""
+        """다시 뜬 엔진이 engine.started 뒤에 부른다 — 시험을 통과한 업그레이드면 engine.upgraded(from → to)와
+        Leader에 incident(data.kind = "upgraded") 하나: 바뀐 것·이행할 일(issue #209). 팩 변경을 넘겼으니 base도 옮긴다."""
         m = self._upgrade_marker()
         if not m:
             return None
         self._upgrade_marker(remove=True)
         self.event("engine.upgraded", by=m["by"], installed=m["from"], latest=m["to"], packs=m.get("packs"),
                    backup=m.get("backup"), reinstalled=True)
+        if m.get("commits") != [] and self._mod(self.cfg["leader"]):
+            self._upgraded_ticket(m)
+            with self.store.tx():
+                self.store.meta_set("upgrade:base", m["to"])
         return m
+
+    def _upgraded_ticket(self, m):
+        commits, packs, todo = m.get("commits"), m.get("packs"), m.get("migrations")
+        frm, to = m["from"][:7], m["to"][:7]
+        title = f"tf 업그레이드 {frm} → {to}" + (f"(커밋 {len(commits)}개)" if commits else "") + " — 바뀐 것·이행할 일"
+        unknown = "(비교하지 못했어요 — 레포에서 직접 확인해요)\n"
+        body = (f"엔진이 tf를 `{frm}`에서 `{to}`로 올리고 다시 떴어요. 이 인스턴스가 이행할 일이 있으면 기존 절차로 이행해요"
+                " — 엔진은 홈·계약을 고치지 않아요.\n\n## 이행할 일(MIGRATIONS.md 새 항목)\n"
+                + (unknown if todo is None else "".join(f"- {t}\n" for t in todo) or "없음\n")
+                + "\n## 바뀐 코어 팩 파일\n"
+                + (unknown if packs is None else "".join(f"- /{k}: {', '.join(v)}\n" for k, v in packs.items()) or "없음\n")
+                + "\n## 커밋\n"
+                + (unknown if commits is None else "".join(f"- `{c['sha']}` {c['title']}\n" for c in commits))
+                + f"\n## 확인\n- 이전 설치본 `{frm}` · 새 버전 `{to}` · 비교 시작(base) `{(m.get('base') or m['from'])[:7]}`\n")
+        self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
+                         {"module": "@engine", "reason": title, "kind": "upgraded"})
 
     def check_schemas(self):
         """엔진 시작 때(업그레이드도 다시 떠서 여기를 지난다) 등록된 모든 모듈의 받는 형식을 본다 — 경고가 있으면
