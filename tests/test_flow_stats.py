@@ -1,4 +1,5 @@
 """흐름 지표 tf observe --stats(issue #179) — 관찰 기록을 받는 쪽·종류별 대기·처리 시간·run_min·거절로 집계한다."""
+import datetime
 import json
 import os
 import unittest
@@ -125,6 +126,27 @@ class FlowStats(unittest.TestCase):
         self.assertEqual((open_["open"], open_["wait_min"]["p50"]), (2, None))
         with self.assertRaisesRegex(TFError, "Leader·AU만"):
             self.e.flow_stats("/ST")
+
+    def test_window_compares_time_not_text(self):
+        """--since·--until은 시각으로 비교한다 — 시간대 표기가 달라도 같은 순간이면 같은 기간(issue #202)."""
+        self.at(0)
+        self.e.send("/Leader", "/ST", "recall", {})
+        self.at(120)
+        self.e.send("/Leader", "/ST", "recall", {})
+        later = self.e.observe("/Leader")[-1]["at"]
+        dt = datetime.datetime.strptime(later, "%Y-%m-%dT%H:%M:%S%z")
+        utc = dt.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        far = dt.astimezone(datetime.timezone(datetime.timedelta(hours=-11))).isoformat()
+        naive = dt.astimezone().replace(tzinfo=None).isoformat()  # 시간대 없음 = 로컬
+        for at in (utc, far, naive):
+            self.assertEqual(self.e.flow_stats("/Leader", until=at)["total"]["received"], 1, at)
+            self.assertEqual(self.e.flow_stats("/Leader", since=at)["total"]["received"], 1, at)
+            self.assertEqual(len(self.e.observe("/Leader", since=at, type_prefix="ticket.created")), 1, at)
+        for bad in ("어제", "2026-13-01"):
+            with self.assertRaisesRegex(TFError, "--since"):
+                self.e.observe("/Leader", since=bad)
+            with self.assertRaisesRegex(TFError, "--until"):
+                self.e.flow_stats("/Leader", until=bad)
 
 
 if __name__ == "__main__":
