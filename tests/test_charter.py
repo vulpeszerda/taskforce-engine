@@ -132,6 +132,45 @@ class Guard(Base):
         with self.assertRaisesRegex(TFError, "바뀐 R&R이 없어요"):
             self.e.update_charter("/DV", "ST", tid)
 
+    def drift_incidents(self):
+        return [x for x in self.e.queue("/Leader") if x["kind"] == "incident"]
+
+    def test_open_decision_skips_charter_incident(self):
+        """그 모듈의 열린 승인 decision이 있으면 incident 없이 사건만 — 흐름이 닫히면 다음 깨어남 때 알린다(issue #191)."""
+        new = "미션: 기록과 회상을 맡는다."
+        write(self.home, "CHARTER.md", new)
+        d = self.e.send("/ST", "/Leader", "decision", {"question": "R&R 변경", "module": "ST", "charter": h12(new)})
+        self.e.refresh("ST")
+        self.e.refresh("ST")
+        self.assertEqual(self.drift_incidents(), [])
+        self.assertEqual(len(self.events("module.charter_drift")), 1)
+        self.e.drop("/Leader", d, "거절")
+        self.e.refresh("ST")
+        self.assertEqual(len(self.drift_incidents()), 1)
+
+    def test_open_registrar_ops_skips_charter_incident(self):
+        """Leader 승인 뒤 등록 담당 ops를 기다리는 틈도 헛알림이 아니다(issue #191) — 다른 action·target은 상관없다."""
+        write(self.home, "CHARTER.md", "미션: 무엇이든 한다.")
+        self.e.send("/Leader", "/DV", "ops", {"action": "update_charter", "target": "AR"})
+        self.e.send("/Leader", "/DV", "ops", {"action": "update_contract", "target": "ST"})
+        o = self.e.send("/Leader", "/DV", "ops", {"action": "update_charter", "target": "ST"})
+        self.e.refresh("ST")
+        self.assertEqual(self.drift_incidents(), [])
+        self.e.cancel("/Leader", o, "취소")
+        self.e.refresh("ST")
+        self.assertEqual(len(self.drift_incidents()), 1)
+
+    def test_open_decision_skips_contract_incident(self):
+        with open(os.path.join(self.home, "module.toml"), "a", encoding="utf-8") as f:
+            f.write('\n[[accepts]]\nkind = "recall"\n')
+        d = self.e.send("/ST", "/Leader", "decision", {"question": "계약 변경", "module": "ST"})
+        self.e.refresh("ST")
+        self.assertEqual(self.drift_incidents(), [])
+        self.assertEqual(len(self.events("module.contract_drift")), 1)
+        self.e.drop("/Leader", d, "거절")
+        self.e.refresh("ST")
+        self.assertEqual(len(self.drift_incidents()), 1)
+
     def test_update_closes_stale_charter_incident(self):
         """반영되면 그 모듈의 끝나지 않은 R&R incident를 엔진이 닫는다 — 다른 incident는 그대로(issue #69)."""
         new = "미션: 기록과 회상을 맡는다."
