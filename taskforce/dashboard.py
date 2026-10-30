@@ -37,6 +37,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import humanboard, nodes
 from .core import Engine, TFError
+from .sdk.claude import claude_quota
 from .store import TITLE_MAX
 
 HOST = "127.0.0.1"
@@ -169,7 +170,8 @@ def board(e):
     mine = [_row(e, r) for r in db.execute(
         "SELECT * FROM tickets WHERE from_addr='@outer' ORDER BY created_at DESC LIMIT ?", (MINE_LIMIT,))]
     return {"layer": e.cfg["layer"], "leader": e.cfg["leader"], "now": time.time(),
-            "modules": list(mods.values()), "inbox": inbox, "mine": mine}
+            "modules": list(mods.values()), "inbox": inbox, "mine": mine,
+            "claude_quota": claude_quota()}  # 같은 계정 claude 사용량 — 없으면 None(issue #186)
 
 
 STATUS_GROUPS = {"open": ("todo", "doing"), "closed": TERMINAL}

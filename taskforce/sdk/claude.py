@@ -32,6 +32,7 @@ class AgentResult:
     error: str = ""
     failure: str | None = None  # 실패 종류(issue #46): quota·auth·network·stall·crash·other, 성공이면 None
     retry_after: float | None = None  # 한도가 풀릴 때까지 남은 초 — 메시지에서 알 수 있을 때만(issue #48)
+    rate_limits: dict = field(default_factory=dict)  # 창 종류 → 사용량 상태(rate_limit_event에서 정해 둔 칸만, issue #186)
 
 
 FAILURE_KINDS = ("quota", "auth", "network", "stall", "crash", "other")
@@ -100,6 +101,64 @@ def _save_quota(until, seen):
         os.replace(tmp, path)
     except OSError:
         pass
+
+
+def usage_path():
+    """사용량 상태 공용 파일 — 한도 파일과 따로 둔다(여러 모듈이 동시에 써서 until을 덮어쓰지 않게, issue #186)."""
+    return os.environ.get("TASKFORCE_CLAUDE_USAGE") or os.path.expanduser("~/.cache/taskforce/claude-usage.json")
+
+
+def _num(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _rate_limit(ev, now=None):
+    """rate_limit_event 줄에서 정해 둔 칸만 추린다 — 원문은 남기지 않는다. 창 종류를 모르면 None."""
+    info = ev.get("rate_limit_info")
+    info = info if isinstance(info, dict) else ev
+    kind = info.get("rateLimitType")
+    if not isinstance(kind, str) or not kind:
+        return None
+    status = info.get("status")
+    return {"type": kind[:40], "status": status[:40] if isinstance(status, str) else None,
+            "utilization": _num(info.get("utilization")), "resets_at": _num(info.get("resetsAt")),
+            "at": time.time() if now is None else now}
+
+
+def usage_windows():
+    """공용 파일의 창별 마지막 사용량 상태(기록 시각 순). 파일이 없거나 깨졌으면 []."""
+    try:
+        with open(usage_path()) as f:
+            w = json.load(f)["windows"]
+        return sorted((x for x in w.values() if isinstance(x, dict)), key=lambda x: x.get("at") or 0)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return []
+
+
+def _save_usage(windows):
+    """창별 마지막 값을 공용 파일에 합쳐 원자적으로 남긴다 — 동시에 쓰면 마지막 값이 이긴다. 실패해도 실행 결과는 그대로다."""
+    path = usage_path()
+    merged = {w["type"]: w for w in usage_windows() if isinstance(w.get("type"), str)}
+    merged.update(windows)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".claude-usage-")
+        with os.fdopen(fd, "w") as f:
+            json.dump({"windows": merged}, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def claude_quota(now=None):
+    """사람 창구(`tf human board`)에 보일 사용량 상태 — 창별 마지막 값과 한도가 풀리는 시각(issue #186).
+    한도 파일의 seen(에러 원문)은 내보내지 않는다. 둘 다 없으면 None."""
+    windows = usage_windows()
+    q = quota_left(now)
+    limited_until = round((time.time() if now is None else now) + q[0]) if q else None
+    if not windows and limited_until is None:
+        return None
+    return {"windows": windows, "limited_until": limited_until}
 
 
 _PATTERNS = (  # 에러 글에서 찾는 말(소문자) — 앞에서부터 처음 맞는 종류
@@ -182,6 +241,8 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
         if buf.strip():
             _consume(buf, res)
         res.exit_code = proc.wait()
+        if res.rate_limits:
+            _save_usage(res.rate_limits)
         if not res.ok and not res.error:
             err = (proc.stderr.read() or b"").decode("utf-8", "replace").strip()
             res.error = (res.text + ("\n" + err if err else "") if res.text else err)[-2000:]
@@ -235,7 +296,12 @@ def _consume(line, res):
         ev = json.loads(line)
     except ValueError:
         return
-    if ev.get("type") == "result":
+    if not isinstance(ev, dict):
+        return
+    if ev.get("type") == "rate_limit_event":
+        if w := _rate_limit(ev):
+            res.rate_limits[w["type"]] = w
+    elif ev.get("type") == "result":
         res.text = ev.get("result") or ""
         res.ok = not ev.get("is_error", False)
         u = ev.get("usage") or {}
