@@ -57,6 +57,46 @@ class Contract(unittest.TestCase):
         self.assertEqual(r["removed"], ["record"])
         self.assertNotIn("record", self.e.store.module("ST")["manifest"]["accepts"])
 
+    SIG = {"type": "object", "required": ["signal"], "properties": {"signal": {
+        "type": "object", "required": ["type", "subject"],
+        "properties": {"type": {"type": "string", "enum": ["a", "b"]}, "subject": {"type": "string"}}}}}
+
+    def _sig_module(self):
+        import copy, json
+        pack, _ = module(self.dir, "SG", ["sig"], schemas={"sig": json.dumps(self.SIG)})
+        self.e.install(pack)
+        path = os.path.join(self.e.home("SG"), "schemas", "sig.json")
+
+        def write(schema):
+            with open(path, "w") as f:
+                json.dump(schema, f)
+        return copy.deepcopy(self.SIG), write
+
+    def test_dropping_required_field_needs_only_leader(self):  # issue #178
+        s, write = self._sig_module()
+        s["properties"]["signal"]["required"] = ["type"]
+        write(s)
+        r = self.e.update_contract("/DV", "SG", self._decision(False, mid="SG"))
+        self.assertEqual((r["changed"], r["relaxed"]), (["sig"], ["sig"]))
+        self.assertEqual(self.e.store.module("SG")["manifest"]["accepts"]["sig"], s)
+
+    def test_other_schema_changes_still_need_human(self):  # issue #178 — 칸 추가·enum 넓히기·필수 추가는 완화가 아니다
+        import copy
+        _, write = self._sig_module()
+        for edit in (lambda s: s["properties"]["signal"]["properties"].update(extra={"type": "string"}),
+                     lambda s: s["properties"]["signal"]["properties"]["type"]["enum"].append("c"),
+                     lambda s: s["properties"]["signal"]["required"].append("extra"),
+                     lambda s: s.pop("required") and s["properties"]["signal"].update(type="array")):
+            s = copy.deepcopy(self.SIG)
+            edit(s)
+            write(s)
+            with self.assertRaisesRegex(TFError, "사람 승인"):
+                self.e.update_contract("/DV", "SG", self._decision(False, mid="SG"))
+        s = copy.deepcopy(self.SIG)
+        del s["required"]  # 필수 목록을 통째로 빼도 완화
+        write(s)
+        self.assertEqual(self.e.update_contract("/DV", "SG", self._decision(False, mid="SG"))["relaxed"], ["sig"])
+
     def test_summary_only_change_needs_leader(self):  # issue #140 — 계약 밖 소개 값도 등록본에 반영
         self._edit_home('version = "0.1.0"', 'version = "0.1.0"\nsummary = "새 소개"')
         self.e.refresh("ST")  # 깨워도 등록본은 그대로

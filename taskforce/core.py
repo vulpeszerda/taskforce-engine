@@ -860,7 +860,7 @@ class Engine:
         """받는 종류 스키마에서 검사하지 않는 키워드(issue #96) — '종류 경로: 키워드' 목록."""
         return [f"{kind} {w}" for kind, s in sorted(manifest["accepts"].items()) for w in unsupported(s)]
 
-    # --- 계약 변경(INTERFACE 2절, T-0095): 받는 종류 추가는 Leader 승인, 빼기·변경·secrets는 사람 승인 ---
+    # --- 계약 변경(INTERFACE 2절, T-0095): 받는 종류 추가·필수 칸 빼기는 Leader 승인, 빼기·변경·secrets는 사람 승인 ---
     def contract_diff(self, mid):
         m = self.store.module(mid)
         if not m:
@@ -873,11 +873,35 @@ class Engine:
         tl = {t["name"] for t in live["timers"]}
         a_s = {k: v for k, v in snap["accepts"].items() if k not in ts}
         a_l = {k: v for k, v in live["accepts"].items() if k not in tl}
-        return {"added": sorted(set(a_l) - set(a_s)), "removed": sorted(set(a_s) - set(a_l)),
-                "changed": sorted(k for k in set(a_s) & set(a_l) if a_s[k] != a_l[k]),
+        changed = sorted(k for k in set(a_s) & set(a_l) if a_s[k] != a_l[k])
+        return {"added": sorted(set(a_l) - set(a_s)), "removed": sorted(set(a_s) - set(a_l)), "changed": changed,
+                "relaxed": [k for k in changed if isinstance(a_s[k], dict) and Engine._only_required_dropped(a_s[k], a_l[k])],
                 "secrets_changed": live["run"]["secrets"] != snap["run"]["secrets"],
                 "meta_changed": [k for k in ("summary", "version") if live[k] != snap[k]],  # 계약 밖 소개 값(issue #140)
                 "id_changed": live["id"] != snap["id"], "live": live}
+
+    @staticmethod
+    def _contract_need(d):
+        """계약 차이에 필요한 승인 — 받는 종류 빼기·형식 변경(필수 칸만 뺀 것 말고)·secrets면 사람, 그 밖에는 Leader."""
+        strict = set(d["changed"]) - set(d["relaxed"])
+        return "human" if (d["removed"] or strict or d["secrets_changed"]) else "leader"
+
+    @staticmethod
+    def _only_required_dropped(old, new):
+        """새 스키마가 옛 스키마에서 필수 칸(required)만 뺀 것인가(issue #178) — 받던 데이터를 모두 계속 받는다.
+        어느 깊이의 required든 줄기만 하면 되고, 그 밖의 값은 모두 같아야 한다."""
+        if isinstance(old, dict) and isinstance(new, dict):
+            for k in set(old) | set(new):
+                o, n = old.get(k), new.get(k)
+                if k == "required" and isinstance(o, list) and (n is None or isinstance(n, list)):
+                    if not set(n or []) <= set(o):
+                        return False
+                elif k not in old or k not in new or not Engine._only_required_dropped(o, n):
+                    return False
+            return True
+        if isinstance(old, list) and isinstance(new, list):
+            return len(old) == len(new) and all(map(Engine._only_required_dropped, old, new))
+        return old == new
 
     def _check_approval(self, tid, mid, need):
         """승인 티켓 조건: decision · done · data.module에 대상이 있음 · 답한 쪽(need).
@@ -905,7 +929,8 @@ class Engine:
 
     def update_contract(self, actor, mid, approval):
         """다시 등록 — 등록 담당(DV) 또는 바깥(사람)만. 무엇이 바뀌었는지로 필요한 승인 수준을 기계적으로 정한다.
-        summary·version(계약 밖 소개 값)만 바뀌어도 이 길로 반영한다 — Leader 승인(issue #140)."""
+        summary·version(계약 밖 소개 값)만 바뀌어도 이 길로 반영한다 — Leader 승인(issue #140).
+        받는 종류 스키마에서 필수 칸만 뺀 변경(완화)도 Leader 승인이다(issue #178, 사람 결정 UP-33)."""
         if actor not in (self.cfg["registrar"], "@outer"):
             raise TFError(f"다시 등록은 등록 담당({self.cfg['registrar']})만 해요")
         d = self.contract_diff(mid)
@@ -913,8 +938,7 @@ class Engine:
             raise TFError("id는 바꿀 수 없어요 — 새 모듈로 설치하세요")
         if not (d["added"] or d["removed"] or d["changed"] or d["secrets_changed"] or d["meta_changed"]):
             raise TFError("바뀐 계약이 없어요(summary·version도 등록본과 같아요)")
-        need = "human" if (d["removed"] or d["changed"] or d["secrets_changed"]) else "leader"
-        self._check_approval(approval, mid, need)
+        self._check_approval(approval, mid, self._contract_need(d))
         live = d["live"]
         with self.lock, self.store.tx() as db:
             db.execute("UPDATE modules SET manifest=?, version=? WHERE id=?",
@@ -922,10 +946,10 @@ class Engine:
             self.store.meta_set(f"contract_warned:{mid}", None)
         warns = self.schema_warnings(live)
         self.event("module.contract_updated", module=mid, by=actor, approval=approval, schema_warnings=warns,
-                   added=d["added"], removed=d["removed"], changed=d["changed"], secrets_changed=d["secrets_changed"],
-                   meta_changed=d["meta_changed"])
+                   added=d["added"], removed=d["removed"], changed=d["changed"], relaxed=d["relaxed"],
+                   secrets_changed=d["secrets_changed"], meta_changed=d["meta_changed"])
         self._changed()
-        return {**{k: d[k] for k in ("added", "removed", "changed", "secrets_changed", "meta_changed")},
+        return {**{k: d[k] for k in ("added", "removed", "changed", "relaxed", "secrets_changed", "meta_changed")},
                 "schema_warnings": warns}
 
     def install_approved(self, actor, pack_dir, approval):
@@ -942,7 +966,7 @@ class Engine:
     def upgrade_approved(self, actor, pack_dir, approval):
         """설치된 모듈의 코드를 팩의 새 코드로 갱신(issue #26) — 등록 담당(DV) 또는 바깥(사람)만.
         claude를 쓰지 않는 스크립트 모듈은 스스로 코드를 못 고치므로, 승인을 근거로 등록 담당이 넣는 길.
-        - 승인: 코드만 바뀌면 Leader 승인. 계약이 바뀌면 update_contract와 같은 규칙(추가=Leader, 빼기·변경·secrets=사람).
+        - 승인: 코드만 바뀌면 Leader 승인. 계약이 바뀌면 update_contract와 같은 규칙(추가·필수 칸 빼기=Leader, 빼기·변경·secrets=사람).
         - 팩에 있는 파일만 덮어쓴다. 홈에만 있는 파일(state.json·notes/ 등 실행 중 쌓인 것, 팩에서 빠진 코드)은 남긴다.
         - 등록값(계약·run·timers·version)은 팩의 module.toml로 바꾼다. 멈춤(paused) 상태는 그대로.
         - 지금 떠 있는 실행은 끊지 않는다 — oneshot은 다음 실행부터, daemon은 다시 켜질 때 새 코드로 돈다."""
@@ -957,7 +981,7 @@ class Engine:
         home = m["root"]
         d = self._diff(m["manifest"], live)
         contract = bool(d["added"] or d["removed"] or d["changed"] or d["secrets_changed"])
-        need = "human" if (d["removed"] or d["changed"] or d["secrets_changed"]) else "leader"
+        need = self._contract_need(d)
         if actor != "@outer":
             self._check_approval(approval, mid, need)
         # 팩에 CHARTER.md가 있고 등록본과 다르면 R&R 변경(처음 등록 포함, issue #54) — R&R 승인(data.charter)이 따로 필요
