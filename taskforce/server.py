@@ -14,7 +14,8 @@ from .runner import Runner
 
 # 모듈이 부를 수 있는 연산 → (엔진 메서드, 허용 인자)
 OPS = {
-    "send": ("send", {"to", "kind", "title", "body", "data", "priority", "blocks", "refs", "deadline", "attachments"}),
+    "send": ("send", {"to", "kind", "title", "body", "data", "priority", "blocks", "refs", "deadline", "attachments",
+                     "dedupe"}),
     "take": ("take", {"id"}),
     "done": ("done", {"id", "result", "attachments"}),
     "drop": ("drop", {"id", "reason"}),
