@@ -43,6 +43,12 @@ class HumanBoard(unittest.TestCase):
         self.assertIn("코멘트가 필요", out[1][2])
         self.assertEqual(self.e.store.ticket(d)["result"], "B: 크게 — 좋아요")
 
+    def test_string_options_become_labels(self):  # issue #172 — 옛 등록 계약은 글자 목록도 통과시킨다
+        d = self.e.send("/Leader", "@up", "decision", {"question": "Q", "options": ["지금 해도 됨", "생략"]})
+        self.assertEqual(choices(self.e.store.ticket(d)), ["A: 지금 해도 됨", "B: 생략", "기각", "보류", "다른 방향"])
+        out = apply(self.e, f"- {d} | B | ")
+        self.assertEqual(out[0][1], "B: 생략")
+
     def test_report_redo_needs_note_and_sends_feedback(self):  # issue #131
         r = self.e.send("/Leader", "@up", "report", {"summary": "감사 결과"})
         self.assertEqual(apply(self.e, f"- {r} | 다시 해 줘 | ")[0][1], "건너뜀")
