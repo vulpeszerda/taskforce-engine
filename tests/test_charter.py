@@ -393,6 +393,14 @@ class SDKPrompt(unittest.TestCase):
         self.assertIn("대안이 없으면 차례로 한다", p)
         self.assertIn("MODULE.md에 점검표", p)
 
+    def test_script_guide(self):  # issue #193 — 반복되는 일은 먼저 스크립트로
+        from taskforce.sdk.agent_module import system_prompt
+        p = system_prompt("너는 DV다.", "")
+        self.assertIn("반복되고 판단이 필요 없는 일은 먼저 스크립트로 만든다", p)
+        self.assertIn("두 번째 처리하게 되면", p)
+        self.assertIn("`[gates]`", p)
+        self.assertIn("한 번뿐인 일은 만들지 않는다", p)
+
 
 if __name__ == "__main__":
     unittest.main()
