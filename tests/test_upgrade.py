@@ -389,10 +389,10 @@ class Gates(unittest.TestCase):
         FakeClient.calls = []
         FakeClient.ticket = {"id": "M-1", "kind": "upgrade-check", "title": "정기 일정", "data": {}}
 
-    def run_main(self, gate_code):
+    def run_main(self, gate_code, script=None):
+        script = script or f"print('확인 결과'); raise SystemExit({gate_code})"
         with open(os.path.join(self.md, "agent.toml"), "w") as f:
-            f.write(f'[gates]\nupgrade-check = [{json.dumps(sys.executable)}, "-c", '
-                    f'"print(\'확인 결과\'); raise SystemExit({gate_code})"]\n')
+            f.write(f'[gates]\nupgrade-check = [{json.dumps(sys.executable)}, "-c", {json.dumps(script)}]\n')
         seen = []
 
         class Stop(Exception):
@@ -421,6 +421,18 @@ class Gates(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertIn('"exit_code": 3', seen[0])
         self.assertIn("확인 결과", seen[0])
+
+    def test_gate_receives_ticket(self):
+        # issue #197 — 한 종류 안의 일을 data.action으로 거를 수 있게 TF_TICKET_ID와 표준 입력(티켓 보기)을 받는다
+        FakeClient.ticket["data"] = {"action": "check_tf"}
+        script = ("import json, os, sys; v = json.load(sys.stdin); print(os.environ['TF_TICKET_ID'], v['data']['action']); "
+                  "raise SystemExit(0 if v['data']['action'] == 'check_tf' else 1)")
+        self.assertEqual(self.run_main(0, script), [])
+        self.assertIn("M-1 check_tf", FakeClient.calls[-1][1]["result"])
+        FakeClient.ticket["data"] = {"action": "merge_pr"}
+        seen = self.run_main(0, script)
+        self.assertEqual(len(seen), 1)
+        self.assertIn('"exit_code": 1', seen[0])
 
 
 class CLI(unittest.TestCase):

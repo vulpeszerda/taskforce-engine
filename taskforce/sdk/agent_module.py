@@ -11,6 +11,7 @@
   thread_notes_max = 8000                         # 프롬프트에 넣는 내 note 전체 길이 상한(issue #135)
   [gates]                                         # 받는 종류별 사전 확인(issue #120) — 종료 코드 0이면 claude 없이
   upgrade-check = ["tf", "engine-upgrade", "--check"]   # 그 출력으로 done, 아니면 출력을 티켓의 gate로 넘겨 claude가 처리
+                                                  # 명령은 TF_TICKET_ID와 표준 입력(티켓 보기 JSON)으로 티켓을 받는다(issue #197)
 실행 한 번에 티켓 하나:
   claim(= next + take) → 에이전트에게 티켓과 tf 사용법을 주고 실행 → 에이전트가 tf로 done/drop/send(블로커)를 직접 한다.
 에이전트가 끝내지 못하면 그대로 두고 종료 — 엔진이 내려놓는다(정상 종료) 또는 실패로 센다(비정상).
@@ -176,11 +177,14 @@ def main():
     if not t:
         print(json.dumps({"handled": [], "note": "할 일 없음"}))
         return 0
+    view = {k: t.get(k) for k in ("id", "from_addr", "kind", "priority", "title", "body", "data", "trace", "log",
+                                  "refs", "attachments")}
+    view.update(thread_view(t, int(conf.get("thread_notes_max") or os.environ.get("TF_THREAD_NOTES_MAX", NOTES_MAX))))
     gate = (conf.get("gates") or {}).get(t["kind"])
-    gate_out = None
     if gate:  # 사전 확인(issue #120) — 종료 코드 0이면 할 일 없음: claude 없이 그 출력으로 끝낸다
-        try:
-            g = subprocess.run(gate, capture_output=True, text=True, timeout=300, cwd=root)
+        try:  # 받은 티켓을 넘긴다(issue #197) — 환경 변수 TF_TICKET_ID, 표준 입력에 프롬프트와 같은 티켓 보기 JSON
+            g = subprocess.run(gate, capture_output=True, text=True, timeout=300, cwd=root,
+                               input=json.dumps(view, ensure_ascii=False), env={**os.environ, "TF_TICKET_ID": t["id"]})
             code, gate_out = g.returncode, (g.stdout + g.stderr).strip()
         except (OSError, subprocess.TimeoutExpired) as ex:
             code, gate_out = -1, f"사전 확인 실행 실패: {ex}"
@@ -188,11 +192,7 @@ def main():
             c.call("done", id=t["id"], result=f"사전 확인({' '.join(gate)}): 할 일 없음\n\n```\n{gate_out[-2000:]}\n```")
             print(json.dumps({"handled": [t["id"]], "note": "사전 확인 — 할 일 없음(claude 안 씀)"}))
             return 0
-    view = {k: t.get(k) for k in ("id", "from_addr", "kind", "priority", "title", "body", "data", "trace", "log",
-                                  "refs", "attachments")}
-    if gate_out is not None:
         view["gate"] = {"command": gate, "exit_code": code, "output": gate_out[-8000:]}
-    view.update(thread_view(t, int(conf.get("thread_notes_max") or os.environ.get("TF_THREAD_NOTES_MAX", NOTES_MAX))))
     prompt = (f"다음 티켓을 처리해라.\n\n```json\n{json.dumps(view, ensure_ascii=False, indent=2)}\n```\n"
               f"내 주소는 {os.environ.get('TF_ADDR')}이다.")
     try:
