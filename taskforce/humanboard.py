@@ -25,11 +25,15 @@ def _data(t):
 
 
 def options(t):
-    """decision의 data.options 중 id·label이 있는 안 — [{"id", "label", "effect"?, "recommended"?}, …]."""
+    """decision의 data.options 중 id·label이 있는 안 — [{"id", "label", "effect"?, "recommended"?}, …].
+    글자 항목은 label로 보고 id는 자리 순서대로 A, B, …를 준다(옛 등록 계약은 글자 목록도 받는다, issue #172)."""
     if t.get("kind") != "decision":
         return []
     opts = _data(t).get("options")
-    return [o for o in opts if isinstance(o, dict) and o.get("id") and o.get("label")] if isinstance(opts, list) else []
+    if not isinstance(opts, list):
+        return []
+    opts = [{"id": chr(ord("A") + i), "label": o.strip()} if isinstance(o, str) else o for i, o in enumerate(opts)]
+    return [o for o in opts if isinstance(o, dict) and o.get("id") and o.get("label")]
 
 
 def _option_choice(o):
