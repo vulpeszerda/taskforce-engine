@@ -136,6 +136,8 @@
 
   실행은 처리한 첫 티켓(`summary.handled`)의 받는 쪽·종류에 묶는다(기간 전에 만든 티켓이어도). 티켓이 없는 실행은 (모듈, `kind` = `null`)로.
   `groups`는 `run_min`이 큰 순서, `total`은 받은 수·run_min·거절·usage 합계.
+  `prompt_chars`는 모듈별(`/ID`) 시스템 프롬프트 글자 수의 기간 첫 값·마지막 값(`{"first","last"}`) — 실행 요약에 `prompt_chars`를 남긴 실행만 센다.
+  모듈 규칙·플레이북이 한 줄 더하기로 자라는지 AU가 정기 감사에서 본다(issue #205).
 
 ## 4. 실행 요약 (모듈 → 엔진, stdout 마지막 줄, 선택)
 
@@ -147,6 +149,7 @@
   CLI가 모델별로 나눠 주면 `models`(모델 → 같은 토큰 칸·`cost_usd`, 하위 에이전트 몫 포함)를 남긴다(issue #195).
 - `model`(선택, issue #194): 그 실행이 실제로 쓴 모델. SDK 러너가 agent.toml `[models]`(받는 종류별) → `model` → `TF_AGENT_MODEL` 순서로 고르고,
   아무것도 없으면 `null`(CLI 기본)이다. `run.ended`의 `summary`에 그대로 남는다.
+- `prompt_chars`(선택, issue #205): 그 실행의 시스템 프롬프트 글자 수(쌓은 규칙 + 플레이북 + tf 안내). SDK 러너가 채우고, 흐름 지표가 모듈별로 보인다.
 - 실패했을 때(선택, issue #46): `failure` = 실패 종류 `quota`(사용량 한도)·`auth`(인증)·`network`·`stall`(멈춤)·`crash`·`other`,
   `error` = 에러 메시지(최대 2000자). SDK가 나누고, 엔진은 판단 없이 잡고 있던 티켓 스레드의 `error` 항목과 `run.ended`에 옮긴다.
   ```json

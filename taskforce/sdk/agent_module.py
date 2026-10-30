@@ -47,7 +47,7 @@ TF_GUIDE = """
 - 병렬로 할 수 있으면 병렬로: 다른 모듈의 도움이 여럿 필요하면 한 번에 보내 모두 블로커로 건다.
   서로 상관없는 조사·명령은 한꺼번에 한다. 같은 종류 티켓이 자주 줄 서면 module.toml `[run] concurrency`를 올릴지 본다.
   함께 쓰는 자원(파일·작업본·재시작·DB 등)이 부딪히면 대안(나누기·worktree·잠금)이 있을 때만 병렬로 — 자세히는 tf guide.
-- 오래 걸린 티켓은 돌아본다: 왜인지 한 줄 note로 남기고, 줄일 방법은 MODULE.md에 반영하거나 improve로 제안한다.
+- 오래 걸린 티켓은 돌아본다: 왜인지 한 줄 note로 남기고, 줄일 방법은 홈 글을 고쳐 쓰거나 improve로 제안한다.
 - 반복되고 판단이 필요 없는 일은 먼저 스크립트로 만든다(issue #193): claude 실행은 사용량 한도를 쓴다.
   같은 종류의 일을 같은 순서로 두 번째 처리하게 되면 agent.toml `[gates]`(종료 코드 0이면 claude 없이 끝남)나
   스크립트 모듈(`[run] command`)로 만든다. 한 번뿐인 일은 만들지 않는다. 만들었으면 무엇을·어느 파일로 결과에 적는다.
@@ -62,6 +62,8 @@ TF_GUIDE = """
   실행끼리 기억이 이어지지 않으니 다음 실행이 알아야 할 것은 notes/에 남겨라.
 - **R&R(CHARTER.md — 미션·책임·결정권·금지)은 네가 못 고친다.** 계약([[accepts]]·secrets)도 고쳐서 Leader decision으로 올린다.
   RULES.md·GOALS.md·MODULE.md·[run]·[[timers]]·코드는 네가 직접 고친다(규칙은 더 엄격하게만). 절차는 tf guide.
+- 홈 글은 매 실행 통째로 다시 읽힌다. 작은 지시를 한 줄씩 더하지 말고, 새 사례가 페르소나(누구이고 무엇을 중히 여기고
+  어떻게 판단하나)로 풀리게 고쳐 쓴다. 더하면 그만큼 합치거나 지운다(issue #205).
 """
 
 # 매 턴 넣지 않고 `tf guide`로 필요할 때 보는 전문(issue #196 — 매 턴 다시 읽는 프롬프트를 줄인다)
@@ -75,7 +77,7 @@ TF_GUIDE_MORE = """## 병렬로 할 때 — 공용 자원 점검(issue #152·#15
   DB, 바깥 서비스 한도·인증. 동시에 쓰면 깨지는 것마다 대안을 정한다: 일 나누기 · 실행마다 따로 작업본(git worktree)
   · 잠금(lock) · 한 곳에서만 쓰기(나머지는 읽기만). 대안이 없으면 차례로 한다.
   `concurrency`를 2 이상으로 두면 MODULE.md에 점검표(자원 | 동시에 쓰면 생기는 일 | 대책)로 적어 둔다.
-- 오래 걸린 티켓은 왜인지(차례로 해서·기다려서·재시도) 한 줄 note로 남기고, 줄일 방법이 있으면 MODULE.md에 반영하거나 improve로 제안한다.
+- 오래 걸린 티켓은 왜인지(차례로 해서·기다려서·재시도) 한 줄 note로 남기고, 줄일 방법이 있으면 홈 글을 고쳐 쓰거나 improve로 제안한다.
 
 ## 너의 홈을 바꾸는 법
 - **R&R(CHARTER.md)은 네가 못 고친다.** 홈에서 고쳐도 엔진은 등록본을 쓰고 Leader에게 알린다.
@@ -88,6 +90,12 @@ TF_GUIDE_MORE = """## 병렬로 할 때 — 공용 자원 점검(issue #152·#15
 - 계약([[accepts]]·secrets)은 바꿔도 바로 반영되지 않는다 — 홈에서 고친 뒤 Leader에게 decision(data.module = 네 ID)으로 올려라.
   받는 종류마다 받는 형식을 스키마(object, required 포함)로 적는다. 받는 종류 추가·스키마의 형식 변경은 Leader 승인(형식은 Leader와 협의),
   받는 종류 빼기·secrets는 사람 승인이 필요하고, 승인되면 등록 담당(DV)이 반영한다.
+- **홈 글은 페르소나 중심으로, 더하기보다 고쳐 쓰기로**(issue #205). 규칙·목표·플레이북은 매 실행 시스템 프롬프트에 통째로 들어가서,
+  한 줄을 더하면 그 뒤 모든 실행이 그 값을 낸다(실행 수 × 쌓인 줄).
+  - 플레이북(MODULE.md)은 맨 앞에 페르소나를 둔다 — 누구이고, 무엇을 중히 여기고, 어떻게 판단하는지. 절차·안전 장치는 정말 필요한 것만.
+  - 새 사례가 생기면 예외 한 줄을 더하기 전에 묻는다: 페르소나나 기존 줄을 고치면 이 사례가 판단으로 풀리나? 풀리면 고쳐 쓴다.
+  - 줄을 더해야 하면 같은 때 합치거나, 쓰이지 않는 줄을 지운다. "더 엄격하게만"은 위 규칙을 풀지 말라는 뜻이지 줄을 늘리라는 뜻이 아니다.
+  - 홈 글이 자라는지는 `tf observe --stats`의 `prompt_chars`(모듈별 시스템 프롬프트 글자 수)로 AU가 본다.
 - 너의 홈은 프로젝트의 버전 관리 밖이다. 너의 변화 이력을 남기고 싶으면 홈 안에서 너 자신의 git을 써라.
 
 ## 내부 구조를 키우는 법 — taskforce 중첩
@@ -200,12 +208,14 @@ def main():
     except Exception:  # noqa: BLE001 — 규칙을 못 읽어도 일은 한다(옛 엔진 호환)
         rules = ""
     model = (conf.get("models") or {}).get(t["kind"]) or conf.get("model") or os.environ.get("TF_AGENT_MODEL")
-    res = run_agent(prompt, system_prompt=system_prompt(role, rules), cwd=os.environ.get("TF_HOME"),
+    sp = system_prompt(role, rules)
+    res = run_agent(prompt, system_prompt=sp, cwd=os.environ.get("TF_HOME"),
                     allowed_tools=conf.get("allowed_tools"), tools=conf.get("tools"), model=model,
                     stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")
                     else float(os.environ.get("TF_AGENT_STALL", 600)))
     summary = {"handled": [t["id"]], "note": (res.text or res.error)[:200], "usage": res.usage, "stalled": res.stalled,
-               "model": model}  # 실제로 쓴 모델(None = CLI 기본) — 엔진이 run.ended에 그대로 남긴다(issue #194)
+               "model": model,  # 실제로 쓴 모델(None = CLI 기본) — 엔진이 run.ended에 그대로 남긴다(issue #194)
+               "prompt_chars": len(sp)}  # 매 턴 다시 읽는 시스템 프롬프트 크기 — 흐름 지표가 모듈별로 보인다(issue #205)
     if not res.ok:  # 엔진이 이 두 값을 잡고 있던 티켓의 스레드(error)와 run.ended에 옮긴다(issue #46)
         summary.update(failure=res.failure or "other", error=res.error[-2000:])
         if res.retry_after:

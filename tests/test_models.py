@@ -48,6 +48,22 @@ class Models(unittest.TestCase):
             self.assertEqual(self.run_main("build", '[models]\nreport = "haiku"\n'), (None, None))
         self.assertEqual(self.run_main("build", "", {"TF_AGENT_MODEL": "sonnet"}), ("sonnet", "sonnet"))
 
+    def test_summary_prompt_chars(self):
+        """실행 요약에 그 실행의 시스템 프롬프트 글자 수를 남긴다(issue #205)."""
+        root = tempfile.mkdtemp()
+        FakeClient.ticket = {"id": "M-1", "kind": "build", "title": "t", "data": {}}
+        seen = []
+
+        def agent(prompt, **kw):
+            seen.append(kw["system_prompt"])
+            return AgentResult(ok=True, text="끝")
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"TF_MODULE_ROOT": root}), \
+                mock.patch.object(agent_module, "Client", FakeClient), \
+                mock.patch.object(agent_module, "run_agent", agent), redirect_stdout(out):
+            agent_module.main()
+        self.assertEqual(json.loads(out.getvalue().splitlines()[-1])["prompt_chars"], len(seen[0]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1805,10 +1805,11 @@ class Engine:
         · run_min = doing에 머문 시간의 합 · rewakes = 두 번째부터의 꺼냄(블로커 해소·재시도)
         · outcomes = 끝난 상태와 실패한 실행 수 · rejected = 보내기 거절(ticket.rejected)의 이유별 수
         · usage = 기간 안에 끝난 실행(run.ended)의 토큰·비용·턴 합, 실패한 실행 몫은 usage.failed(issue #195).
-          실행은 처리한 첫 티켓(summary.handled)의 받는 쪽·종류로, 티켓이 없으면 (모듈, None)으로 묶는다."""
+          실행은 처리한 첫 티켓(summary.handled)의 받는 쪽·종류로, 티켓이 없으면 (모듈, None)으로 묶는다.
+        · prompt_chars = 모듈별 시스템 프롬프트 글자 수(summary.prompt_chars)의 기간 첫 값·마지막 값 — 홈 글이 자라는지 AU가 본다(issue #205)."""
         if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
             raise TFError("관찰 기록은 그 층의 Leader·AU만 볼 수 있어요")
-        groups, tickets = {}, {}
+        groups, tickets, prompts = {}, {}, {}
 
         def grp(to, kind):
             to = to if to.startswith(("/", "@")) else "/" + to
@@ -1839,6 +1840,9 @@ class Engine:
             if ev.get("exit_code") != 0:
                 g["usage"]["failed"]["runs"] += 1
                 g["usage"]["failed"]["cost_usd"] += num(u.get("cost_usd"))
+            if num(s.get("prompt_chars")):
+                p = prompts.setdefault("/" + str(ev.get("module")), {"first": s["prompt_chars"]})
+                p["last"] = s["prompt_chars"]
 
         def ts(at):
             return datetime.datetime.strptime(at, "%Y-%m-%dT%H:%M:%S%z").timestamp()
@@ -1904,7 +1908,7 @@ class Engine:
                           "usage": {**total, "cost_usd": round(total["cost_usd"], 4),
                                     "failed": {"runs": total["failed"]["runs"],
                                                "cost_usd": round(total["failed"]["cost_usd"], 4)}}},
-                "groups": out}
+                "prompt_chars": dict(sorted(prompts.items())), "groups": out}
 
     def has_work(self, mid):
         return self.next("/" + mid) is not None

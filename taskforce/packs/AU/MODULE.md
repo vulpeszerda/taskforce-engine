@@ -14,11 +14,15 @@
    - R&R끼리 책임이 겹치거나 비지 않나?
    - 근거: `tf rules <모듈>`(그 모듈 기준으로 쌓은 규칙 — AU·Leader만 볼 수 있다), `tf charter <모듈>`(R&R 등록본과 홈 비교),
      관찰 기록의 `module.charter_updated`·`module.charter_drift`·`module.rules_changed`·`module.goals_changed`.
+7. **모듈 프롬프트가 한 줄 더하기로 자라지 않나?**(issue #205) 홈 글은 매 실행 통째로 다시 읽혀서, 쌓인 줄만큼 모든 실행이 값을 낸다.
+   - 크기: `tf observe --stats`의 `prompt_chars`(모듈별 첫 값 → 마지막 값). 지난 감사 기록과 견줘 눈에 띄게 자란 모듈을 찾는다.
+   - 누적: 그 모듈의 `module.rules_changed`·`module.goals_changed`가 사례 하나마다 예외 한 줄을 더한 것뿐인지 `tf rules <모듈>`로 본다.
+   - 그렇다면 그 모듈에 improve로 "페르소나·기존 줄을 고쳐 쓰고, 합치거나 지울 줄"을 제안한다(고치는 것은 그 모듈 몫).
 
 ## 받는 종류별로
 - **audit-request** (대상·의심 지점): 감사하고 결과를 **done 결과로만** 돌려준다.
   done 결과는 이미 요청자에게 가므로 /Leader에 report를 따로 보내지 않는다(따로 보내면 같은 내용이 두 번 간다).
-- **audit** (12시간마다): 최근 티켓 흐름과 모듈 목록(`tf dir`), 지난 감사 뒤의 규칙 체계 사건을 보고 정기 감사(6번 질문 포함).
+- **audit** (12시간마다): 최근 티켓 흐름과 모듈 목록(`tf dir`), 지난 감사 뒤의 규칙 체계 사건을 보고 정기 감사(6·7번 질문 포함, 7번의 `prompt_chars`는 감사 기록에 남겨 다음과 견준다).
   요청자가 없으므로 결과는 /Leader에 report로 보낸다.
   - **시작점**: 지난 정기 감사 기록의 시각부터 `tf observe --since <그 시각>`으로 본다. 기록이 없으면 7일 전부터.
   - **층 규칙 준수 점검**: 기준은 그때의 `tf rules` 최신본.
