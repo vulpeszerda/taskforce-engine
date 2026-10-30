@@ -395,7 +395,7 @@ def tf_main(argv=None):
     p.add_argument("--attach", action="append", help=ATTACH + " — 주면 첨부 전체를 이 목록으로 바꾼다(--attach ''이면 비움)")
     p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--kind"); text_args(p); p.add_argument("--to")
     p = sub.add_parser("observe"); p.add_argument("--since"); p.add_argument("--limit", type=int, default=200); p.add_argument("--type")
-    p.add_argument("--stats", action="store_true", help="흐름 지표(받는 쪽·종류별 대기·처리 시간·run_min·거절) — issue #179")
+    p.add_argument("--stats", action="store_true", help="흐름 지표(받는 쪽·종류별 대기·처리 시간·run_min·거절·토큰·비용) — issue #179·#195")
     p.add_argument("--until", help="--stats 기간 끝(ISO시각, 그 시각 앞까지)")
     p = sub.add_parser("subscribe"); p.add_argument("--since-seq", type=int); p.add_argument("--on", nargs="+")
     p.add_argument("--timeout", type=float, default=20)

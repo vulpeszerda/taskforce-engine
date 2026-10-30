@@ -30,6 +30,8 @@ NOTE_MAX = 4000  # 진행 스레드 항목 하나의 최대 길이(issue #46)
 SIMILAR_WINDOW = 1800  # tf send 겹침 경고: 이만큼(초) 안에 끝난 티켓도 본다(issue #174)
 ERROR_MAX = 2000  # 실행 실패 때 스레드에 싣는 에러 메시지 최대 길이
 LOG_MAX = 200_000  # 실행 로그 열람(run_logs) 때 stdout·stderr를 끝에서 이만큼(바이트)까지
+USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cost_usd",
+              "turns")  # 흐름 지표가 합하는 실행 요약 usage 칸(issue #195)
 UP_KINDS = ("decision", "report")  # 바깥(사람)이 받는 종류(DATA 5절)
 UPGRADE_CRON = "*/5 * * * *"  # 자동 업그레이드 기본 주기 — 5분(확인은 git ls-remote 한 번, issue #122·#130)
 
@@ -1785,7 +1787,9 @@ class Engine:
         기간(since ≤ at < until) 안에 만들어진 티켓만 센다. 시간은 분.
         대기 = 생성 → 첫 꺼냄(todo → doing) · 처리 = 생성 → 끝(done·dropped·cancelled)
         · run_min = doing에 머문 시간의 합 · rewakes = 두 번째부터의 꺼냄(블로커 해소·재시도)
-        · outcomes = 끝난 상태와 실패한 실행 수 · rejected = 보내기 거절(ticket.rejected)의 이유별 수."""
+        · outcomes = 끝난 상태와 실패한 실행 수 · rejected = 보내기 거절(ticket.rejected)의 이유별 수
+        · usage = 기간 안에 끝난 실행(run.ended)의 토큰·비용·턴 합, 실패한 실행 몫은 usage.failed(issue #195).
+          실행은 처리한 첫 티켓(summary.handled)의 받는 쪽·종류로, 티켓이 없으면 (모듈, None)으로 묶는다."""
         if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
             raise TFError("관찰 기록은 그 층의 Leader·AU만 볼 수 있어요")
         groups, tickets = {}, {}
@@ -1794,7 +1798,31 @@ class Engine:
             to = to if to.startswith(("/", "@")) else "/" + to
             return groups.setdefault((to, kind), {
                 "to": to, "kind": kind, "received": 0, "open": 0, "wait": [], "lead": [], "run_sec": 0.0,
-                "rewakes": 0, "outcomes": {}, "rejected": {}})
+                "rewakes": 0, "outcomes": {}, "rejected": {}, "usage": usage_zero()})
+
+        def usage_zero():
+            return {"runs": 0, **dict.fromkeys(USAGE_KEYS, 0), "failed": {"runs": 0, "cost_usd": 0}}
+
+        def num(v):
+            return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+
+        def add_usage(ev):
+            s = ev.get("summary") if isinstance(ev.get("summary"), dict) else {}
+            u = s.get("usage") if isinstance(s.get("usage"), dict) else {}
+            h = s.get("handled")
+            tid = h[0] if isinstance(h, list) and h and isinstance(h[0], str) else None
+            if tid in tickets:
+                g = tickets[tid]["g"]
+            elif tid and (t := self.store.ticket(tid)):  # 기간 전에 만들어진 티켓
+                g = grp(t["to_addr"], t["kind"])
+            else:
+                g = grp(str(ev.get("module")), None)
+            g["usage"]["runs"] += 1
+            for k in USAGE_KEYS:
+                g["usage"][k] += num(u.get(k))
+            if ev.get("exit_code") != 0:
+                g["usage"]["failed"]["runs"] += 1
+                g["usage"]["failed"]["cost_usd"] += num(u.get("cost_usd"))
 
         def ts(at):
             return datetime.datetime.strptime(at, "%Y-%m-%dT%H:%M:%S%z").timestamp()
@@ -1806,6 +1834,8 @@ class Engine:
             if typ == "ticket.rejected":
                 g = grp(str(ev.get("to")), ev.get("kind"))
                 g["rejected"][ev.get("reason", "")] = g["rejected"].get(ev.get("reason", ""), 0) + 1
+            elif typ == "run.ended":
+                add_usage(ev)
             elif typ == "ticket.created":
                 g = grp(ev["to"], ev["kind"])
                 g["received"] += 1
@@ -1836,9 +1866,16 @@ class Engine:
             xs = sorted(xs)
             return round(xs[max(0, -(-len(xs) * p // 100) - 1)] / 60, 1) if xs else None
 
+        total = usage_zero()
         out = []
         for g in groups.values():
             wait, lead, run_sec = g.pop("wait"), g.pop("lead"), g.pop("run_sec")
+            u = g["usage"]
+            for k in ("runs", *USAGE_KEYS):
+                total[k] += u[k]
+            for k in ("runs", "cost_usd"):
+                total["failed"][k] += u["failed"][k]
+            u["cost_usd"], u["failed"]["cost_usd"] = round(u["cost_usd"], 4), round(u["failed"]["cost_usd"], 4)
             out.append({**g, "wait_min": {"p50": pct(wait, 50), "p90": pct(wait, 90), "n": len(wait)},
                         "lead_min": {"p50": pct(lead, 50), "p90": pct(lead, 90), "n": len(lead)},
                         "run_min": round(run_sec / 60, 1)})
@@ -1846,7 +1883,10 @@ class Engine:
         return {"since": since, "until": until,
                 "total": {"received": sum(g["received"] for g in out),
                           "run_min": round(sum(g["run_min"] for g in out), 1),
-                          "rejected": sum(sum(g["rejected"].values()) for g in out)},
+                          "rejected": sum(sum(g["rejected"].values()) for g in out),
+                          "usage": {**total, "cost_usd": round(total["cost_usd"], 4),
+                                    "failed": {"runs": total["failed"]["runs"],
+                                               "cost_usd": round(total["failed"]["cost_usd"], 4)}}},
                 "groups": out}
 
     def has_work(self, mid):

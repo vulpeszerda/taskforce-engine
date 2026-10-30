@@ -306,5 +306,13 @@ def _consume(line, res):
         res.ok = not ev.get("is_error", False)
         u = ev.get("usage") or {}
         res.usage = {"agent": "claude", "input_tokens": u.get("input_tokens"), "output_tokens": u.get("output_tokens"),
-                     "cache_read_input_tokens": u.get("cache_read_input_tokens"), "cost_usd": ev.get("total_cost_usd"),
+                     "cache_read_input_tokens": u.get("cache_read_input_tokens"),
+                     "cache_creation_input_tokens": u.get("cache_creation_input_tokens"), "cost_usd": ev.get("total_cost_usd"),
                      "turns": ev.get("num_turns")}
+        mu = ev.get("modelUsage")  # 모델별 몫(하위 에이전트 포함) — 실제로 쓴 모델이 여기 보인다(issue #195)
+        if isinstance(mu, dict) and mu:
+            res.usage["models"] = {m: {"input_tokens": v.get("inputTokens"), "output_tokens": v.get("outputTokens"),
+                                       "cache_read_input_tokens": v.get("cacheReadInputTokens"),
+                                       "cache_creation_input_tokens": v.get("cacheCreationInputTokens"),
+                                       "cost_usd": v.get("costUSD")}
+                                   for m, v in mu.items() if isinstance(v, dict)}
