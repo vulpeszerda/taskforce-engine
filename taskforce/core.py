@@ -496,23 +496,42 @@ class Engine:
         self._changed()
         return {"module": mid, "first": not c["registered"], "hash": (c["home_hash"] or "")[:12] or None}
 
+    def _approval_open(self, mid, action):
+        """그 모듈의 승인 흐름이 열려 있나 — data.module이 그 모듈인 열린 decision, 또는 등록을 기다리는 열린
+        등록 담당 ops(action, target = 그 모듈). 열려 있으면 drift incident는 헛알림이다(issue #191)."""
+        for r in self.store.db.execute("SELECT kind, to_addr, data FROM tickets WHERE kind IN ('decision','ops') "
+                                       "AND status NOT IN ('done','dropped','cancelled')").fetchall():
+            b = json.loads(r["data"] or "{}")
+            if r["kind"] == "decision" and b.get("module") == mid:
+                return True
+            if (r["kind"] == "ops" and r["to_addr"] == self.cfg["registrar"]
+                    and b.get("action") == action and b.get("target") == mid):
+                return True
+        return False
+
+    def _drift_sig(self, mid, sig, action):
+        """drift 알림 표시 값 — 승인 흐름이 열려 있으면 'pending:'을 붙여 incident 없이 사건만 한 번 남기고,
+        흐름이 거절·취소되면 표시가 달라 다음 깨어남 때 incident가 나온다(issue #191)."""
+        return f"pending:{sig}" if self._approval_open(mid, action) else sig
+
     def _watch_home_docs(self, mid, root):
         """깨울 때마다: R&R이 등록본과 다르면 Leader에 incident(내용마다 한 번), 규칙·목표가 바뀌면 사건을 남긴다."""
         reg = (self.store.meta_get(f"charter:{mid}") or {}).get("text", "")
         home = self._read(os.path.join(root, self.CHARTER))
         if home != reg:
-            sig = self._hash(home) or "-"
+            sig = self._drift_sig(mid, self._hash(home) or "-", "update_charter")
             if self.store.meta_get(f"charter_warned:{mid}") != sig:
                 with self.store.tx():
                     self.store.meta_set(f"charter_warned:{mid}", sig)
                 first = not reg
                 self.event("module.charter_drift", module=mid, by="@engine", first=first,
                            reason="홈의 CHARTER.md가 등록본과 달라요(반영 전까지 등록본으로 동작)")
-                self.incident(mid, ("홈에 CHARTER.md(R&R)가 생겼는데 아직 등록되지 않았어요" if first else
-                                    "홈의 CHARTER.md(R&R)가 등록본과 달라요") +
-                              f" — 반영 전까지 {'R&R 없이' if first else '등록본으로'} 동작해요. R&R은 모듈이 못 고쳐요. "
-                              "바꾸려면 Leader가 승인 decision(data.module, data.charter = 승인한 내용의 sha256 앞 12자)을 "
-                              "남기고 등록 담당이 update_charter로 반영해요", kind="charter_drift")
+                if not sig.startswith("pending:"):
+                    self.incident(mid, ("홈에 CHARTER.md(R&R)가 생겼는데 아직 등록되지 않았어요" if first else
+                                        "홈의 CHARTER.md(R&R)가 등록본과 달라요") +
+                                  f" — 반영 전까지 {'R&R 없이' if first else '등록본으로'} 동작해요. R&R은 모듈이 못 고쳐요. "
+                                  "바꾸려면 Leader가 승인 decision(data.module, data.charter = 승인한 내용의 sha256 앞 12자)을 "
+                                  "남기고 등록 담당이 update_charter로 반영해요", kind="charter_drift")
         elif self.store.meta_get(f"charter_warned:{mid}"):
             with self.store.tx():
                 self.store.meta_set(f"charter_warned:{mid}", None)
@@ -1090,15 +1109,17 @@ class Engine:
         core = lambda acc, tn: {k: v for k, v in acc.items() if k not in tn}  # noqa: E731
         if (core(live["accepts"], live_timers) != core(snap["accepts"], snap_timers)
                 or live["run"]["secrets"] != snap["run"]["secrets"] or live["id"] != snap["id"]):
-            sig = json.dumps([live["accepts"], live["run"]["secrets"], live["id"]], sort_keys=True, default=str)
+            sig = self._drift_sig(mid, json.dumps([live["accepts"], live["run"]["secrets"], live["id"]],
+                                                  sort_keys=True, default=str), "update_contract")
             if self.store.meta_get(f"contract_warned:{mid}") != sig:
                 with self.store.tx():
                     self.store.meta_set(f"contract_warned:{mid}", sig)
                 self.event("module.contract_drift", module=mid, by="@engine",
                            reason="홈의 module.toml 계약이 등록값과 달라요(다시 등록 전까지 등록값으로 동작)")
-                self.incident(mid, "홈의 module.toml에서 계약(accepts·secrets·id)이 바뀌었어요 — 다시 등록 전까지 "
-                                   "등록된 계약으로 동작해요. 받는 종류 추가는 Leader 승인, 빼기·변경·secrets는 사람 승인 후 "
-                                   "등록 담당이 update_contract로 반영해요")
+                if not sig.startswith("pending:"):
+                    self.incident(mid, "홈의 module.toml에서 계약(accepts·secrets·id)이 바뀌었어요 — 다시 등록 전까지 "
+                                       "등록된 계약으로 동작해요. 받는 종류 추가는 Leader 승인, 빼기·변경·secrets는 사람 승인 후 "
+                                       "등록 담당이 update_contract로 반영해요")
         new = dict(snap)
         new["run"] = dict(live["run"], secrets=snap["run"]["secrets"])
         new["timers"] = live["timers"]
