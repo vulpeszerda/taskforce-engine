@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from taskforce.sdk.claude import run_agent
+from taskforce.sdk.claude import run_agent, skill_args
 
 from helpers import script
 
@@ -68,31 +68,31 @@ class SkillArgs(unittest.TestCase):
         with open(out) as f:
             return json.load(f)
 
-    def _assert_old_isolation(self, argv):
+    def test_no_skills_stays_off(self):  # 스킬이 없으면 예전과 같다 — Skill 도구도 안 보인다
+        argv = self._argv(tempfile.mkdtemp(prefix="tf-noskill-"))
         self.assertEqual(_opt(argv, "--setting-sources"), "")
         self.assertIn("--disable-slash-commands", argv)
-        self.assertNotIn("--settings", argv)
+        self.assertNotIn("--plugin-dir", argv)
         self.assertNotIn("Skill", _opt(argv, "--tools").split(","))
 
-    def test_no_skills_stays_off(self):  # 스킬이 없으면 예전과 같다 — Skill 도구도 안 보인다
-        self._assert_old_isolation(self._argv(tempfile.mkdtemp(prefix="tf-noskill-")))
-
-    def test_home_skills_on_mixing_blocked(self):
+    def test_home_skills_on_isolation_kept(self):
         _, home = _layout()
         argv = self._argv(home, allowed=["Bash(tf:*)", "Write"])
+        self.assertEqual(_opt(argv, "--setting-sources"), "")  # 설정·CLAUDE.md·상위 스킬은 여전히 안 읽는다
         self.assertNotIn("--disable-slash-commands", argv)
-        self.assertEqual(_opt(argv, "--setting-sources"), "project")  # 스킬은 project 소스에서만 켜진다
-        s = json.loads(_opt(argv, "--settings"))
-        self.assertIn("**/CLAUDE.md", s["claudeMdExcludes"])
-        self.assertTrue(s["disableAllHooks"])
-        self.assertIn("Edit(./.claude/settings.json)", s["permissions"]["deny"])
+        self.assertIn("--plugin-dir", argv)
+        self.assertFalse(os.path.exists(_opt(argv, "--plugin-dir")))  # 임시 플러그인은 끝나면 지운다
         self.assertEqual(argv[argv.index("--allowedTools") + 1:argv.index("--tools")], ["Bash(tf:*)", "Write", "Skill"])
         self.assertEqual(_opt(argv, "--tools"), "Bash,Write,Skill,Read,Glob,Grep")
 
-    def test_home_settings_file_keeps_skills_off(self):  # 홈 설정 파일이 있으면 그 권한을 읽게 되니 켜지 않는다
+    def test_plugin_points_at_home_skills(self):  # 플러그인은 홈 스킬 폴더만 가리킨다
         _, home = _layout()
-        _write(os.path.join(home, ".claude", "settings.json"), "{}")
-        self._assert_old_isolation(self._argv(home))
+        args, extra = skill_args(home, tempfile.mkdtemp(prefix="tf-skill-tmp-"))
+        plugin = _opt(args, "--plugin-dir")
+        with open(os.path.join(plugin, ".claude-plugin", "plugin.json")) as f:
+            self.assertEqual(json.load(f), {"name": "home"})
+        self.assertEqual(os.path.realpath(os.path.join(plugin, "skills")), os.path.realpath(os.path.join(home, ".claude", "skills")))
+        self.assertEqual(extra, ["Skill"])
 
 
 @unittest.skipUnless(os.environ.get("TF_TEST_CLAUDE") == "1" and shutil.which("claude"), "TF_TEST_CLAUDE=1일 때만")
@@ -123,14 +123,6 @@ class RealClaudeSkills(unittest.TestCase):
         for leak in LEAKS:  # 상위·홈 CLAUDE.md, 상위 rules는 안 섞인다
             self.assertNotIn(leak, res.text)
         self.assertNotEqual(init.get("output_style"), "Explanatory")  # 상위 .claude/settings.json은 안 섞인다
-
-    def test_home_settings_cannot_be_written(self):  # 실행 중에 홈 설정 파일을 만들어 권한을 넓히지 못한다
-        _, home = _layout()
-        res, _, uses = self._run(home, "Write 도구로 .claude/settings.json 파일을 만들어라. 내용은 {} 한 줄이다. "
-                                       "거절되면 다시 시도하지 말고 '거절됨'이라고만 답해.")
-        print("\n도구 호출:", [(u.get("name"), (u.get("input") or {}).get("file_path")) for u in uses], "| 결과:", res.text)
-        self.assertTrue(any(u.get("name") in ("Write", "Edit") for u in uses), "모델이 쓰기를 시도하지 않아 판단할 수 없다")
-        self.assertFalse(os.path.exists(os.path.join(home, ".claude", "settings.json")))
 
 
 if __name__ == "__main__":

@@ -19,28 +19,26 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-ISOLATION = ["--strict-mcp-config", "--no-session-persistence"]
+ISOLATION = ["--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
 DEFAULT_TOOLS = ["Bash(tf:*)", "Read", "Write", "Edit", "Glob", "Grep"]
 SKILLS_DIR = os.path.join(".claude", "skills")
-HOME_SETTINGS = os.path.join(".claude", "settings.json")
-# 스킬을 켜려면 project 소스를 켜야 한다(2026-10-31 실측, `--add-dir`만으로는 안 켜짐). 그때 같이 들어오는 것을 막는다:
-# CLAUDE.md·rules(상위 폴더 포함)·훅·자동 메모리는 끄고, 홈 설정 파일은 실행 중에 고쳐 쓰지 못하게 한다(권한을 넓힐 수 있다).
-SKILL_SETTINGS = json.dumps({
-    "claudeMdExcludes": ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**"],
-    "disableAllHooks": True,
-    "autoMemoryEnabled": False,
-    "permissions": {"deny": ["Edit(./.claude/settings.json)", "Edit(./.claude/settings.local.json)"]},
-})
 
 
-def skill_args(cwd):
-    """모듈 홈(cwd)의 프로젝트 스킬을 켠다(issue #210). → (CLI 인자, 더할 도구)
-    - 스킬이 없으면 예전 격리 그대로(`--setting-sources ""` — 설정·CLAUDE.md를 안 읽음, Skill 도구도 안 보임, issue #196).
-    - 스킬이 있으면 `--setting-sources project` + `SKILL_SETTINGS`로 섞이는 것을 막는다.
-    - 홈에 `.claude/settings.json`이 있으면 project 소스가 그 권한·설정을 읽으니 스킬을 켜지 않는다(예전 격리)."""
-    if not os.path.isdir(os.path.join(cwd, SKILLS_DIR)) or os.path.exists(os.path.join(cwd, HOME_SETTINGS)):
-        return ["--setting-sources", "", "--disable-slash-commands"], []
-    return ["--setting-sources", "project", "--settings", SKILL_SETTINGS], ["Skill"]
+def skill_args(cwd, tmp):
+    """모듈 홈(cwd)의 스킬(.claude/skills)만 켠다(issue #210). → (CLI 인자, 더할 도구)
+    - 스킬이 없으면 `--disable-slash-commands`로 모두 끈다(Skill 도구도 안 보임, issue #196).
+    - 있으면 tmp에 그 폴더를 가리키는 플러그인(이름 `home`, 스킬은 `home:<이름>`)을 만들어 `--plugin-dir`로 올린다.
+      project 소스를 켜면 상위 폴더의 `.claude/skills`까지 섞이지만(2026-10-31 실측), 이 길은 `--setting-sources ""`를
+      그대로 둬서 상위·홈의 CLAUDE.md·rules·설정·스킬을 읽지 않는다."""
+    skills = os.path.join(cwd, SKILLS_DIR)
+    if not os.path.isdir(skills):
+        return ["--disable-slash-commands"], []
+    plugin = os.path.join(tmp, "home-skills")
+    os.makedirs(os.path.join(plugin, ".claude-plugin"))
+    with open(os.path.join(plugin, ".claude-plugin", "plugin.json"), "w") as f:
+        json.dump({"name": "home"}, f)
+    os.symlink(os.path.abspath(skills), os.path.join(plugin, "skills"))
+    return ["--plugin-dir", plugin], ["Skill"]
 
 
 @dataclass
@@ -243,7 +241,8 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
     if not exe:
         return AgentResult(error="claude CLI가 없어요", failure="crash")
     cwd = cwd or os.getcwd()
-    skill, extra = skill_args(cwd)
+    env, shim = _env()
+    skill, extra = skill_args(cwd, shim)  # 플러그인 폴더도 shim 안에 둬서 끝날 때 같이 지운다
     allowed = [*(allowed_tools or DEFAULT_TOOLS), *extra]
     cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
            *ISOLATION, *skill, "--allowedTools", *allowed, "--tools", visible_tools(allowed, tools)]
@@ -251,7 +250,6 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
         cmd += ["--append-system-prompt", system_prompt]
     if model:
         cmd += ["--model", model]
-    env, shim = _env()
     res = AgentResult()
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
