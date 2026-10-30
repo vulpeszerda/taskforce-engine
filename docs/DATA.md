@@ -132,8 +132,10 @@
   | `rewakes` | 두 번째부터의 꺼냄(블로커 해소·재시도로 다시 돈 수) |
   | `outcomes` | 끝난 상태별 수 + `run_failed`(실패한 실행 수) |
   | `rejected` | 보내기 거절(`ticket.rejected`)의 이유별 수 — 형식·권한 거절이 여기 |
+  | `usage` | 기간 안에 끝난 실행(`run.ended`)의 수(`runs`)와 실행 요약 `usage`의 합 — `input_tokens`·`output_tokens`·`cache_read_input_tokens`·`cache_creation_input_tokens`·`cost_usd`·`turns`. `failed`는 실패(한도 포함)로 끝난 실행의 수·비용(issue #195) |
 
-  `groups`는 `run_min`이 큰 순서, `total`은 받은 수·run_min·거절 합계.
+  실행은 처리한 첫 티켓(`summary.handled`)의 받는 쪽·종류에 묶는다(기간 전에 만든 티켓이어도). 티켓이 없는 실행은 (모듈, `kind` = `null`)로.
+  `groups`는 `run_min`이 큰 순서, `total`은 받은 수·run_min·거절·usage 합계.
 
 ## 4. 실행 요약 (모듈 → 엔진, stdout 마지막 줄, 선택)
 
@@ -141,6 +143,8 @@
 {"handled":["T-000123"],"note":"한 줄 메모","usage":{"agent":"claude","input_tokens":12000,"output_tokens":3400}}
 ```
 - `usage`는 선택이다. 1단계는 모으기만 하고 막지 않는다(T-0061) — SDK 러너가 채운다.
+  claude 러너는 `input_tokens`·`output_tokens`·`cache_read_input_tokens`·`cache_creation_input_tokens`·`cost_usd`·`turns`와,
+  CLI가 모델별로 나눠 주면 `models`(모델 → 같은 토큰 칸·`cost_usd`, 하위 에이전트 몫 포함)를 남긴다(issue #195).
 - `model`(선택, issue #194): 그 실행이 실제로 쓴 모델. SDK 러너가 agent.toml `[models]`(받는 종류별) → `model` → `TF_AGENT_MODEL` 순서로 고르고,
   아무것도 없으면 `null`(CLI 기본)이다. `run.ended`의 `summary`에 그대로 남는다.
 - 실패했을 때(선택, issue #46): `failure` = 실패 종류 `quota`(사용량 한도)·`auth`(인증)·`network`·`stall`(멈춤)·`crash`·`other`,

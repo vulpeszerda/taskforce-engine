@@ -1,7 +1,11 @@
 """흐름 지표 tf observe --stats(issue #179) — 관찰 기록을 받는 쪽·종류별 대기·처리 시간·run_min·거절로 집계한다."""
+import json
+import os
 import unittest
 
 from taskforce.core import TFError
+from taskforce.runner import Runner
+from taskforce.sdk.claude import AgentResult, _consume
 
 from helpers import module, project
 
@@ -51,7 +55,61 @@ class FlowStats(unittest.TestCase):
         rej = next(g for g in r["groups"] if g["kind"] == "build")
         self.assertEqual(rej["received"], 0)
         self.assertEqual(sum(rej["rejected"].values()), 1)
-        self.assertEqual(r["total"], {"received": 3, "run_min": 9.0, "rejected": 1})
+        self.assertEqual({k: r["total"][k] for k in ("received", "run_min", "rejected")},
+                         {"received": 3, "run_min": 9.0, "rejected": 1})
+
+    def run_end(self, mid, code, summary, ticket=None):
+        rid = f"R-{len(self.e.store.db.execute('SELECT id FROM runs').fetchall()) + 1:06d}"
+        with self.e.store.tx() as db:
+            db.execute("INSERT INTO runs(id,module,mode,token_hash,started_at,status) VALUES(?,?,?,?,?,?)",
+                       (rid, mid, "oneshot", rid, self.now, "running"))
+        if ticket:
+            self.e.take("/" + mid, ticket, run_id=rid)
+        self.runner._end(rid, mid, code, summary)
+
+    def test_usage(self):
+        """run.ended의 usage를 처리한 티켓의 받는 쪽·종류로 합하고, 실패한 실행 몫은 따로(issue #195)."""
+        self.runner = Runner(self.e, "unix:/nowhere")
+        os.makedirs(os.path.join(self.e.dir, "runs"), exist_ok=True)
+        self.at(0)
+        old = self.e.send("/Leader", "/ST", "recall", {})
+        self.at(10)
+        a = self.e.send("/Leader", "/ST", "recall", {})
+        since = self.e.observe("/Leader")[-1]["at"]
+        u = {"agent": "claude", "input_tokens": 10, "output_tokens": 20, "cache_read_input_tokens": 1000,
+             "cache_creation_input_tokens": 300, "cost_usd": 1.25, "turns": 4}
+        self.run_end("ST", 0, {"handled": [a], "usage": u}, ticket=a)
+        self.run_end("ST", 1, {"handled": [a], "usage": dict(u, cost_usd=0.5), "failure": "quota"})
+        self.run_end("ST", 0, {"handled": [old], "usage": u})          # 기간 전에 만든 티켓도 그 종류로
+        self.run_end("AU", 0, {"usage": dict(u, turns=True)})        # 티켓 없음 → (모듈, None), bool은 세지 않음
+        self.run_end("AU", 1, None)                                   # 요약 없이 죽은 실행
+
+        r = self.e.flow_stats("/AU", since=since)
+        st = next(g for g in r["groups"] if g["to"] == "/ST")
+        self.assertEqual(st["usage"], {"runs": 3, "input_tokens": 30, "output_tokens": 60,
+                                       "cache_read_input_tokens": 3000, "cache_creation_input_tokens": 900,
+                                       "cost_usd": 3.0, "turns": 12, "failed": {"runs": 1, "cost_usd": 0.5}})
+        au = next(g for g in r["groups"] if g["to"] == "/AU" and g["kind"] is None)
+        self.assertEqual((au["usage"]["runs"], au["usage"]["turns"], au["usage"]["failed"]), (2, 0, {"runs": 1, "cost_usd": 0}))
+        self.assertEqual(r["total"]["usage"]["runs"], 5)
+        self.assertEqual(r["total"]["usage"]["cost_usd"], 4.25)
+        self.assertEqual(r["total"]["usage"]["failed"], {"runs": 2, "cost_usd": 0.5})
+
+    def test_claude_usage_fields(self):
+        """claude CLI 결과에서 cache_creation과 모델별 몫(modelUsage)을 옮긴다(issue #195)."""
+        res = AgentResult()
+        _consume(json.dumps({"type": "result", "result": "ok", "total_cost_usd": 2.0, "num_turns": 3,
+                             "usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 3,
+                                       "cache_creation_input_tokens": 4},
+                             "modelUsage": {"claude-opus-5-5": {"inputTokens": 1, "outputTokens": 2, "cacheReadInputTokens": 3,
+                                                                "cacheCreationInputTokens": 4, "costUSD": 1.5},
+                                            "claude-haiku-4-5": {"inputTokens": 5, "costUSD": 0.5}}}), res)
+        self.assertEqual(res.usage["cache_creation_input_tokens"], 4)
+        self.assertEqual(res.usage["models"]["claude-opus-5-5"]["cost_usd"], 1.5)
+        self.assertEqual(res.usage["models"]["claude-haiku-4-5"]["input_tokens"], 5)
+        res = AgentResult()
+        _consume(json.dumps({"type": "result", "result": "ok", "usage": {}}), res)
+        self.assertNotIn("models", res.usage)
 
     def test_window_and_permission(self):
         self.at(0)
