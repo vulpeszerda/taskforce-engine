@@ -102,6 +102,7 @@
 | `ticket.progress` | ticket · by (한 줄 내용은 싣지 않음 — 티켓의 `progress`·log에서 읽는다) |
 | `ticket.note` | ticket · thread_seq · author · note_type(`note`·`error`) · first_line(첫 줄, 120자까지 — 전문은 저장소의 thread). `system`·`progress` 항목은 이미 같은 사건(`ticket.transition`·`ticket.progress` 등)이 있어 내지 않는다(issue #46) |
 | `blocker.resolved` | ticket · blocker · outcome |
+| `blocker.human_wait` | ticket · path — 기다리던 블로커가 (건너서) 사람 결정(@up) 뒤에 섬. 그 티켓 스레드에도 system 노트(issue #176) |
 | `run.started` · `run.ended` · `run.lost` | run · module · (exit_code · summary · reason). 실패한 `run.ended`에는 failure(실행 요약의 실패 종류) · error(메시지 앞 200자)도 |
 | `run.timeout` · `run.start_failed` | run · module · reason (timeout) |
 | `timer.fired` | module · name |

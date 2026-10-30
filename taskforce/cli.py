@@ -479,6 +479,8 @@ def tf_main(argv=None):
                       + (" · 같은 근거(approval·refs)" if s["same_basis"] else ""), file=sys.stderr)
         elif a.cmd in ("block", "unblock"):
             r = c.call(a.cmd, id=a.id, blocker=a.blocker)
+            if isinstance(r, dict) and r.get("warning"):  # 사람 결정 뒤의 블로커(issue #176)
+                print(r["warning"], file=sys.stderr)
         elif a.cmd == "amend":
             r = c.call("amend", id=a.id, **text_fields(a), priority=a.priority,
                        refs=None if a.refs is None else lst(a.refs) or [],

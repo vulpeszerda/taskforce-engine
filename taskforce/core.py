@@ -1276,14 +1276,63 @@ class Engine:
         return tid
 
     def _add_blocker(self, db, t, blocker_id):
+        """블로커를 건다. blocker_id가 건너서 사람 결정(@up)을 기다리면 그 경고 문구를 돌려준다(issue #176)."""
+        already = self._human_wait_path(t["id"])  # 이미 사람 결정을 기다리던 티켓이면 위쪽은 앞서 알렸다
         db.execute("INSERT OR IGNORE INTO blockers(ticket_id,blocker_id) VALUES(?,?)", (t["id"], blocker_id))
+        hp = self._human_wait_path(blocker_id)
+        # 블로커 자신이 사람 결정이면(Leader의 escalate 등) 일부러 기다리는 것 — 건너서 기다릴 때만 거는 쪽에 경고
+        warning = (f"경고: {' → '.join(hp)} → @up 사람 결정 대기 — 끝남이 아니라 결과물만 필요하면 블로커로 걸지 마세요"
+                   if hp and len(hp) > 1 else None)
         if t["status"] == "doing":  # 블로커를 걸면 내려놓는다(INTERFACE 4절)
             db.execute("UPDATE tickets SET status='todo', run_id=NULL, updated_at=? WHERE id=?", (self.clock(), t["id"]))
             self.event("ticket.transition", ticket=t["id"], **{"from": "doing", "to": "todo"}, by="@engine",
                        reason="blocker")
-            self.system_note(t["id"], f"블로커 {blocker_id}가 걸려 내려놓음(doing → todo) — 그 티켓이 끝나면 다시 와요")
+            self.system_note(t["id"], f"블로커 {blocker_id}가 걸려 내려놓음(doing → todo) — 그 티켓이 끝나면 다시 와요"
+                             + (f"\n{warning}" if warning else ""))
         else:
-            self.system_note(t["id"], f"블로커 {blocker_id}가 걸림")
+            self.system_note(t["id"], f"블로커 {blocker_id}가 걸림" + (f"\n{warning}" if warning else ""))
+        if hp and not already:  # 이 블로커로 t가 사람 결정 뒤에 섰다 — t를 기다리던 티켓들에 알린다
+            for w, path in self._waiters(t["id"]):
+                self.system_note(w, f"기다리는 블로커가 사람 결정 뒤에 섰어요: {' → '.join(path + hp)} → @up — "
+                                    "끝남이 아니라 결과물만 필요했다면 블로커를 풀고(tf unblock) 따로 받으세요")
+                self.event("blocker.human_wait", ticket=w, path=path + hp)
+        return warning
+
+    def _human_wait_path(self, start):
+        """start부터 풀리지 않은 블로커를 따라(자기 자신 포함) 열린 @up·@up:AU 티켓에 닿으면 그 경로(issue #176)."""
+        prev, queue = {start: None}, [start]
+        while queue:
+            cur = queue.pop(0)
+            c = self.store.ticket(cur)
+            if c and c["to_addr"] in ("@up", "@up:AU") and c["status"] not in TERMINAL:
+                path = []
+                while cur is not None:
+                    path.append(cur)
+                    cur = prev[cur]
+                return path[::-1]
+            for nxt in self.store.open_blockers(cur):
+                if nxt not in prev:
+                    prev[nxt] = cur
+                    queue.append(nxt)
+        return None
+
+    def _waiters(self, tid):
+        """tid를 (건너서도) 기다리는 열린 티켓과 그 경로 [w, …, tid] — tid 자신은 빼고."""
+        prev, queue, out = {tid: None}, [tid], []
+        while queue:
+            cur = queue.pop(0)
+            for r in self.store.db.execute(
+                    "SELECT ticket_id FROM blockers WHERE blocker_id=? AND resolved_at IS NULL", (cur,)).fetchall():
+                w = r["ticket_id"]
+                if w not in prev:
+                    prev[w] = cur
+                    queue.append(w)
+                    path, x = [], w
+                    while x is not None:
+                        path.append(x)
+                        x = prev[x]
+                    out.append((w, path))
+        return out
 
     # ------------------------------------------------------------------ 진행 스레드 (issue #46)
     def _thread(self, tid, author, type_, text, notify=False):
@@ -1454,9 +1503,12 @@ class Engine:
                     raise TFError(f"{blocker}는 이미 끝나서 블로커로 걸 수 없어요")
                 if path := self._blocker_path(blocker, tid):  # 잠금 안에서 검사 — 동시에 서로 걸어도 늦은 쪽이 거절된다
                     raise TFError(f"거절: 고리가 생김 {' → '.join([tid] + path)} — 서로 기다리면 둘 다 다시 돌지 않아요")
-                self._add_blocker(db, t, blocker)
+                warning = self._add_blocker(db, t, blocker)
             self.event("ticket.changed", ticket=tid, by=actor, fields={"blocker_added": blocker})
-        return self.store.ticket_full(tid)
+        out = self.store.ticket_full(tid)
+        if warning:  # 막지 않고 알린다 — 사람 결정을 정말 기다려야 할 때도 있다(issue #176)
+            out["warning"] = warning
+        return out
 
     def _blocker_path(self, start, goal):
         """start가 풀리지 않은 블로커를 따라(직접이든 건너서든) goal을 기다리면 그 경로 [start, …, goal](issue #168)."""
