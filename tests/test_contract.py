@@ -218,6 +218,38 @@ class Contract(unittest.TestCase):
         self.assertEqual((a, sa, sb), (first, "cancelled", "todo"))
         self.assertIn("/AR", self.e.store.ticket(b)["body"])
 
+    def test_start_applies_schema_changes_from_core_pack(self):  # issue #221
+        import json
+        import shutil
+        import tempfile
+        packs = tempfile.mkdtemp(prefix="tf-packs-")
+        self.e.PACKS_DIR = packs
+        old = {"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}}}
+        pack, _ = module(packs, "SG", ["sig", "own", "gone"], schemas={k: json.dumps(old) for k in ("sig", "own", "gone")})
+        self.e.install(pack)
+        shutil.move(pack, os.path.join(packs, "SG"))
+        pack, home = os.path.join(packs, "SG"), self.e.home("SG")
+        self.assertEqual(self.e.sync_pack_contracts(), {})        # 처음에는 지금 팩을 기록만 한다
+        own = dict(old, required=[])                             # 모듈이 일부러 다르게 둔 종류
+        self._write(home, "schemas/own.json", json.dumps(own))
+        self.e.update_contract("/DV", "SG", self._decision(False, mid="SG"))
+        new = dict(old, required=["a", "b"])
+        for k in ("sig", "own"):
+            self._write(pack, f"schemas/{k}.json", json.dumps(new))
+        self.assertEqual(self.e.sync_pack_contracts(), {"SG": ["sig"]})
+        acc = self.e.store.module("SG")["manifest"]["accepts"]
+        self.assertEqual((acc["sig"], acc["own"], acc["gone"]), (new, own, old))
+        with open(os.path.join(home, "schemas", "sig.json")) as f:
+            self.assertEqual(json.load(f), new)
+        t, = self.e.store.db.execute("SELECT id FROM tickets WHERE to_addr='/Leader' AND kind='incident' "
+                                     "AND data LIKE '%pack_contract%'").fetchall()
+        self.assertIn("/SG: sig", self.e.store.ticket_full(t["id"])["body"])
+        self.assertEqual(self.e.sync_pack_contracts(), {})        # 같은 팩이면 다시 하지 않는다
+        self._write(home, "schemas/gone.json", json.dumps(dict(old, required=[])))  # 홈에 등록 전 고침이 있으면
+        self._write(pack, "schemas/gone.json", json.dumps(new))
+        self.assertEqual(self.e.sync_pack_contracts(), {})        # 모듈의 고침을 덮지 않는다
+        self.assertEqual(self.e.store.module("SG")["manifest"]["accepts"]["gone"], old)
+
     # --- 설치된 모듈의 코드 갱신(issue #26) ---
     def _write(self, base, rel, text):
         p = os.path.join(base, rel)
