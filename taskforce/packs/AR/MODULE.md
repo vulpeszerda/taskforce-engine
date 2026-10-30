@@ -16,3 +16,5 @@
 ## 새 모듈 팩의 모양
 - module.toml(interface = "taskforce/1") · schemas/<kind>.json — 모든 모듈은 improve를 받는다.
 - CHARTER.md(R&R — 설치 때 등록본이 되고 모듈은 못 고침) · RULES.md(모듈 규칙) · GOALS.md(목표) · MODULE.md(플레이북).
+- MODULE.md는 맨 앞에 페르소나(누구이고, 무엇을 중히 여기고, 어떻게 판단하는지)를 두고, 절차·안전 장치는 정말 필요한 것만 쓴다.
+  매 실행 통째로 다시 읽히므로 짧을수록 싸다(issue #205).

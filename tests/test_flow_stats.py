@@ -79,9 +79,9 @@ class FlowStats(unittest.TestCase):
         since = self.e.observe("/Leader")[-1]["at"]
         u = {"agent": "claude", "input_tokens": 10, "output_tokens": 20, "cache_read_input_tokens": 1000,
              "cache_creation_input_tokens": 300, "cost_usd": 1.25, "turns": 4}
-        self.run_end("ST", 0, {"handled": [a], "usage": u}, ticket=a)
+        self.run_end("ST", 0, {"handled": [a], "usage": u, "prompt_chars": 100}, ticket=a)
         self.run_end("ST", 1, {"handled": [a], "usage": dict(u, cost_usd=0.5), "failure": "quota"})
-        self.run_end("ST", 0, {"handled": [old], "usage": u})          # 기간 전에 만든 티켓도 그 종류로
+        self.run_end("ST", 0, {"handled": [old], "usage": u, "prompt_chars": 150})  # 기간 전에 만든 티켓도 그 종류로
         self.run_end("AU", 0, {"usage": dict(u, turns=True)})        # 티켓 없음 → (모듈, None), bool은 세지 않음
         self.run_end("AU", 1, None)                                   # 요약 없이 죽은 실행
 
@@ -95,6 +95,8 @@ class FlowStats(unittest.TestCase):
         self.assertEqual(r["total"]["usage"]["runs"], 5)
         self.assertEqual(r["total"]["usage"]["cost_usd"], 4.25)
         self.assertEqual(r["total"]["usage"]["failed"], {"runs": 2, "cost_usd": 0.5})
+        # 모듈별 시스템 프롬프트 크기의 기간 첫 값·마지막 값 — 값이 없는 실행은 건너뛴다(issue #205)
+        self.assertEqual(r["prompt_chars"], {"/ST": {"first": 100, "last": 150}})
 
     def test_claude_usage_fields(self):
         """claude CLI 결과에서 cache_creation과 모델별 몫(modelUsage)을 옮긴다(issue #195)."""
