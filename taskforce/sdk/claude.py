@@ -198,8 +198,20 @@ def _env():
     return env, shim
 
 
+READ_TOOLS = ["Read", "Glob", "Grep"]  # 허락 없이 쓰는 읽기 도구 — tools를 안 줘도 늘 보인다
+
+
+def visible_tools(allowed_tools, tools=None):
+    """claude에 보일 도구(--tools). 도구 설명은 매 턴 다시 읽히니 쓰는 것만 보인다(issue #196).
+    tools를 주면 그대로("default"면 전부), 없으면 allowed_tools의 도구 이름 + 읽기 도구 — Agent·웹·지연 도구는 빠진다."""
+    if tools:
+        return ",".join(tools)
+    names = [t.split("(", 1)[0].strip() for t in allowed_tools]
+    return ",".join(dict.fromkeys(names + READ_TOOLS))
+
+
 def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None, stall_timeout=600,
-              claude="claude"):
+              claude="claude", tools=None):
     """에이전트 한 번 실행. stall_timeout초 동안 출력이 없으면 멈춘 것으로 보고 끊는다."""
     if q := quota_left():  # 같은 계정의 다른 모듈·인스턴스가 이미 한도를 봤다 — 띄우지 않고 그 시각까지 쉰다(issue #149)
         return AgentResult(error=f"사용량 한도 중이라 claude를 띄우지 않았어요(공용 한도 파일): {q[1]}", failure="quota",
@@ -208,7 +220,8 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
     if not exe:
         return AgentResult(error="claude CLI가 없어요", failure="crash")
     cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-           *ISOLATION, "--allowedTools", *(allowed_tools or DEFAULT_TOOLS)]
+           *ISOLATION, "--allowedTools", *(allowed_tools or DEFAULT_TOOLS),
+           "--tools", visible_tools(allowed_tools or DEFAULT_TOOLS, tools)]
     if system_prompt:
         cmd += ["--append-system-prompt", system_prompt]
     if model:

@@ -369,6 +369,7 @@ def tf_main(argv=None):
     for n in ("next", "claim", "inbox", "backlog", "dir", "alive"):
         sub.add_parser(n)
     sub.add_parser("rules").add_argument("module", nargs="?")  # 다른 모듈 기준은 Leader·AU만
+    sub.add_parser("guide")  # 매 턴 프롬프트에서 줄인 모듈 안내 전문(issue #196)
     sub.add_parser("timers").add_argument("module", nargs="?")  # issue #146
     sub.add_parser("wait").add_argument("--timeout", type=float, default=20)
     for n in ("take", "show"):
@@ -437,6 +438,10 @@ def tf_main(argv=None):
                 raise APIError(f"첨부 {x!r}: 파일이 없고 sha256:<해시>도 아니에요")
         return out or None
 
+    if a.cmd == "guide":  # 엔진에 묻지 않는다
+        from .sdk.agent_module import TF_GUIDE_MORE
+        print(TF_GUIDE_MORE)
+        return 0
     try:
         c = Client()
         if a.cmd in ("next", "claim", "inbox", "backlog", "alive"):
