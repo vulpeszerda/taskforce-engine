@@ -3,13 +3,15 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from taskforce.runner import BACKOFF_BASE, TEMPFAIL, Runner
 from taskforce.sdk import agent_module
-from taskforce.sdk.claude import RESET_MARGIN, AgentResult, classify, quota_left, retry_after, run_agent
+from taskforce import dashboard
+from taskforce.sdk.claude import RESET_MARGIN, AgentResult, classify, claude_quota, quota_left, retry_after, run_agent
 
 from helpers import module, project, script
 
@@ -241,6 +243,69 @@ class SharedQuota(unittest.TestCase):
         res = run_agent("x", claude=self.exe)
         self.assertEqual((res.failure, res.retry_after), ("quota", None))
         self.assertFalse(os.path.exists(self.path))
+
+
+FAKE_STREAM = """
+#!{py}
+for line in {lines!r}:
+    print(line)
+"""
+
+
+class UsageState(unittest.TestCase):
+    """claude CLI의 rate_limit_event 줄에서 정해 둔 칸만 모아 human board의 claude_quota로 내보낸다(issue #186)."""
+
+    def setUp(self):
+        self.old = {k: os.environ[k] for k in ("TASKFORCE_CLAUDE_QUOTA", "TASKFORCE_CLAUDE_USAGE")}
+        d = tempfile.mkdtemp(prefix="tf-usage-")
+        self.quota = os.environ["TASKFORCE_CLAUDE_QUOTA"] = os.path.join(d, "q.json")
+        self.usage = os.environ["TASKFORCE_CLAUDE_USAGE"] = os.path.join(d, "u.json")
+        self.dir = tempfile.mkdtemp(prefix="tf-claude-")
+
+    def tearDown(self):
+        os.environ.update(self.old)
+
+    def run_stream(self, *events):
+        lines = [json.dumps(e) for e in events] + [json.dumps({"type": "result", "result": "끝"})]
+        return run_agent("x", claude=script(self.dir, "fake-claude", FAKE_STREAM.format(py=sys.executable, lines=lines)))
+
+    def event(self, kind, **info):
+        return {"type": "rate_limit_event", "session_id": "비밀아님", "uuid": "u-1",
+                "rate_limit_info": {"rateLimitType": kind, "isUsingOverage": False, **info}}
+
+    def test_keeps_only_fixed_fields_per_window(self):
+        res = self.run_stream(self.event("five_hour", status="allowed", resetsAt=1793359200, utilization=0.62),
+                              self.event("seven_day", status="allowed_warning", resetsAt=1793900000))
+        self.assertTrue(res.ok)
+        with open(self.usage) as f:
+            saved = json.load(f)["windows"]
+        self.assertEqual(set(saved), {"five_hour", "seven_day"})
+        for w in saved.values():
+            self.assertEqual(set(w), {"type", "status", "utilization", "resets_at", "at"})  # 원문 칸(session_id 등)은 없다
+        self.assertEqual((saved["five_hour"]["utilization"], saved["five_hour"]["resets_at"]), (0.62, 1793359200))
+        self.assertIsNone(saved["seven_day"]["utilization"])  # 오지 않으면 null
+
+        self.run_stream(self.event("five_hour", status="rejected", resetsAt=1793359200, utilization=1.0))
+        got = {w["type"]: w for w in claude_quota()["windows"]}
+        self.assertEqual((got["five_hour"]["status"], got["seven_day"]["status"]), ("rejected", "allowed_warning"))
+
+    def test_old_cli_without_event_leaves_board_empty(self):
+        self.run_stream()
+        self.assertFalse(os.path.exists(self.usage))
+        self.assertIsNone(claude_quota())
+        e = project()[1]
+        self.assertIsNone(dashboard.board(e)["claude_quota"])
+
+    def test_board_has_limited_until_without_seen(self):
+        with open(self.quota, "w") as f:
+            json.dump({"until": time.time() + 600, "seen": "You've hit your session limit 원문"}, f)
+        q = dashboard.board(project()[1])["claude_quota"]
+        self.assertEqual(q["windows"], [])
+        self.assertAlmostEqual(q["limited_until"], time.time() + 600, delta=5)
+        self.assertNotIn("session limit", json.dumps(q))
+        with open(self.quota, "w") as f:
+            json.dump({"until": time.time() - 1, "seen": "지난 한도"}, f)
+        self.assertIsNone(claude_quota())
 
 
 if __name__ == "__main__":

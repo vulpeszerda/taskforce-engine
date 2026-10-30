@@ -9,6 +9,7 @@ os.environ["TASKFORCE_NODES"] = os.path.join(tempfile.mkdtemp(prefix="tf-nodes-"
 os.environ.pop("TF_NODE", None)
 # 테스트가 사람의 claude 사용량 한도 공용 파일(~/.cache/taskforce/claude-quota.json)을 읽거나 쓰지 않게(issue #149)
 os.environ["TASKFORCE_CLAUDE_QUOTA"] = os.path.join(tempfile.mkdtemp(prefix="tf-quota-"), "claude-quota.json")
+os.environ["TASKFORCE_CLAUDE_USAGE"] = os.path.join(tempfile.mkdtemp(prefix="tf-usage-"), "claude-usage.json")  # issue #186
 
 
 def project():
