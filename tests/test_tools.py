@@ -56,6 +56,11 @@ class ShorterPrompt(unittest.TestCase):
         self.assertIn("tf guide", TF_GUIDE)
         self.assertLess(len(TF_GUIDE), 2600)
 
+    def test_gates_format_in_guide(self):  # 기본 안내가 권하는 [gates]의 형식이 tf guide에 있다(issue #217)
+        self.assertIn("[gates]", TF_GUIDE)
+        for s in ("[gates]", "TF_TICKET_ID", "300초", '["sh", "-c"', "exit_code"):
+            self.assertIn(s, TF_GUIDE_MORE)
+
     def test_tf_guide(self):
         buf = io.StringIO()
         with redirect_stdout(buf):

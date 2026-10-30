@@ -54,7 +54,7 @@ TF_GUIDE = """
 - 모듈 목록과 받는 종류: tf dir · 너에게 적용되는 규칙(이미 위에 넣어 줌): tf rules
 - (Leader·AU) 관찰 기록: tf observe [--since ISO시각] [--type 접두어] · 흐름 지표: tf observe --stats · 티켓 열람: tf show <id>
 - 판단이 위임 범위를 넘으면 Leader에게 decision 티켓을 보낸다.
-- 아래 줄인 것(홈의 계약·R&R 바꾸는 절차, 병렬 점검표, 안을 나누는 중첩)의 전문: tf guide
+- 아래 줄인 것(홈의 계약·R&R 바꾸는 절차, 병렬 점검표, [gates] 형식, 안을 나누는 중첩)의 전문: tf guide
 반드시 이 티켓을 done 하거나 drop 하거나 블로커를 걸고 끝내라.
 
 ## 너의 홈 (= 지금 작업 디렉터리)
@@ -78,6 +78,19 @@ TF_GUIDE_MORE = """## 병렬로 할 때 — 공용 자원 점검(issue #152·#15
   · 잠금(lock) · 한 곳에서만 쓰기(나머지는 읽기만). 대안이 없으면 차례로 한다.
   `concurrency`를 2 이상으로 두면 MODULE.md에 점검표(자원 | 동시에 쓰면 생기는 일 | 대책)로 적어 둔다.
 - 오래 걸린 티켓은 왜인지(차례로 해서·기다려서·재시도) 한 줄 note로 남기고, 줄일 방법이 있으면 홈 글을 고쳐 쓰거나 improve로 제안한다.
+
+## 사전 확인 — [gates](issue #120·#217)
+판단이 필요 없는 확인(바뀐 것이 있나 등)을 claude 전에 명령으로 돌려, 할 일이 없으면 claude 없이 끝낸다.
+- 홈의 `agent.toml`에 `[gates]` 표를 둔다. 키 = 받는 종류, 값 = 명령 배열(`["prog", "arg", ...]`).
+  셸을 거치지 않으므로 `|`·`&&`가 필요하면 `["sh", "-c", "..."]`로 쓰거나 스크립트 파일을 부른다.
+- 명령이 받는 것: 표준 입력에 프롬프트와 같은 티켓 보기 JSON(id·kind·title·body·data 등), 환경 변수 `TF_TICKET_ID`.
+  작업 디렉터리는 홈, 제한 시간 300초.
+- 종료 코드 0 → claude 없이 done. 결과는 "사전 확인(<명령>): 할 일 없음" + 출력(stdout+stderr) 끝 2000자.
+- 0이 아님(실행 실패·시간 초과 포함) → 평소처럼 claude가 처리하고, 티켓 보기에 `gate` = `{command, exit_code, output}`(출력 끝 8000자)이 붙는다.
+```toml
+[gates]
+compact = ["python3", "gates/compact_check.py"]   # 바뀐 것이 없으면 exit 0
+```
 
 ## 너의 홈을 바꾸는 법
 - **R&R(CHARTER.md)은 네가 못 고친다.** 홈에서 고쳐도 엔진은 등록본을 쓰고 Leader에게 알린다.
