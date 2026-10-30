@@ -245,7 +245,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `note(id, text)` | 진행 스레드에 글 이어 쓰기 — 그 티켓의 주인·보낸 쪽만(사람은 어느 티켓이든), 여러 줄, 최대 4000자. 끝난 티켓에도 쓸 수 있다. 관찰 기록에 `ticket.note`(작성자·종류·첫 줄만)(`tf note <id> "<글>"`, issue #46) |
 | `logs(run)` | 실행 로그 전문(stdout·stderr, 아주 길면 끝부분) — 그 실행의 모듈·그 층 Leader·AU만(`tf logs <R-…>`, 사람은 `taskforce logs <project> <R-…>`) |
 | `done(id, result, attachments?)` · `drop(id, reason)` | 끝내기 · 포기 — result는 마크다운, 첫 줄은 한 문장 요약(`tf done <id> --result-file <파일>`도 된다) |
-| `block(id, ticket)` · `unblock(id, ticket)` | 이미 있는 티켓을 블로커로 걸기 · 풀기 |
+| `block(id, ticket)` · `unblock(id, ticket)` | 이미 있는 티켓을 블로커로 걸기 · 풀기. 고리가 생기면 거절(issue #168). `ticket`이 블로커를 따라 건너서 사람 결정(@up)을 기다리면 걸되 결과에 `warning`(기다림 경로)을 붙이고 CLI가 stderr에 보인다(issue #176) |
 | `send(to, kind, title, body, data?, blocks?, priority?, attachments?, deadline?)` | 보내기(`to`의 매니페스트로 kind 검사, data를 schema로 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에. CLI: `tf send /DV engine-fix --title "…" --body-file note.md --data '{"issue": 94}'`(`--body-file -`이면 표준 입력). CLI는 만든 뒤 `similar`로 겹침을 물어 stderr에 경고한다(막지 않음, issue #174) |
 | `similar(id)` | 같은 trace·받는 주소·kind로 앞서 나가 아직 열려 있거나 30분 안에 끝난 티켓 목록(`id`·`status`·`from`·`same_basis` = `data.approval`이 같거나 refs가 겹침) — `get`과 같은 사람만 |
 | `escalate(title, body, data?, blocks?)` | `send(@up, decision, …)`의 줄임 — Leader만 |

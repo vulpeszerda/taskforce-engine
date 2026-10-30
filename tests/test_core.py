@@ -125,6 +125,32 @@ class Blockers(Base):
         self.e.block("/Leader", c, a)  # 고리가 끊기면 걸 수 있다
         self.assertEqual(self.e.store.open_blockers(c), [a])
 
+    def system_notes(self, tid):
+        return [x["text"] for x in self.e.store.thread(tid) if x["type"] == "system"]
+
+    def test_human_wait_warns(self):  # issue #176 — 세 모듈 교착: 캡처 → 시안 → 결정 → 사람
+        d = self.e.send("/Leader", "/DV", "build", {})
+        u = self.e.send("/Leader", "/ST", "record", {})
+        r = self.e.block("/DV", d, u)  # 아직 사람 결정에 막히지 않음
+        self.assertNotIn("warning", r)
+        l = self.e.send("/ST", "/Leader", "decision", {}, blocks=u)
+        self.assertFalse(any("사람 결정" in n for n in self.system_notes(d)))
+        up = self.e.send("/Leader", "@up", "decision", {}, blocks=l)  # 나중에 사람 결정 뒤에 섬
+        self.assertFalse(any("경고" in n for n in self.system_notes(l)))  # 직접 escalate는 일부러 기다림
+        for w in (d, u):
+            self.assertTrue(any(f"{l} → {up} → @up" in n for n in self.system_notes(w)), w)
+        self.assertTrue(any(f"{d} → {u} → {l} → {up}" in n for n in self.system_notes(d)))
+        with open(self.e.events_path) as f:
+            self.assertEqual(f.read().count("blocker.human_wait"), 2)
+        self.e.send("/Leader", "@up", "decision", {}, blocks=l)  # 이미 사람 결정 뒤 — 다시 알리지 않음
+        with open(self.e.events_path) as f:
+            self.assertEqual(f.read().count("blocker.human_wait"), 2)
+        d2 = self.e.send("/Leader", "/DV", "build", {})
+        r = self.e.block("/DV", d2, u)  # 걸 때 이미 막혀 있음 — 걸되 경고
+        self.assertEqual(r["warning"].split(" — ")[0], f"경고: {u} → {l} → {up} → @up 사람 결정 대기")
+        self.assertEqual(self.e.store.open_blockers(d2), [u])
+        self.assertTrue(any("경고" in n for n in self.system_notes(d2)))
+
     def test_block_concurrent_mutual(self):  # 두 실행이 동시에 서로를 걸어도 하나만 받아들인다
         import threading
         a, b = self.leader_tickets(2)
