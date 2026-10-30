@@ -120,6 +120,20 @@
 | `human.via_hub` | via(`hub`, 또는 `taskforce human --via <이름>`의 이름) · action(answer·send·cancel·note·pause·resume) · ticket · module · user(허브 로그인 — 비밀번호면 `password`, Cloudflare Access면 이메일 / `--user` 값). 다른 창구를 거친 사람 처리 — 대시보드 허브(issue #49)·명령줄을 부르는 다른 프로그램(issue #79) |
 
 - 내용(body·result)은 기록하지 않는다 — 크기·비밀 노출을 피하고, 필요하면 티켓 ID로 저장소에서 읽는다.
+- **흐름 지표**(issue #179): `tf observe --stats [--since ISO] [--until ISO]`(Leader·AU, API `flow(since?, until?)`)는 이 기록을
+  받는 쪽·종류별로 집계해 돌려준다. 기간 안에 만들어진 티켓만 센다(시간은 분).
+
+  | 칸 | 뜻 |
+  |---|---|
+  | `received` · `open` | 받은 수 · 아직 안 끝난 수 |
+  | `wait_min` (p50·p90·n) | 생성 → 첫 꺼냄(`todo → doing`) |
+  | `lead_min` (p50·p90·n) | 생성 → 끝(done·dropped·cancelled) |
+  | `run_min` | `doing`에 머문 시간의 합 |
+  | `rewakes` | 두 번째부터의 꺼냄(블로커 해소·재시도로 다시 돈 수) |
+  | `outcomes` | 끝난 상태별 수 + `run_failed`(실패한 실행 수) |
+  | `rejected` | 보내기 거절(`ticket.rejected`)의 이유별 수 — 형식·권한 거절이 여기 |
+
+  `groups`는 `run_min`이 큰 순서, `total`은 받은 수·run_min·거절 합계.
 
 ## 4. 실행 요약 (모듈 → 엔진, stdout 마지막 줄, 선택)
 
