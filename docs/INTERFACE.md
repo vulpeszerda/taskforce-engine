@@ -77,7 +77,8 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
 - **매니페스트는 계약과 내부로 나뉜다(T-0094)** — 엔진은 깨울 때마다 홈의 `module.toml`을 다시 읽는다.
   - **내부**(`run`·`timers`·`prefix`): 바로 반영(`prefix`는 새 티켓부터). 모듈이 자기 실행 방식·내부 구조(taskforce 중첩 포함)를 다시 등록 없이 스스로 바꾼다.
   - **계약**(`accepts`·`secrets`·`id`): 등록값을 쓴다. 홈에서 바꾸면 그 층 Leader에 incident가 가고, 승인 후 등록 담당(DV)이 반영한다 —
-    **받는 종류 추가는 Leader 승인, 빼기·형식 변경·secrets는 사람 승인**. 엔진이 차이와 승인 티켓(done 된 decision, `data.module`)을 기계적으로 확인한다. `id`는 바꿀 수 없다(새 모듈로 설치).
+    **받는 종류 추가와 필수 칸 빼기는 Leader 승인, 받는 종류 빼기·그 밖의 형식 변경·secrets는 사람 승인**(issue #178, 사람 결정 UP-33).
+    필수 칸 빼기 = 스키마에서 `required` 목록만 줄고 다른 것은 그대로인 변경 — 받던 데이터를 모두 계속 받으므로 완화다. 칸 추가·타입·enum 변경은 넓어지더라도 사람 승인이다. 엔진이 차이와 승인 티켓(done 된 decision, `data.module`)을 기계적으로 확인한다. `id`는 바꿀 수 없다(새 모듈로 설치).
 - **승인 티켓 조건**(`--approval`, issue #133): 모든 명령에 공통으로 ① `kind` = `decision` ② `status` = `done` ③ `data.module`에 대상 모듈이 들어 있음(모듈 하나, 쉼표 목록 `"AU, LN"` 또는 배열 — 여러 모듈을 한 티켓으로 승인할 수 있다, issue #163).
   ④ 누가 답해야 하는지는 명령·변경마다 다르다. 사람 승인 = `@up`으로 올라가 사람이 done 한 decision. Leader 승인 = 그 층 Leader가 받아 done 한 decision(사람 승인도 된다). report나 Leader가 done 한 decision은 사람 승인이 아니다.
 
@@ -85,7 +86,7 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
   |---|---|
   | `tf install <팩>` (새 설치) | 사람 |
   | `tf install <팩> --upgrade` | 코드만 바뀌면 Leader · 계약이 바뀌면 `update-contract`와 같음 · 팩 `CHARTER.md`가 등록본과 다르면 `data.charter`도 |
-  | `tf update-contract <모듈>` | 받는 종류 추가만이면 Leader · 빼기·형식 변경·secrets면 사람 · `summary`·`version`(계약 밖 소개 값)만 바뀌어도 이 명령으로 반영, Leader(issue #140) |
+  | `tf update-contract <모듈>` | 받는 종류 추가·필수 칸 빼기만이면 Leader(issue #178) · 받는 종류 빼기·그 밖의 형식 변경·secrets면 사람 · `summary`·`version`(계약 밖 소개 값)만 바뀌어도 이 명령으로 반영, Leader(issue #140) |
   | `tf update-charter <모듈>` | Leader + `data.charter`(Leader 자신의 R&R은 사람) — 2-2절 |
   | `tf uninstall <모듈>` | 사람 |
 

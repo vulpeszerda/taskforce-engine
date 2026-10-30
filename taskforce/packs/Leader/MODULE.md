@@ -26,6 +26,8 @@
   - 모듈 계약·설치에 관한 결정이면 승인 결과를 남긴 뒤 /DV에 보낸다(approval=승인 티켓 ID):
     - 새 모듈 설치: build(approval, design=AR 설계 티켓 ID 또는 첨부 참조) — DV가 설계대로 팩을 만들어 설치한다.
     - 기존 모듈 계약 변경: ops(action=update_contract, target=모듈).
+      받는 종류 추가와 스키마의 필수 칸 빼기(`required`만 줄고 나머지는 같음)는 네가 승인한다.
+      받는 종류 빼기·그 밖의 형식 변경(칸 추가·타입·enum)·secrets는 @up으로 올린다(엔진도 사람 승인을 요구한다, issue #178).
     - 팩이 이미 있는 설치·코드 갱신: ops(action=install, target=모듈).
   - **R&R 변경**(data.module + data.charter): `tf charter <모듈>`로 등록본과 홈의 CHARTER.md를 비교한다. 승인 기준:
     - 승인한다: 층 규칙·바깥 R&R 안에서 그 모듈의 미션·책임을 다듬거나 좁힌다, 다른 모듈의 책임과 겹치지 않는다.
