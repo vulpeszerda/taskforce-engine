@@ -913,6 +913,60 @@ class Engine:
                              {"module": ", ".join(sorted(warns)), "reason": title, "kind": "schema_missing"})
         return warns
 
+    def sync_pack_contracts(self):
+        """엔진 시작 때 — 코어 팩에서 바뀐 받는 형식을 엔진이 홈과 등록본에 함께 반영한다(issue #221).
+        모듈마다 지난번에 본 팩의 형식(meta pack_contract:<ID>)과 지금 팩을 종류별로 비교해, 팩이 바꾼 종류 가운데
+        모듈이 팩을 그대로 따르던 것(등록본 = 지난 팩, 홈 = 등록본, 홈의 스키마 경로 = 팩)만 팩의 스키마 파일을 홈에 복사하고 등록한다.
+        종류 추가·빼기·secrets와 모듈이 일부러 다르게 둔 종류는 건드리지 않는다(기존 승인 절차). 처음에는 지금 팩을 기록만 한다.
+        반영했으면 Leader에 incident 하나로 알린다."""
+        applied = {}
+        for m in self.store.modules():
+            mid, src = m["id"], os.path.join(self.PACKS_DIR, m["id"])
+            try:
+                pack, live = mf.load(os.path.join(src, "module.toml")), mf.load(os.path.join(m["root"], "module.toml"))
+                ppath, hpath = self._schema_paths(src), self._schema_paths(m["root"])
+            except (OSError, mf.ManifestError):
+                continue
+            now = {k: v for k, v in pack["accepts"].items() if k not in {t["name"] for t in pack["timers"]}}
+            base = self.store.meta_get(f"pack_contract:{mid}")
+            if base == now:
+                continue
+            with self.store.tx():
+                self.store.meta_set(f"pack_contract:{mid}", now)
+            if base is None:
+                continue
+            reg = m["manifest"]["accepts"]
+            kinds = sorted(k for k in now if k in base and k in reg and now[k] != base[k] and reg[k] == base[k]
+                           and live["accepts"].get(k) == reg[k] and ppath.get(k) and hpath.get(k) == ppath[k])
+            if not kinds:
+                continue
+            for k in kinds:
+                shutil.copy2(os.path.join(src, ppath[k]), os.path.join(m["root"], hpath[k]))
+            new = dict(m["manifest"], accepts={**reg, **{k: now[k] for k in kinds}})
+            with self.lock, self.store.tx() as db:
+                db.execute("UPDATE modules SET manifest=? WHERE id=?", (json.dumps(new, ensure_ascii=False), mid))
+            self.event("module.contract_updated", module=mid, by="@engine", approval=None, source="pack",
+                       changed=kinds, schema_warnings=self.schema_warnings(new))
+            applied[mid] = kinds
+        if applied:
+            self._changed()
+            if self._mod(self.cfg["leader"]):
+                title = f"코어 팩에서 바뀐 받는 형식을 모듈 {len(applied)}개에 반영했다"
+                body = ("tf의 코어 팩이 받는 형식(스키마)을 바꿨고, 아래 모듈은 그 종류를 팩 그대로 쓰고 있었어요. "
+                        "엔진이 팩의 스키마 파일을 홈에 복사하고 등록본도 맞췄어요 — 승인·등록 절차는 필요 없어요(issue #221).\n\n"
+                        + "".join(f"- /{mid}: {', '.join(ks)}\n" for mid, ks in applied.items())
+                        + "\n모듈이 일부러 다르게 둔 종류, 종류 추가·빼기는 반영하지 않았어요 — 필요하면 기존 절차로 해요.\n")
+                self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
+                                 {"module": ", ".join(applied), "reason": title, "kind": "pack_contract"})
+        return applied
+
+    @staticmethod
+    def _schema_paths(root):
+        """module.toml의 받는 종류 → 스키마 파일 경로(홈 기준 상대 경로)."""
+        with open(os.path.join(root, "module.toml"), "rb") as f:
+            raw = tomllib.load(f)
+        return {a["kind"]: os.path.normpath(a["schema"]) for a in raw.get("accepts", []) if a.get("kind") and a.get("schema")}
+
     PACKS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "packs")
 
     @classmethod

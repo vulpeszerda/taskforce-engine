@@ -198,6 +198,7 @@ class Service:
         self.e.event("engine.started", layer=self.e.cfg["layer"], hooks=len(self.e.hooks.specs) if self.e.hooks else 0,
                      **({"by": prev["by"], "reason": prev["reason"]} if prev else {}))
         self.e.upgrade_started()  # 업그레이드 재시작이었으면 engine.upgraded(issue #122)
+        self.e.sync_pack_contracts()  # 코어 팩이 바꾼 받는 형식을 팩 그대로 쓰던 모듈에 반영(issue #221)
         self.e.check_schemas()  # 받는 형식 안 적힌 모듈이 있으면 Leader에 incident(issue #206)
         node_every = max(beat, self.e.cfg["heartbeat"])
         self._node(nodes.register, node_every)  # 노드 목록에 스스로 올린다 — 루트도 안쪽 층도(issue #78)
