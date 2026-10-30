@@ -141,6 +141,8 @@
 {"handled":["T-000123"],"note":"한 줄 메모","usage":{"agent":"claude","input_tokens":12000,"output_tokens":3400}}
 ```
 - `usage`는 선택이다. 1단계는 모으기만 하고 막지 않는다(T-0061) — SDK 러너가 채운다.
+- `model`(선택, issue #194): 그 실행이 실제로 쓴 모델. SDK 러너가 agent.toml `[models]`(받는 종류별) → `model` → `TF_AGENT_MODEL` 순서로 고르고,
+  아무것도 없으면 `null`(CLI 기본)이다. `run.ended`의 `summary`에 그대로 남는다.
 - 실패했을 때(선택, issue #46): `failure` = 실패 종류 `quota`(사용량 한도)·`auth`(인증)·`network`·`stall`(멈춤)·`crash`·`other`,
   `error` = 에러 메시지(최대 2000자). SDK가 나누고, 엔진은 판단 없이 잡고 있던 티켓 스레드의 `error` 항목과 `run.ended`에 옮긴다.
   ```json

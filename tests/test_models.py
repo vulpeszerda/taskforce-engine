@@ -1,0 +1,53 @@
+"""받는 종류별 모델(issue #194) — agent.toml [models]가 그 종류의 model을 덮어쓰고, 쓴 모델을 실행 요약에 남긴다."""
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+from taskforce.sdk import agent_module
+from taskforce.sdk.claude import AgentResult
+
+
+class FakeClient:
+    ticket = None
+
+    def call(self, op, **kw):
+        return FakeClient.ticket if op == "claim" else {"text": ""}
+
+
+class Models(unittest.TestCase):
+    def run_main(self, kind, toml, env=None):
+        root = tempfile.mkdtemp()
+        with open(os.path.join(root, "agent.toml"), "w") as f:
+            f.write(toml)
+        FakeClient.ticket = {"id": "M-1", "kind": kind, "title": "t", "data": {}}
+        seen = []
+
+        def agent(prompt, **kw):
+            seen.append(kw["model"])
+            return AgentResult(ok=True, text="끝")
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"TF_MODULE_ROOT": root, **(env or {})}), \
+                mock.patch.object(agent_module, "Client", FakeClient), \
+                mock.patch.object(agent_module, "run_agent", agent), redirect_stdout(out):
+            agent_module.main()
+        return seen[0], json.loads(out.getvalue().splitlines()[-1])["model"]
+
+    def test_kind_override(self):
+        self.assertEqual(self.run_main("report", 'model = "opus"\n[models]\nreport = "haiku"\n'), ("haiku", "haiku"))
+
+    def test_other_kind_uses_module_model(self):
+        self.assertEqual(self.run_main("build", 'model = "opus"\n[models]\nreport = "haiku"\n'), ("opus", "opus"))
+
+    def test_no_model_falls_back_to_env_then_cli_default(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("TF_AGENT_MODEL", None)
+            self.assertEqual(self.run_main("build", '[models]\nreport = "haiku"\n'), (None, None))
+        self.assertEqual(self.run_main("build", "", {"TF_AGENT_MODEL": "sonnet"}), ("sonnet", "sonnet"))
+
+
+if __name__ == "__main__":
+    unittest.main()
