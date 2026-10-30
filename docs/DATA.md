@@ -158,7 +158,7 @@
 | `ops` | DV | `action` · `target` | — |
 | `record` | ST | `facts[]` · `source` | `tags[]` |
 | `recall` | ST | `query` | `scope` — 결과는 조회 팩 첨부 |
-| `signal` | LN | `subject`(티켓 참조) · `type`(result/feedback/retro) | `note` |
+| `signal` | LN | `type`(result/feedback/retro) | `subject`(티켓 참조) · `note` |
 | (구독 이름) | 구독한 모듈 | — | `scheduled_at`(엔진이 채움) |
 
 ## 6. 사람 창구의 답변 형식 (1단계)

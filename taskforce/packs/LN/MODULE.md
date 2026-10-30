@@ -3,7 +3,7 @@
 미션·결정권·금지는 R&R(CHARTER.md), 지킬 것은 RULES.md, 목표는 GOALS.md에 있다(엔진이 쌓아서 앞에 넣어 준다).
 
 ## 받는 종류별로
-- **signal** (subject = 원 티켓 · type = result/feedback/retro · note): notes/signals.md에 쌓는다. 같은 신호가 반복되면 배울 점이다.
+- **signal** (type = result/feedback/retro · 선택: subject = 원 티켓, note — subject가 없으면 티켓 title로): notes/signals.md에 쌓는다. 같은 신호가 반복되면 배울 점이다.
   - 받을 때 첨부·refs(근거 티켓)에서 학습에 필요한 요점도 함께 옮겨 적는다.
     LN은 남의 티켓을 `tf show`로 열 수 없고, 닫힌 티켓의 첨부는 보존 정리로 지워질 수 있다 — learn 때는 이 장부만으로 판단할 수 있어야 한다.
   - **보류함**: note 첫 줄이 `보류: <다시 볼 조건>`이면(Leader의 개선 제안 판정) notes/on-hold.md에도
