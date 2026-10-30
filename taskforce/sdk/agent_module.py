@@ -57,7 +57,7 @@ TF_GUIDE = """
   줄일 방법이 있으면 MODULE.md에 반영하거나 improve로 제안한다.
 - 다른 모듈 목록과 받는 종류: tf dir
 - 너에게 적용되는 규칙(층 규칙·R&R·너의 규칙·목표를 쌓은 것, 이미 위에 넣어 줌): tf rules
-- (Leader·AU) 같은 층의 관찰 기록: tf observe [--since ISO시각] [--type 접두어] · 티켓 열람: tf show <id>
+- (Leader·AU) 같은 층의 관찰 기록: tf observe [--since ISO시각] [--type 접두어] · 흐름 지표(받는 쪽·종류별 대기·처리 시간·run_min·거절): tf observe --stats [--since …] [--until …] · 티켓 열람: tf show <id>
 - 판단이 위임 범위를 넘으면 Leader에게 decision 티켓을 보낸다.
 반드시 이 티켓을 done 하거나 drop 하거나 블로커를 걸고 끝내라.
 

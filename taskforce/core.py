@@ -1699,6 +1699,75 @@ class Engine:
                 out.append(ev)
         return out[-int(limit):]
 
+    def flow_stats(self, actor, since=None, until=None):
+        """흐름 지표(issue #179) — 관찰 기록을 받는 쪽·종류별로 집계한다. 권한은 observe와 같다.
+        기간(since ≤ at < until) 안에 만들어진 티켓만 센다. 시간은 분.
+        대기 = 생성 → 첫 꺼냄(todo → doing) · 처리 = 생성 → 끝(done·dropped·cancelled)
+        · run_min = doing에 머문 시간의 합 · rewakes = 두 번째부터의 꺼냄(블로커 해소·재시도)
+        · outcomes = 끝난 상태와 실패한 실행 수 · rejected = 보내기 거절(ticket.rejected)의 이유별 수."""
+        if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
+            raise TFError("관찰 기록은 그 층의 Leader·AU만 볼 수 있어요")
+        groups, tickets = {}, {}
+
+        def grp(to, kind):
+            to = to if to.startswith(("/", "@")) else "/" + to
+            return groups.setdefault((to, kind), {
+                "to": to, "kind": kind, "received": 0, "open": 0, "wait": [], "lead": [], "run_sec": 0.0,
+                "rewakes": 0, "outcomes": {}, "rejected": {}})
+
+        def ts(at):
+            return datetime.datetime.strptime(at, "%Y-%m-%dT%H:%M:%S%z").timestamp()
+
+        for ev in self.observe(actor, since, limit=10 ** 9):
+            if until and ev.get("at", "") >= until:
+                continue
+            typ = ev.get("type")
+            if typ == "ticket.rejected":
+                g = grp(str(ev.get("to")), ev.get("kind"))
+                g["rejected"][ev.get("reason", "")] = g["rejected"].get(ev.get("reason", ""), 0) + 1
+            elif typ == "ticket.created":
+                g = grp(ev["to"], ev["kind"])
+                g["received"] += 1
+                tickets[ev["ticket"]] = {"g": g, "at": ts(ev["at"]), "starts": 0, "doing": None, "end": False}
+            elif typ == "ticket.transition" and ev.get("ticket") in tickets:
+                t, now = tickets[ev["ticket"]], ts(ev["at"])
+                g = t["g"]
+                if t["doing"] is not None and ev.get("from") == "doing":
+                    g["run_sec"] += now - t["doing"]
+                    t["doing"] = None
+                if ev.get("to") == "doing":
+                    if t["starts"] == 0:
+                        g["wait"].append(now - t["at"])
+                    else:
+                        g["rewakes"] += 1
+                    t["starts"] += 1
+                    t["doing"] = now
+                elif ev.get("to") in TERMINAL:
+                    g["lead"].append(now - t["at"])
+                    g["outcomes"][ev["to"]] = g["outcomes"].get(ev["to"], 0) + 1
+                    t["end"] = True
+                elif ev.get("reason") in ("run failed", "run tempfail"):
+                    g["outcomes"]["run_failed"] = g["outcomes"].get("run_failed", 0) + 1
+        for t in tickets.values():
+            t["g"]["open"] += not t["end"]
+
+        def pct(xs, p):
+            xs = sorted(xs)
+            return round(xs[max(0, -(-len(xs) * p // 100) - 1)] / 60, 1) if xs else None
+
+        out = []
+        for g in groups.values():
+            wait, lead, run_sec = g.pop("wait"), g.pop("lead"), g.pop("run_sec")
+            out.append({**g, "wait_min": {"p50": pct(wait, 50), "p90": pct(wait, 90), "n": len(wait)},
+                        "lead_min": {"p50": pct(lead, 50), "p90": pct(lead, 90), "n": len(lead)},
+                        "run_min": round(run_sec / 60, 1)})
+        out.sort(key=lambda g: (-g["run_min"], -g["received"], g["to"], str(g["kind"])))
+        return {"since": since, "until": until,
+                "total": {"received": sum(g["received"] for g in out),
+                          "run_min": round(sum(g["run_min"] for g in out), 1),
+                          "rejected": sum(sum(g["rejected"].values()) for g in out)},
+                "groups": out}
+
     def has_work(self, mid):
         return self.next("/" + mid) is not None
 
