@@ -248,6 +248,10 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 **격리 실측(2026-10-28)**: 옵션 없이 돌린 claude는 상위 폴더 CLAUDE.md의 지시를 따랐고, `--setting-sources "" --strict-mcp-config --disable-slash-commands`를 주면
 상위 CLAUDE.md·사용자 전역 설정을 읽지 않았다. `--bare`는 구독 인증(OAuth)을 쓰지 못해 쓰지 않는다.
 
+**스킬(issue #210)**: 모듈 홈에 `.claude/skills/<이름>/SKILL.md`가 있으면 그 홈만 `--add-dir`로 넘기고 `Skill` 도구를 더한다
+(`--disable-slash-commands`는 뺀다). 설정·CLAUDE.md 격리(`--setting-sources ""`)는 그대로다. 스킬이 없으면 예전과 같다.
+홈 스킬을 읽고 상위 CLAUDE.md·스킬은 안 섞이는지는 `TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_skills`로 확인한다.
+
 ## 모듈 홈 = 모듈 디렉터리
 
 `taskforce install <project> <pack>`(경로 또는 코어 팩 이름)이 팩(원본 틀)을 `.taskforce/homes/<ID>/`로 복사해 홈을 만든다 — 홈은 프로젝트 버전 관리 밖(`.gitignore`).

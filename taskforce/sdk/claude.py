@@ -2,6 +2,7 @@
 
 격리(2026-10-28 실측): `--setting-sources ""`를 주면 상위 폴더 CLAUDE.md·사용자 전역 설정을 읽지 않는다
 (대조: 옵션 없이 돌리면 상위 CLAUDE.md의 지시가 섞인다). `--bare`는 구독 인증(OAuth)을 못 써서 쓰지 않는다.
+모듈 홈의 `.claude/skills/`는 `skill_args`가 따로 켠다(issue #210).
 """
 import json
 import os
@@ -18,8 +19,18 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-ISOLATION = ["--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]
+ISOLATION = ["--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
 DEFAULT_TOOLS = ["Bash(tf:*)", "Read", "Write", "Edit", "Glob", "Grep"]
+SKILLS_DIR = os.path.join(".claude", "skills")
+
+
+def skill_args(cwd):
+    """모듈 홈(cwd)의 프로젝트 스킬만 켠다(issue #210). 설정 파일·CLAUDE.md는 계속 읽지 않고(`--setting-sources ""`),
+    홈을 `--add-dir`로 넘겨 그 안의 `.claude/skills/`만 읽힌다 — 상위 폴더의 스킬은 섞이지 않는다.
+    스킬이 없으면 예전처럼 끈다(Skill 도구 설명이 매 턴 읽히지 않게, issue #196). → (CLI 인자, 더할 도구)"""
+    if not os.path.isdir(os.path.join(cwd, SKILLS_DIR)):
+        return ["--disable-slash-commands"], []
+    return ["--add-dir", cwd], ["Skill"]
 
 
 @dataclass
@@ -221,16 +232,18 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
     exe = shutil.which(claude)
     if not exe:
         return AgentResult(error="claude CLI가 없어요", failure="crash")
+    cwd = cwd or os.getcwd()
+    skill, extra = skill_args(cwd)
+    allowed = [*(allowed_tools or DEFAULT_TOOLS), *extra]
     cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-           *ISOLATION, "--allowedTools", *(allowed_tools or DEFAULT_TOOLS),
-           "--tools", visible_tools(allowed_tools or DEFAULT_TOOLS, tools)]
+           *ISOLATION, *skill, "--allowedTools", *allowed, "--tools", visible_tools(allowed, tools)]
     if system_prompt:
         cmd += ["--append-system-prompt", system_prompt]
     if model:
         cmd += ["--model", model]
     env, shim = _env()
     res = AgentResult()
-    proc = subprocess.Popen(cmd, cwd=cwd or os.getcwd(), env=env, stdin=subprocess.DEVNULL,
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     old = _on_terminate()
     buf = b""
