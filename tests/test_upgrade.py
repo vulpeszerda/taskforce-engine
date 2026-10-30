@@ -256,6 +256,40 @@ class AutoUpgrade(unittest.TestCase):
         self.assertEqual((self.reinstalled, self.e.restart_request()), ([], None))
         self.assertFalse(events(self.e, "engine.upgraded"))
 
+    def incidents(self):
+        return self.e.store.db.execute("SELECT title, body FROM tickets WHERE kind='incident' AND to_addr='/Leader'"
+                                       ).fetchall()
+
+    def test_repeated_check_failure_sends_one_incident_until_success(self):  # issue #170
+        self.e.install("Leader")
+
+        def broken(url, ref):
+            raise upgrade.UpgradeError("커밋이 없어요")
+        with mock.patch.object(upgrade, "latest", broken):
+            for _ in range(Engine.UPGRADE_ALERT_AFTER - 1):
+                self.e._auto_upgrade()
+            self.assertEqual(self.incidents(), [])
+            for _ in range(5):
+                self.e._auto_upgrade()
+        inc = self.incidents()
+        self.assertEqual(len(inc), 1)
+        self.assertIn(f"{Engine.UPGRADE_ALERT_AFTER}회 연속", inc[0]["title"])
+        self.assertIn("커밋이 없어요", inc[0]["body"])
+        self.e._auto_upgrade()  # 성공하면 0으로
+        self.assertIsNone(self.e.store.meta_get("upgrade:failing"))
+        with mock.patch.object(upgrade, "latest", broken):
+            for _ in range(Engine.UPGRADE_ALERT_AFTER):
+                self.e._auto_upgrade()
+        self.assertEqual(len(self.incidents()), 2)
+
+    def test_install_failure_incident_counts_as_told(self):  # issue #170 — 설치 실패는 이미 알렸다
+        self.e.install("Leader")
+        self.head = NEW  # reinstall이 설치본을 바꾸지 않아 매번 설치 실패
+        for _ in range(Engine.UPGRADE_ALERT_AFTER):
+            self.e._auto_upgrade()
+        self.assertFalse(any("연속" in r["title"] for r in self.incidents()))
+        self.assertEqual(self.e.store.meta_get("upgrade:failing")["count"], Engine.UPGRADE_ALERT_AFTER)
+
     def test_bad_cron_rejected(self):
         with open(os.path.join(self.e.dir, "config.toml"), "a") as f:
             f.write('\n[upgrade]\ncron = "매일"\n')
