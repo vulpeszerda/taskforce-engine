@@ -1,0 +1,70 @@
+"""정기 audit 사전 확인(agent.toml [gates] — tf issue #120·#193·#197·#223).
+
+MODULE.md audit의 "먼저 새 근거가 있는지 본다"를 claude 없이 돌린다.
+지난 감사 뒤 사건 티켓·module.* 사건·실패한 실행이 모두 없으면 감사 기록을 남기고 종료 코드 0 → 엔진이 claude 없이 done.
+그 밖(근거 있음, @timer가 아님, 무엇이든 확실하지 않음)은 0이 아닌 코드 → claude가 평소대로 감사한다.
+"""
+import glob, json, os, re, subprocess, sys
+from datetime import datetime
+
+LIMIT = 1000
+STAMP = '감사 시각(다음 감사의 "지난 감사 시각"): '
+
+
+def observe(since, typ):
+    out = subprocess.run(["tf", "observe", "--since", since, "--type", typ, "--limit", str(LIMIT)],
+                         capture_output=True, text=True, timeout=120, check=True).stdout
+    evs = json.loads(out)
+    if len(evs) >= LIMIT:  # 잘렸을 수 있다 — 확실하지 않으면 claude에게
+        raise RuntimeError(f"{typ} {len(evs)}건 — 상한에 닿음")
+    return evs
+
+
+def last_audit_time():
+    best = None
+    for p in glob.glob("notes/audits/*-periodic.md"):
+        with open(p, encoding="utf-8") as f:
+            m = re.search("^" + re.escape(STAMP) + r"(\S+)", f.read(), re.M)
+        if m:
+            t = datetime.fromisoformat(m.group(1))
+            if best is None or t > best[0]:
+                best = (t, m.group(1))
+    if best is None:  # 첫 감사는 7일 전부터 넓게 본다 — claude 몫
+        raise RuntimeError("지난 감사 시각을 못 찾음")
+    return best[1]
+
+
+def main():
+    t = json.load(sys.stdin)
+    if t.get("from_addr") != "@timer":
+        print(f"from_addr {t.get('from_addr')} — @timer가 아님")
+        return 1
+    at = (t.get("data") or {}).get("scheduled_at")
+    if not at:
+        print("data.scheduled_at 없음")
+        return 1
+    since = last_audit_time()
+    me = os.environ.get("TF_ADDR", "/AU")
+    tickets = [e for e in observe(since, "ticket.created") if e.get("from") not in ("@timer", me)]
+    modules = observe(since, "module.")
+    failed = [e for e in observe(since, "run.ended") if e.get("exit_code") != 0]
+    if tickets or modules or failed:
+        print(f"새 근거 있음(since {since}): 티켓 {[e.get('ticket') for e in tickets]} · "
+              f"module.* {[e.get('type') for e in modules]} · 실패 실행 {[(e.get('run'), e.get('exit_code')) for e in failed]}")
+        return 1
+    os.makedirs("notes/audits", exist_ok=True)
+    path = f"notes/audits/{at[:10]}-{t['id']}-periodic.md"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(f"# 정기 감사 {t['id']} — 사전 확인 스크립트\n\n"
+                f"{STAMP}{at}\n"
+                f"새 근거 없음 — {since} 뒤 사건 티켓·module.* 사건·실패한 실행이 모두 없다. claude 실행 없음.\n")
+    print(f"새 근거 없음({since} 뒤 사건 티켓·module.*·실패 실행 0건) — {path}에 기록")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as ex:  # 무엇이든 실패하면 claude가 평소대로
+        print(f"사전 확인 실패: {ex!r}")
+        sys.exit(2)

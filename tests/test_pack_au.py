@@ -1,0 +1,75 @@
+"""코어 팩 AU의 정기 감사 사전 확인(issue #223) — 새 근거가 없을 때만 0, 그 밖은 claude에게 넘긴다."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+
+from taskforce.core import Engine
+
+AU = os.path.join(Engine.PACKS_DIR, "AU")
+LAST = "2026-10-31T00:00:00+00:00"
+TIMER = {"id": "AU-9", "from_addr": "@timer", "kind": "audit", "data": {"scheduled_at": "2026-10-31T12:00:00+00:00"}}
+
+
+class PackAUGate(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.home)
+        shutil.copytree(os.path.join(AU, "tools"), os.path.join(self.home, "tools"))
+        os.makedirs(os.path.join(self.home, "notes", "audits"))
+        with open(os.path.join(self.home, "notes", "audits", "2026-10-31-AU-8-periodic.md"), "w") as f:
+            f.write(f'# 정기 감사 AU-8\n\n감사 시각(다음 감사의 "지난 감사 시각"): {LAST}\n')
+        self.bin = os.path.join(self.home, "bin")
+        os.makedirs(self.bin)
+        self.events = {}
+
+    def gate(self, ticket=TIMER):
+        with open(os.path.join(self.home, "events.json"), "w") as f:
+            json.dump(self.events, f)
+        with open(os.path.join(self.bin, "tf"), "w") as f:  # 가짜 tf observe — --type별 사건, --since를 기록
+            f.write(f"#!{sys.executable}\nimport json, sys\na = sys.argv\n"
+                    f"open('since.txt', 'w').write(a[a.index('--since') + 1])\n"
+                    f"print(json.dumps(json.load(open('events.json')).get(a[a.index('--type') + 1], [])))\n")
+        os.chmod(os.path.join(self.bin, "tf"), 0o755)
+        with open(os.path.join(AU, "agent.toml"), "rb") as f:
+            cmd = tomllib.load(f)["gates"]["audit"]
+        env = {**os.environ, "PATH": self.bin + os.pathsep + os.environ["PATH"], "TF_ADDR": "/AU"}
+        return subprocess.run(cmd, cwd=self.home, input=json.dumps(ticket), capture_output=True, text=True, env=env)
+
+    def test_no_evidence_records_and_exits_0(self):
+        self.events = {"ticket.created": [{"from": "@timer", "ticket": "EW-1"}, {"from": "/AU", "ticket": "LN-1"}],
+                       "run.ended": [{"run": 1, "exit_code": 0}]}
+        g = self.gate()
+        self.assertEqual(g.returncode, 0, g.stdout)
+        with open(os.path.join(self.home, "since.txt")) as f:
+            self.assertEqual(f.read(), LAST)
+        with open(os.path.join(self.home, "notes", "audits", "2026-10-31-AU-9-periodic.md")) as f:  # 다음 감사의 시작점
+            self.assertIn('감사 시각(다음 감사의 "지난 감사 시각"): 2026-10-31T12:00:00+00:00', f.read())
+
+    def test_evidence_or_doubt_goes_to_claude(self):
+        for events in ({"ticket.created": [{"from": "/Leader", "ticket": "AU-7"}]},
+                       {"module.": [{"type": "module.rules_changed"}]},
+                       {"run.ended": [{"run": 2, "exit_code": 1}]},
+                       {"run.ended": [{"run": i, "exit_code": 0} for i in range(1000)]}):  # 상한에 닿음
+            self.events = events
+            g = self.gate()
+            self.assertNotEqual(g.returncode, 0, events)
+            self.assertFalse(os.path.exists(os.path.join(self.home, "notes", "audits", "2026-10-31-AU-9-periodic.md")))
+        self.events = {}
+        self.assertNotEqual(self.gate({**TIMER, "from_addr": "/Leader"}).returncode, 0)
+        shutil.rmtree(os.path.join(self.home, "notes"))  # 지난 감사 기록이 없으면 첫 감사 — claude가 7일 전부터
+        self.assertNotEqual(self.gate().returncode, 0)
+
+    def test_module_md_describes_gate(self):
+        with open(os.path.join(AU, "MODULE.md")) as f:
+            text = f.read()
+        for s in ("tools/audit-gate.py", "gate.output", '감사 시각(다음 감사의 "지난 감사 시각"): '):
+            self.assertIn(s, text)
+
+
+if __name__ == "__main__":
+    unittest.main()
