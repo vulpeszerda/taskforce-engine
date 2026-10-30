@@ -2,6 +2,7 @@
 
 격리(2026-10-28 실측): `--setting-sources ""`를 주면 상위 폴더 CLAUDE.md·사용자 전역 설정을 읽지 않는다
 (대조: 옵션 없이 돌리면 상위 CLAUDE.md의 지시가 섞인다). `--bare`는 구독 인증(OAuth)을 못 써서 쓰지 않는다.
+모듈 홈에 `.claude/skills/`가 있을 때의 격리는 `skill_args`가 정한다(issue #210).
 """
 import json
 import os
@@ -18,8 +19,26 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-ISOLATION = ["--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]
+ISOLATION = ["--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
 DEFAULT_TOOLS = ["Bash(tf:*)", "Read", "Write", "Edit", "Glob", "Grep"]
+SKILLS_DIR = os.path.join(".claude", "skills")
+
+
+def skill_args(cwd, tmp):
+    """모듈 홈(cwd)의 스킬(.claude/skills)만 켠다(issue #210). → (CLI 인자, 더할 도구)
+    - 스킬이 없으면 `--disable-slash-commands`로 모두 끈다(Skill 도구도 안 보임, issue #196).
+    - 있으면 tmp에 그 폴더를 가리키는 플러그인(이름 `home`, 스킬은 `home:<이름>`)을 만들어 `--plugin-dir`로 올린다.
+      project 소스를 켜면 상위 폴더의 `.claude/skills`까지 섞이지만(2026-10-31 실측), 이 길은 `--setting-sources ""`를
+      그대로 둬서 상위·홈의 CLAUDE.md·rules·설정·스킬을 읽지 않는다."""
+    skills = os.path.join(cwd, SKILLS_DIR)
+    if not os.path.isdir(skills):
+        return ["--disable-slash-commands"], []
+    plugin = os.path.join(tmp, "home-skills")
+    os.makedirs(os.path.join(plugin, ".claude-plugin"))
+    with open(os.path.join(plugin, ".claude-plugin", "plugin.json"), "w") as f:
+        json.dump({"name": "home"}, f)
+    os.symlink(os.path.abspath(skills), os.path.join(plugin, "skills"))
+    return ["--plugin-dir", plugin], ["Skill"]
 
 
 @dataclass
@@ -221,16 +240,18 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
     exe = shutil.which(claude)
     if not exe:
         return AgentResult(error="claude CLI가 없어요", failure="crash")
+    cwd = cwd or os.getcwd()
+    env, shim = _env()
+    skill, extra = skill_args(cwd, shim)  # 플러그인 폴더도 shim 안에 둬서 끝날 때 같이 지운다
+    allowed = [*(allowed_tools or DEFAULT_TOOLS), *extra]
     cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-           *ISOLATION, "--allowedTools", *(allowed_tools or DEFAULT_TOOLS),
-           "--tools", visible_tools(allowed_tools or DEFAULT_TOOLS, tools)]
+           *ISOLATION, *skill, "--allowedTools", *allowed, "--tools", visible_tools(allowed, tools)]
     if system_prompt:
         cmd += ["--append-system-prompt", system_prompt]
     if model:
         cmd += ["--model", model]
-    env, shim = _env()
     res = AgentResult()
-    proc = subprocess.Popen(cmd, cwd=cwd or os.getcwd(), env=env, stdin=subprocess.DEVNULL,
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     old = _on_terminate()
     buf = b""
