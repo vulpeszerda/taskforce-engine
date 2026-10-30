@@ -4,6 +4,8 @@
 선택으로 agent.toml:
   allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write"]   # 기본은 tf + 파일 도구
   model = "sonnet"
+  [models]                                        # 받는 종류별 모델(issue #194) — 없는 종류는 위 model(없으면 CLI 기본)
+  report = "haiku"
   stall = "10m"
   thread_notes_max = 8000                         # 프롬프트에 넣는 내 note 전체 길이 상한(issue #135)
   [gates]                                         # 받는 종류별 사전 확인(issue #120) — 종료 코드 0이면 claude 없이
@@ -185,12 +187,13 @@ def main():
         rules = c.call("rules")["text"]
     except Exception:  # noqa: BLE001 — 규칙을 못 읽어도 일은 한다(옛 엔진 호환)
         rules = ""
+    model = (conf.get("models") or {}).get(t["kind"]) or conf.get("model") or os.environ.get("TF_AGENT_MODEL")
     res = run_agent(prompt, system_prompt=system_prompt(role, rules), cwd=os.environ.get("TF_HOME"),
-                    allowed_tools=conf.get("allowed_tools"),
-                    model=conf.get("model") or os.environ.get("TF_AGENT_MODEL"),
+                    allowed_tools=conf.get("allowed_tools"), model=model,
                     stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")
                     else float(os.environ.get("TF_AGENT_STALL", 600)))
-    summary = {"handled": [t["id"]], "note": (res.text or res.error)[:200], "usage": res.usage, "stalled": res.stalled}
+    summary = {"handled": [t["id"]], "note": (res.text or res.error)[:200], "usage": res.usage, "stalled": res.stalled,
+               "model": model}  # 실제로 쓴 모델(None = CLI 기본) — 엔진이 run.ended에 그대로 남긴다(issue #194)
     if not res.ok:  # 엔진이 이 두 값을 잡고 있던 티켓의 스레드(error)와 run.ended에 옮긴다(issue #46)
         summary.update(failure=res.failure or "other", error=res.error[-2000:])
         if res.retry_after:
