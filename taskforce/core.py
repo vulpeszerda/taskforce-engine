@@ -27,6 +27,7 @@ PRIORITIES = ("P0", "P1", "P2", "P3")
 TERMINAL = ("done", "dropped", "cancelled")
 PROGRESS_MAX = 200  # progress 한 줄 최대 길이(issue #37)
 NOTE_MAX = 4000  # 진행 스레드 항목 하나의 최대 길이(issue #46)
+SIMILAR_WINDOW = 1800  # tf send 겹침 경고: 이만큼(초) 안에 끝난 티켓도 본다(issue #174)
 ERROR_MAX = 2000  # 실행 실패 때 스레드에 싣는 에러 메시지 최대 길이
 LOG_MAX = 200_000  # 실행 로그 열람(run_logs) 때 stdout·stderr를 끝에서 이만큼(바이트)까지
 UP_KINDS = ("decision", "report")  # 바깥(사람)이 받는 종류(DATA 5절)
@@ -1582,6 +1583,23 @@ class Engine:
         if actor not in parties and actor != "@outer":
             raise TFError(f"{tid}를 볼 수 없어요(보낸 쪽·주인·Leader·AU만)")
         return t
+
+    def similar(self, actor, tid):
+        """tid와 같은 trace·받는 주소·kind로 앞서 나가 아직 열려 있거나 최근(SIMILAR_WINDOW 안) 끝난 티켓(issue #174).
+        같은 모듈을 동시에 여럿 돌리면 같은 일을 두 번 보낼 수 있어 tf send가 경고로 보여 준다 — 막지는 않는다.
+        same_basis = data.approval이 같거나 refs가 겹친다."""
+        t = self.get(actor, tid)
+        rows = self.store.db.execute(
+            "SELECT id, status, from_addr, data, updated_at FROM tickets WHERE trace=? AND to_addr=? AND kind=? "
+            "AND id<>? AND (status NOT IN ('done','dropped','cancelled') OR updated_at>=?) ORDER BY created_at",
+            (t["trace"], t["to_addr"], t["kind"], tid, self.clock() - SIMILAR_WINDOW)).fetchall()
+        out = []
+        for r in rows:
+            approval = json.loads(r["data"]).get("approval")
+            refs = {x["ref_id"] for x in self.store.db.execute("SELECT ref_id FROM refs WHERE ticket_id=?", (r["id"],))}
+            same = bool(approval and approval == t["data"].get("approval")) or bool(refs & set(t["refs"]))
+            out.append({"id": r["id"], "status": r["status"], "from": r["from_addr"], "same_basis": same})
+        return out
 
     def queue(self, actor, which="all"):
         q = ("SELECT id, from_addr, kind, priority, status, queue, title, created_at FROM tickets "

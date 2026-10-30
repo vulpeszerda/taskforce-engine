@@ -246,7 +246,8 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `logs(run)` | 실행 로그 전문(stdout·stderr, 아주 길면 끝부분) — 그 실행의 모듈·그 층 Leader·AU만(`tf logs <R-…>`, 사람은 `taskforce logs <project> <R-…>`) |
 | `done(id, result, attachments?)` · `drop(id, reason)` | 끝내기 · 포기 — result는 마크다운, 첫 줄은 한 문장 요약(`tf done <id> --result-file <파일>`도 된다) |
 | `block(id, ticket)` · `unblock(id, ticket)` | 이미 있는 티켓을 블로커로 걸기 · 풀기 |
-| `send(to, kind, title, body, data?, blocks?, priority?, attachments?, deadline?)` | 보내기(`to`의 매니페스트로 kind 검사, data를 schema로 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에. CLI: `tf send /DV engine-fix --title "…" --body-file note.md --data '{"issue": 94}'`(`--body-file -`이면 표준 입력) |
+| `send(to, kind, title, body, data?, blocks?, priority?, attachments?, deadline?)` | 보내기(`to`의 매니페스트로 kind 검사, data를 schema로 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에. CLI: `tf send /DV engine-fix --title "…" --body-file note.md --data '{"issue": 94}'`(`--body-file -`이면 표준 입력). CLI는 만든 뒤 `similar`로 겹침을 물어 stderr에 경고한다(막지 않음, issue #174) |
+| `similar(id)` | 같은 trace·받는 주소·kind로 앞서 나가 아직 열려 있거나 30분 안에 끝난 티켓 목록(`id`·`status`·`from`·`same_basis` = `data.approval`이 같거나 refs가 겹침) — `get`과 같은 사람만 |
 | `escalate(title, body, data?, blocks?)` | `send(@up, decision, …)`의 줄임 — Leader만 |
 | `amend(id, title?, body?, data?, priority?, deadline?, refs?, attachments?)` | 고치기(준 것만 바꾸고, refs·attachments는 준 목록으로 통째로 바꿈) — todo면 바로 반영, doing이면 "변경 요청"으로 log에 붙이고 주인을 깨움(반영 여부는 주인이) |
 | `cancel(id, reason)` | 취소 — todo면 바로 cancelled, doing이면 "취소 요청"(주인이 정리 후 drop) |
