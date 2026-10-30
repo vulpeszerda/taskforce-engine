@@ -381,17 +381,19 @@ class SDKPrompt(unittest.TestCase):
         self.assertIn("RULES.md", TF_GUIDE)
 
     def test_parallel_guide(self):  # issue #152 — 모든 모듈 공통 안내에 병렬·돌아보기 규칙
-        from taskforce.sdk.agent_module import system_prompt
+        from taskforce.sdk.agent_module import TF_GUIDE_MORE, system_prompt
         p = system_prompt("너는 DV다.", "")
         self.assertIn("병렬로 할 수 있으면 병렬로", p)
         self.assertIn("한 번에 보내 모두 블로커로 건다", p)
         self.assertIn("[run] concurrency", p)
         self.assertIn("오래 걸린 티켓은 돌아본다", p)
         # issue #156 — 공용 자원 충돌 대안이 있어야 병렬, concurrency 2 이상이면 MODULE.md에 점검표
-        self.assertIn("공용 자원 충돌을 막을 대안이 있어야 병렬로 한다", p)
-        self.assertIn("운영 서버·재시작", p)
-        self.assertIn("대안이 없으면 차례로 한다", p)
-        self.assertIn("MODULE.md에 점검표", p)
+        # 매 턴 프롬프트에는 요지만, 전문은 tf guide로(issue #196)
+        self.assertIn("대안(나누기·worktree·잠금)이 있을 때만 병렬로", p)
+        self.assertIn("공용 자원 충돌을 막을 대안이 있어야 병렬로 한다", TF_GUIDE_MORE)
+        self.assertIn("운영 서버·재시작", TF_GUIDE_MORE)
+        self.assertIn("대안이 없으면 차례로 한다", TF_GUIDE_MORE)
+        self.assertIn("MODULE.md에 점검표", TF_GUIDE_MORE)
 
     def test_script_guide(self):  # issue #193 — 반복되는 일은 먼저 스크립트로
         from taskforce.sdk.agent_module import system_prompt
