@@ -4,7 +4,7 @@
 여기는 기계적인 일만:
 - installed(): pip가 남긴 direct_url.json에서 설치본(url·ref·commit)
 - latest(): git ls-remote로 따라가는 곳의 지금 커밋
-- compare(): 두 커밋 사이 커밋 목록과 바뀐 코어 팩 파일(GitHub이면 gh api로, 못 하면 error만)
+- compare(): 두 커밋 사이 커밋 목록·바뀐 코어 팩 파일·MIGRATIONS.md 새 항목(GitHub이면 gh api로, 못 하면 error만)
 - reinstall(): 이 엔진을 띄운 파이썬(sys.executable)의 venv에 다시 설치
 - verify(): 새 설치본으로 엔진을 열고 board를 읽어 보기(별도 프로세스)
 """
@@ -60,18 +60,27 @@ def compare(url, base, head):
     """base..head의 커밋([{sha, title}])과 바뀐 코어 팩 파일({모듈: [파일]}). GitHub 레포가 아니거나 gh가 안 되면 error."""
     m = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$", url)
     if not m:
-        return {"commits": None, "packs": None, "error": "GitHub 레포가 아니라 바뀐 것을 비교하지 못해요"}
+        return {"commits": None, "packs": None, "migrations": None, "error": "GitHub 레포가 아니라 바뀐 것을 비교하지 못해요"}
     try:
         d = json.loads(_run(["gh", "api", f"repos/{m[1]}/{m[2]}/compare/{base}...{head}"], 60))
     except (UpgradeError, ValueError) as ex:
-        return {"commits": None, "packs": None, "error": str(ex)}
+        return {"commits": None, "packs": None, "migrations": None, "error": str(ex)}
     packs = {}
     for f in d.get("files") or []:
         if f["filename"].startswith(PACKS):
             mod, _, rest = f["filename"][len(PACKS):].partition("/")
             packs.setdefault(mod, []).append(rest)
     commits = [{"sha": c["sha"][:7], "title": c["commit"]["message"].splitlines()[0]} for c in d.get("commits") or []]
-    return {"commits": commits, "packs": packs}
+    return {"commits": commits, "packs": packs, "migrations": migrations(d.get("files") or [])}
+
+
+MIGRATIONS = "MIGRATIONS.md"
+
+
+def migrations(files):
+    """MIGRATIONS.md에 base..head 사이 새로 생긴 항목(`- ` 줄) — 인스턴스가 이행할 일(issue #209). 두 버전의 차이(patch)의 더한 줄만 본다."""
+    f = next((f for f in files if f["filename"] == MIGRATIONS), None)
+    return [ln[3:].strip() for ln in (f or {}).get("patch", "").splitlines() if ln.startswith("+- ")]
 
 
 def reinstall(url, ref):
