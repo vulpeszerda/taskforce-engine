@@ -2,7 +2,7 @@
 
 격리(2026-10-28 실측): `--setting-sources ""`를 주면 상위 폴더 CLAUDE.md·사용자 전역 설정을 읽지 않는다
 (대조: 옵션 없이 돌리면 상위 CLAUDE.md의 지시가 섞인다). `--bare`는 구독 인증(OAuth)을 못 써서 쓰지 않는다.
-모듈 홈의 `.claude/skills/`는 `skill_args`가 따로 켠다(issue #210).
+모듈 홈에 `.claude/skills/`가 있을 때의 격리는 `skill_args`가 정한다(issue #210).
 """
 import json
 import os
@@ -19,18 +19,28 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-ISOLATION = ["--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
+ISOLATION = ["--strict-mcp-config", "--no-session-persistence"]
 DEFAULT_TOOLS = ["Bash(tf:*)", "Read", "Write", "Edit", "Glob", "Grep"]
 SKILLS_DIR = os.path.join(".claude", "skills")
+HOME_SETTINGS = os.path.join(".claude", "settings.json")
+# 스킬을 켜려면 project 소스를 켜야 한다(2026-10-31 실측, `--add-dir`만으로는 안 켜짐). 그때 같이 들어오는 것을 막는다:
+# CLAUDE.md·rules(상위 폴더 포함)·훅·자동 메모리는 끄고, 홈 설정 파일은 실행 중에 고쳐 쓰지 못하게 한다(권한을 넓힐 수 있다).
+SKILL_SETTINGS = json.dumps({
+    "claudeMdExcludes": ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**"],
+    "disableAllHooks": True,
+    "autoMemoryEnabled": False,
+    "permissions": {"deny": ["Edit(./.claude/settings.json)", "Edit(./.claude/settings.local.json)"]},
+})
 
 
 def skill_args(cwd):
-    """모듈 홈(cwd)의 프로젝트 스킬만 켠다(issue #210). 설정 파일·CLAUDE.md는 계속 읽지 않고(`--setting-sources ""`),
-    홈을 `--add-dir`로 넘겨 그 안의 `.claude/skills/`만 읽힌다 — 상위 폴더의 스킬은 섞이지 않는다.
-    스킬이 없으면 예전처럼 끈다(Skill 도구 설명이 매 턴 읽히지 않게, issue #196). → (CLI 인자, 더할 도구)"""
-    if not os.path.isdir(os.path.join(cwd, SKILLS_DIR)):
-        return ["--disable-slash-commands"], []
-    return ["--add-dir", cwd], ["Skill"]
+    """모듈 홈(cwd)의 프로젝트 스킬을 켠다(issue #210). → (CLI 인자, 더할 도구)
+    - 스킬이 없으면 예전 격리 그대로(`--setting-sources ""` — 설정·CLAUDE.md를 안 읽음, Skill 도구도 안 보임, issue #196).
+    - 스킬이 있으면 `--setting-sources project` + `SKILL_SETTINGS`로 섞이는 것을 막는다.
+    - 홈에 `.claude/settings.json`이 있으면 project 소스가 그 권한·설정을 읽으니 스킬을 켜지 않는다(예전 격리)."""
+    if not os.path.isdir(os.path.join(cwd, SKILLS_DIR)) or os.path.exists(os.path.join(cwd, HOME_SETTINGS)):
+        return ["--setting-sources", "", "--disable-slash-commands"], []
+    return ["--setting-sources", "project", "--settings", SKILL_SETTINGS], ["Skill"]
 
 
 @dataclass

@@ -248,9 +248,11 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 **격리 실측(2026-10-28)**: 옵션 없이 돌린 claude는 상위 폴더 CLAUDE.md의 지시를 따랐고, `--setting-sources "" --strict-mcp-config --disable-slash-commands`를 주면
 상위 CLAUDE.md·사용자 전역 설정을 읽지 않았다. `--bare`는 구독 인증(OAuth)을 쓰지 못해 쓰지 않는다.
 
-**스킬(issue #210)**: 모듈 홈에 `.claude/skills/<이름>/SKILL.md`가 있으면 그 홈만 `--add-dir`로 넘기고 `Skill` 도구를 더한다
-(`--disable-slash-commands`는 뺀다). 설정·CLAUDE.md 격리(`--setting-sources ""`)는 그대로다. 스킬이 없으면 예전과 같다.
-홈 스킬을 읽고 상위 CLAUDE.md·스킬은 안 섞이는지는 `TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_skills`로 확인한다.
+**스킬(issue #210)**: 모듈 홈에 `.claude/skills/<이름>/SKILL.md`가 있으면 `--setting-sources project`로 바꾸고 `Skill` 도구를 더한다
+(`--disable-slash-commands`는 뺀다). 스킬은 project 소스를 켜야만 읽힌다(`--add-dir`만으로는 안 켜짐, 2026-10-31 실측).
+같이 들어오는 것은 `--settings`로 막는다 — CLAUDE.md·`.claude/rules`(상위 폴더 포함)는 `claudeMdExcludes`, 훅은 `disableAllHooks`,
+자동 메모리는 `autoMemoryEnabled: false`, 홈 `.claude/settings.json` 쓰기는 deny. 홈에 `.claude/settings.json`이 이미 있으면 스킬을 켜지 않는다.
+스킬이 없으면 예전과 같다. 홈 스킬이 켜지고 나머지는 안 섞이는지는 `TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_skills -v`로 확인한다.
 
 ## 모듈 홈 = 모듈 디렉터리
 
