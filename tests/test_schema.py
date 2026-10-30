@@ -61,6 +61,16 @@ class CorePackProse(unittest.TestCase):
         self.assertEqual(validate({"reasons": "a"}, s), [])
         self.assertTrue(validate({"reasons": 1}, s))
 
+    def test_ln_signal_subject_optional(self):
+        """signal의 subject는 title과 겹쳐 필수가 아니다 — 기계용 type만 필수(issue #178)."""
+        import json, os
+        p = os.path.join(os.path.dirname(__file__), "..", "taskforce", "packs", "LN", "schemas", "signal.json")
+        with open(p) as f:
+            s = json.load(f)
+        self.assertEqual(validate({"type": "result"}, s), [])
+        self.assertTrue(validate({}, s))
+        self.assertTrue(validate({"type": "other"}, s))
+
 
 if __name__ == "__main__":
     unittest.main()
