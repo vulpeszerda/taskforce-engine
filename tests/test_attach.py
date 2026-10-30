@@ -60,6 +60,8 @@ class FakeClient:
             return self.e.attach_put(self.actor, base64.b64decode(kw["data"]))
         if op == "send":
             return self.e.send(self.actor, kw["to"], kw["kind"], kw["body"], attachments=kw["attachments"])
+        if op == "similar":
+            return self.e.similar(self.actor, kw["id"])
         raise AssertionError(op)
 
 

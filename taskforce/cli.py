@@ -470,6 +470,13 @@ def tf_main(argv=None):
                       "사람이 읽을 글은 --title·--body(--body-file)로 쓰세요", file=sys.stderr)
             r = c.call("send", to=a.to, kind=a.kind, **f, blocks=a.blocks, priority=a.priority,
                        refs=lst(a.refs), deadline=a.deadline, attachments=attach_refs(a.attach))
+            try:  # 같은 일을 이미 보냈을 수 있다 — 막지 않고 알린다(issue #174). 옛 데몬은 similar를 몰라 건너뛴다
+                similar = c.call("similar", id=r) if isinstance(r, str) else []
+            except APIError:
+                similar = []
+            for s in similar:
+                print(f"경고: 같은 trace·받는 쪽·kind 티켓이 이미 있어요 — {s['id']}({s['status']}, {s['from']})"
+                      + (" · 같은 근거(approval·refs)" if s["same_basis"] else ""), file=sys.stderr)
         elif a.cmd in ("block", "unblock"):
             r = c.call(a.cmd, id=a.id, blocker=a.blocker)
         elif a.cmd == "amend":

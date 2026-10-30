@@ -26,6 +26,7 @@ OPS = {
     "cancel": ("cancel", {"id", "reason"}),
     "supersede": ("supersede", {"id", "kind", "title", "body", "data", "to", "priority"}),
     "get": ("get", {"id"}),
+    "similar": ("similar", {"id"}),
     "inbox": ("queue", set()),
     "backlog": ("queue", set()),
     "next": ("next", set()),
