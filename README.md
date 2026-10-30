@@ -251,8 +251,8 @@ TF_TEST_CLAUDE=1 PYTHONPATH=.:tests python3 -m unittest tests.test_claude_module
 `taskforce install <project> <pack>`(경로 또는 코어 팩 이름)이 팩(원본 틀)을 `.taskforce/homes/<ID>/`로 복사해 홈을 만든다 — 홈은 프로젝트 버전 관리 밖(`.gitignore`).
 홈 = 모듈 디렉터리(코드·매니페스트·역할·작업 파일·안쪽 층 `inner/`). 모듈이 이력을 원하면 홈 안에서 자기 git을 쓴다.
 엔진은 깨울 때마다 홈의 `module.toml`을 다시 읽는다 — **내부(`run`·`timers`)는 바로 반영**, **계약(`accepts`·`secrets`)은 등록값 유지**
-(바뀌었으면 Leader에 incident). 계약 반영은 등록 담당(DV)이 `update_contract`로 — 받는 종류 **추가·스키마의 필수 칸 빼기는 Leader 승인**,
-**받는 종류 빼기·그 밖의 형식 변경·secrets는 사람 승인**이 필요하고 엔진이 승인 티켓(done 된 decision, data.module)을 기계적으로 확인한다.
+(바뀌었으면 Leader에 incident). 계약 반영은 등록 담당(DV)이 `update_contract`로 — 받는 종류 **추가·스키마의 형식 변경은 Leader 승인**,
+**받는 종류 빼기·secrets는 사람 승인**이 필요하고 엔진이 승인 티켓(done 된 decision, data.module)을 기계적으로 확인한다.
 새 모듈 설치(`install` API)는 사람 승인 필요. 그래서 모듈이 자기 실행 방식·내부 구조(중첩 포함)를 다시 등록 없이 스스로 바꿀 수 있다
 (tests/test_self_restructure.py).
 

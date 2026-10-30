@@ -157,6 +157,8 @@
 설명용 키워드(`$schema` · `$id` · `$comment` · `title` · `description` · `default` · `examples`)는 무시해도 된다.
 그 밖의 키워드(`pattern`, `maxItems`, `additionalProperties` 등)는 검사되지 않는다 — install·upgrade·update-contract 때
 관찰 기록(`module.installed`·`module.upgraded`·`module.contract_updated`)과 결과의 `schema_warnings`로 알려 준다.
+받는 형식은 스펙으로 남긴다(issue #185): `@timer` 전용 종류와 엔진 기본 `improve`를 뺀 모든 받는 종류는 `"type": "object"` 스키마와
+`required`(필수 칸 목록, 없으면 `[]`)를 적는다. 없으면 같은 `schema_warnings`로 알려 준다.
 
 | 종류 | 받는 곳 | 필수 | 선택 |
 |---|---|---|---|

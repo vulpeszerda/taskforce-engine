@@ -857,10 +857,21 @@ class Engine:
 
     @staticmethod
     def schema_warnings(manifest):
-        """받는 종류 스키마에서 검사하지 않는 키워드(issue #96) — '종류 경로: 키워드' 목록."""
-        return [f"{kind} {w}" for kind, s in sorted(manifest["accepts"].items()) for w in unsupported(s)]
+        """받는 종류 스키마 경고 — 검사하지 않는 키워드(issue #96) '종류 경로: 키워드'와,
+        받는 형식을 스펙으로 적지 않은 종류(issue #185): object 스키마와 required(빈 배열도 됨)가 있어야 한다.
+        @timer 전용 종류와 엔진이 기본으로 넣는 improve(스키마 없음)는 빼고 본다."""
+        timers = {t["name"] for t in manifest["timers"]}
+        out = []
+        for kind, s in sorted(manifest["accepts"].items()):
+            if kind not in timers and not (kind == "improve" and s is None):
+                if not isinstance(s, dict) or s.get("type") != "object":
+                    out.append(f"{kind}: 받는 형식을 object 스키마로 적어 주세요(required 포함)")
+                elif not isinstance(s.get("required"), list):
+                    out.append(f"{kind}: 스키마에 required(필수 칸 목록, 없으면 [])를 적어 주세요")
+            out += [f"{kind} {w}" for w in unsupported(s)]
+        return out
 
-    # --- 계약 변경(INTERFACE 2절, T-0095): 받는 종류 추가·필수 칸 빼기는 Leader 승인, 빼기·변경·secrets는 사람 승인 ---
+    # --- 계약 변경(INTERFACE 2절, T-0095·issue #185): 받는 종류 추가·형식 변경은 Leader 승인, 빼기·secrets는 사람 승인 ---
     def contract_diff(self, mid):
         m = self.store.module(mid)
         if not m:
@@ -882,9 +893,9 @@ class Engine:
 
     @staticmethod
     def _contract_need(d):
-        """계약 차이에 필요한 승인 — 받는 종류 빼기·형식 변경(필수 칸만 뺀 것 말고)·secrets면 사람, 그 밖에는 Leader."""
-        strict = set(d["changed"]) - set(d["relaxed"])
-        return "human" if (d["removed"] or strict or d["secrets_changed"]) else "leader"
+        """계약 차이에 필요한 승인 — 받는 종류 빼기·secrets면 사람, 그 밖에는(형식 변경 포함) Leader.
+        받는 형식은 모듈이 Leader와 협의해 정한다(issue #185, 사람 지시 tftf LEADER-914)."""
+        return "human" if (d["removed"] or d["secrets_changed"]) else "leader"
 
     @staticmethod
     def _only_required_dropped(old, new):
@@ -930,7 +941,7 @@ class Engine:
     def update_contract(self, actor, mid, approval):
         """다시 등록 — 등록 담당(DV) 또는 바깥(사람)만. 무엇이 바뀌었는지로 필요한 승인 수준을 기계적으로 정한다.
         summary·version(계약 밖 소개 값)만 바뀌어도 이 길로 반영한다 — Leader 승인(issue #140).
-        받는 종류 스키마에서 필수 칸만 뺀 변경(완화)도 Leader 승인이다(issue #178, 사람 결정 UP-33)."""
+        받는 종류 스키마의 형식 변경도 Leader 승인이다(issue #178·#185) — relaxed는 그중 필수 칸만 뺀(완화) 종류."""
         if actor not in (self.cfg["registrar"], "@outer"):
             raise TFError(f"다시 등록은 등록 담당({self.cfg['registrar']})만 해요")
         d = self.contract_diff(mid)
@@ -966,7 +977,7 @@ class Engine:
     def upgrade_approved(self, actor, pack_dir, approval):
         """설치된 모듈의 코드를 팩의 새 코드로 갱신(issue #26) — 등록 담당(DV) 또는 바깥(사람)만.
         claude를 쓰지 않는 스크립트 모듈은 스스로 코드를 못 고치므로, 승인을 근거로 등록 담당이 넣는 길.
-        - 승인: 코드만 바뀌면 Leader 승인. 계약이 바뀌면 update_contract와 같은 규칙(추가·필수 칸 빼기=Leader, 빼기·변경·secrets=사람).
+        - 승인: 코드만 바뀌면 Leader 승인. 계약이 바뀌면 update_contract와 같은 규칙(추가·형식 변경=Leader, 빼기·secrets=사람).
         - 팩에 있는 파일만 덮어쓴다. 홈에만 있는 파일(state.json·notes/ 등 실행 중 쌓인 것, 팩에서 빠진 코드)은 남긴다.
         - 등록값(계약·run·timers·version)은 팩의 module.toml로 바꾼다. 멈춤(paused) 상태는 그대로.
         - 지금 떠 있는 실행은 끊지 않는다 — oneshot은 다음 실행부터, daemon은 다시 켜질 때 새 코드로 돈다."""
@@ -1496,6 +1507,10 @@ class Engine:
                 raise TFError(f"{tid}는 이미 {t['status']}예요")
             if status == "done" and t["status"] != "doing" and actor != "@outer":
                 raise TFError(f"{tid}를 먼저 take 해야 done할 수 있어요")
+            # 결과는 사람이 읽는 칸 — 모듈은 비워 끝낼 수 없다(issue #185). 바깥(사람·바깥 층 거울)은 그대로 둔다
+            if actor != "@outer" and not (isinstance(result, str) and result.strip()):
+                raise TFError("결과가 비어 있어요 — 첫 줄에 한 문장 요약을 적어 주세요"
+                              if status == "done" else "drop 이유가 비어 있어요 — 왜 못 하는지 적어 주세요")
             self._check_attachments(attachments or [])
             with self.store.tx() as db:
                 for h in attachments or []:

@@ -13,5 +13,6 @@
     "direct_decisions": {
       "type": "array"
     }
-  }
+  },
+  "required": []
 }

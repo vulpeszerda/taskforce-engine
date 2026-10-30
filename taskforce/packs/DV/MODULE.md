@@ -12,7 +12,7 @@
 - **ops** — **기존 모듈** 운영. 기존 모듈의 계약·R&R 반영은 build가 아니라 여기로 온다:
   - action = update_contract (target = 모듈 ID, approval = 승인 결정 티켓 ID):
     `tf update-contract <target> --approval <approval>` — 엔진이 차이와 승인 수준을 확인한다
-    (받는 종류 추가·스키마의 필수 칸 빼기 = Leader 승인, 받는 종류 빼기·그 밖의 형식 변경·secrets = 사람 승인). 거절되면 그 이유로 drop.
+    (받는 종류 추가·스키마의 형식 변경 = Leader 승인, 받는 종류 빼기·secrets = 사람 승인). 거절되면 그 이유로 drop.
   - action = update_charter (target = 모듈 ID, approval = 승인 결정 티켓 ID):
     `tf update-charter <target> --approval <approval>` — 홈의 CHARTER.md를 R&R 등록본으로.
     승인은 Leader가 done 한 decision(data.module, data.charter = 승인한 내용의 sha256 앞 12자, Leader 자신의 R&R은 사람 승인).
