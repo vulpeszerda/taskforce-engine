@@ -1212,7 +1212,10 @@ class Engine:
     # ------------------------------------------------------------------ 보내기
     def send(self, actor, to, kind, body=None, priority=None, blocks=None, refs=None,
              deadline=None, attachments=None, mirror_of=None, run=None, trace=None, _trusted=False,
-             title=None, data=None):
+             title=None, data=None, dedupe=False):
+        """dedupe=True(tf send 기본)면 같은 trace·받는 주소·kind·근거의 열린 티켓이 있을 때 새로 만들지 않고
+        {"id": 그 티켓, "existing": True}를 돌려준다 — blocks는 그 티켓에 건다(issue #180). 아니면 {"id", "existing": False}.
+        dedupe=False면 만든 티켓 ID(문자열)."""
         refs = list(refs or [])
         attachments = list(attachments or [])
         with self.lock:
@@ -1240,10 +1243,6 @@ class Engine:
                 raise
             now = self.clock()
             with self.store.tx() as db:
-                tid = self._new_ticket_id(to_addr)
-                if priority is None:
-                    priority = bt["priority"] if bt else "P2"
-                queue = "backlog" if actor in ("@timer",) or actor == to_addr else "inbox"
                 if trace:
                     pass  # 연결부가 바깥 trace를 그대로 잇는다
                 elif bt:
@@ -1253,8 +1252,29 @@ class Engine:
                 elif run and len(cur := db.execute("SELECT trace FROM tickets WHERE run_id=? AND status='doing'",
                                                    (run,)).fetchall()) == 1:
                     trace = cur[0]["trace"]  # 지금 하고 있는 일에서 나온 티켓은 그 trace를 잇는다
-                else:
-                    trace = f"{self.cfg['layer']}:{tid}"
+                dup = None
+                if dedupe and trace:  # 새 trace면 겹칠 티켓이 없다
+                    dup = next((r["id"] for r in db.execute(
+                        "SELECT id, data FROM tickets WHERE trace=? AND to_addr=? AND kind=? "
+                        "AND status NOT IN ('done','dropped','cancelled') ORDER BY created_at",
+                        (trace, to_addr, kind)) if self._same_basis(r, data, refs)), None)
+                if dup:
+                    if bt and dup != bt["id"] and dup not in self.store.open_blockers(bt["id"]):
+                        self._add_blocker(db, bt, dup)
+                    else:
+                        bt = None
+            if dup:
+                self.event("ticket.deduped", ticket=dup, **{"from": actor, "to": to_addr}, kind=kind, trace=trace)
+                if bt:
+                    self.event("ticket.changed", ticket=bt["id"], by=actor, fields={"blocker_added": dup})
+                self._changed()
+                return {"id": dup, "existing": True}
+            with self.store.tx() as db:
+                tid = self._new_ticket_id(to_addr)
+                if priority is None:
+                    priority = bt["priority"] if bt else "P2"
+                queue = "backlog" if actor in ("@timer",) or actor == to_addr else "inbox"
+                trace = trace or f"{self.cfg['layer']}:{tid}"
                 db.execute(
                     "INSERT INTO tickets(id,from_addr,to_addr,queue,kind,priority,status,title,body,data,trace,"
                     "deadline,mirror_of,waiting_since_active,created_at,updated_at) "
@@ -1273,7 +1293,7 @@ class Engine:
             if bt:
                 self.event("ticket.changed", ticket=bt["id"], by=actor, fields={"blocker_added": tid})
         self._changed()
-        return tid
+        return {"id": tid, "existing": False} if dedupe else tid
 
     def _add_blocker(self, db, t, blocker_id):
         """블로커를 건다. blocker_id가 건너서 사람 결정(@up)을 기다리면 그 경고 문구를 돌려준다(issue #176)."""
@@ -1645,13 +1665,14 @@ class Engine:
             "SELECT id, status, from_addr, data, updated_at FROM tickets WHERE trace=? AND to_addr=? AND kind=? "
             "AND id<>? AND (status NOT IN ('done','dropped','cancelled') OR updated_at>=?) ORDER BY created_at",
             (t["trace"], t["to_addr"], t["kind"], tid, self.clock() - SIMILAR_WINDOW)).fetchall()
-        out = []
-        for r in rows:
-            approval = json.loads(r["data"]).get("approval")
-            refs = {x["ref_id"] for x in self.store.db.execute("SELECT ref_id FROM refs WHERE ticket_id=?", (r["id"],))}
-            same = bool(approval and approval == t["data"].get("approval")) or bool(refs & set(t["refs"]))
-            out.append({"id": r["id"], "status": r["status"], "from": r["from_addr"], "same_basis": same})
-        return out
+        return [{"id": r["id"], "status": r["status"], "from": r["from_addr"],
+                 "same_basis": self._same_basis(r, t["data"], t["refs"])} for r in rows]
+
+    def _same_basis(self, row, data, refs):
+        """row 티켓이 data·refs와 같은 근거인가 — data.approval이 같거나 refs가 겹친다(issue #174·#180)."""
+        approval = json.loads(row["data"]).get("approval")
+        theirs = {x["ref_id"] for x in self.store.db.execute("SELECT ref_id FROM refs WHERE ticket_id=?", (row["id"],))}
+        return bool(approval and approval == data.get("approval")) or bool(theirs & set(refs))
 
     def queue(self, actor, which="all"):
         q = ("SELECT id, from_addr, kind, priority, status, queue, title, created_at FROM tickets "

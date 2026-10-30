@@ -386,6 +386,8 @@ def tf_main(argv=None):
     text_args(p)
     p.add_argument("--blocks"); p.add_argument("--priority"); p.add_argument("--refs", action="append", default=[], help=MULTI)
     p.add_argument("--deadline", type=float); p.add_argument("--attach", action="append", default=[], help=ATTACH)
+    p.add_argument("--allow-duplicate", action="store_true",
+                   help="같은 trace·받는 쪽·kind·근거의 열린 티켓이 있어도 새로 만든다(issue #180)")
     for n in ("block", "unblock"):
         q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
     p = sub.add_parser("amend"); p.add_argument("id"); text_args(p); p.add_argument("--priority")
@@ -470,10 +472,23 @@ def tf_main(argv=None):
             if f["title"] is None and f["body"] is None:
                 print("알림: --title·--body 없이 보냈어요 — 엔진이 data에서 제목·본문을 채워요. "
                       "사람이 읽을 글은 --title·--body(--body-file)로 쓰세요", file=sys.stderr)
-            r = c.call("send", to=a.to, kind=a.kind, **f, blocks=a.blocks, priority=a.priority,
-                       refs=lst(a.refs), deadline=a.deadline, attachments=attach_refs(a.attach))
+            kw = dict(to=a.to, kind=a.kind, **f, blocks=a.blocks, priority=a.priority,
+                      refs=lst(a.refs), deadline=a.deadline, attachments=attach_refs(a.attach))
+            try:  # 같은 근거로 이미 보낸 열린 티켓이 있으면 엔진이 새로 만들지 않는다(issue #180)
+                r = c.call("send", **kw, dedupe=not a.allow_duplicate)
+            except APIError as e:
+                if "dedupe" not in str(e):
+                    raise
+                r = c.call("send", **kw)  # 옛 데몬은 dedupe를 몰라 거절한다(만들기 전) — 예전처럼 보낸다
+            existing = isinstance(r, dict) and r.get("existing")
+            if isinstance(r, dict) and "existing" in r:
+                r = r["id"]  # stdout은 예전처럼 티켓 ID 하나(스크립트·bridge가 읽는다)
+            if existing:
+                print(f"새로 만들지 않았어요: 같은 trace·받는 쪽·kind·근거(approval·refs)의 열린 티켓 {r}가 이미 있어요"
+                      + (f" — {a.blocks}의 블로커로 걸었어요" if a.blocks else "")
+                      + ". 꼭 새로 만들려면 --allow-duplicate", file=sys.stderr)
             try:  # 같은 일을 이미 보냈을 수 있다 — 막지 않고 알린다(issue #174). 옛 데몬은 similar를 몰라 건너뛴다
-                similar = c.call("similar", id=r) if isinstance(r, str) else []
+                similar = c.call("similar", id=r) if isinstance(r, str) and not existing else []
             except APIError:
                 similar = []
             for s in similar:
