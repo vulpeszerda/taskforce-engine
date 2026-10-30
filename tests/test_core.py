@@ -81,6 +81,20 @@ class Queues(Base):
         with self.assertRaisesRegex(TFError, "주인"):
             self.e.take("/DV", t)
 
+    def test_finish_needs_result(self):  # issue #185 — 결과는 사람이 읽는 칸
+        t = self.e.send("/Leader", "/ST", "record", {})
+        self.e.take("/ST", t)
+        for blank in ("", "  \n"):
+            with self.assertRaisesRegex(TFError, "결과가 비어"):
+                self.e.done("/ST", t, blank)
+            with self.assertRaisesRegex(TFError, "drop 이유가 비어"):
+                self.e.drop("/ST", t, blank)
+        self.assertEqual(self.e.store.ticket(t)["status"], "doing")
+        self.e.done("/ST", t, "기록함")
+        u = self.e.send("/Leader", "@up", "decision", {})
+        self.e.done("@outer", u, "")  # 바깥(사람·바깥 층 거울)은 그대로
+        self.assertEqual(self.e.store.ticket(u)["status"], "done")
+
 
 class Blockers(Base):
     def test_blocker_flow_and_result_copy(self):

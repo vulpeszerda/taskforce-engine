@@ -7,5 +7,6 @@
     "suspicion": {
       "type": "string"
     }
-  }
+  },
+  "required": []
 }

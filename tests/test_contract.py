@@ -80,22 +80,29 @@ class Contract(unittest.TestCase):
         self.assertEqual((r["changed"], r["relaxed"]), (["sig"], ["sig"]))
         self.assertEqual(self.e.store.module("SG")["manifest"]["accepts"]["sig"], s)
 
-    def test_other_schema_changes_still_need_human(self):  # issue #178 — 칸 추가·enum 넓히기·필수 추가는 완화가 아니다
+    def test_other_schema_changes_need_leader(self):  # issue #185 — 형식은 모듈이 Leader와 협의해 정한다
         import copy
         _, write = self._sig_module()
         for edit in (lambda s: s["properties"]["signal"]["properties"].update(extra={"type": "string"}),
                      lambda s: s["properties"]["signal"]["properties"]["type"]["enum"].append("c"),
-                     lambda s: s["properties"]["signal"]["required"].append("extra"),
-                     lambda s: s.pop("required") and s["properties"]["signal"].update(type="array")):
+                     lambda s: s["properties"]["signal"]["required"].append("extra")):
             s = copy.deepcopy(self.SIG)
             edit(s)
             write(s)
-            with self.assertRaisesRegex(TFError, "사람 승인"):
-                self.e.update_contract("/DV", "SG", self._decision(False, mid="SG"))
+            r = self.e.update_contract("/DV", "SG", self._decision(False, mid="SG"))
+            self.assertEqual((r["changed"], r["relaxed"]), (["sig"], []))  # 완화는 아니지만 Leader 승인으로 된다
+            self.assertEqual(self.e.store.module("SG")["manifest"]["accepts"]["sig"], s)
+            self.SIG = s
         s = copy.deepcopy(self.SIG)
         del s["required"]  # 필수 목록을 통째로 빼도 완화
         write(s)
         self.assertEqual(self.e.update_contract("/DV", "SG", self._decision(False, mid="SG"))["relaxed"], ["sig"])
+
+    def test_secrets_change_still_needs_human(self):  # issue #185 — 받는 종류 빼기·secrets는 그대로 사람 승인
+        self._edit_home('[run]\n', '[run]\nsecrets = ["TOKEN"]\n')
+        with self.assertRaisesRegex(TFError, "사람 승인"):
+            self.e.update_contract("/DV", "ST", self._decision(False))
+        self.assertTrue(self.e.update_contract("/DV", "ST", self._decision(True))["secrets_changed"])
 
     def test_summary_only_change_needs_leader(self):  # issue #140 — 계약 밖 소개 값도 등록본에 반영
         self._edit_home('version = "0.1.0"', 'version = "0.1.0"\nsummary = "새 소개"')
@@ -168,12 +175,30 @@ class Contract(unittest.TestCase):
         self.assertEqual(self.e.install_approved("/DV", pack, self._decision(True, mid="AR")), "AR")
 
     def test_unchecked_schema_keywords_are_warned(self):  # issue #96
-        pack, _ = module(self.dir, "MEMO", ["memo"], schemas={"memo": '{"type": "object", "maxProperties": 1}'})
+        pack, _ = module(self.dir, "MEMO", ["memo"],
+                         schemas={"memo": '{"type": "object", "required": [], "maxProperties": 1}'})
         self.e.install(pack)
         ev = self.e.observe("@outer", type_prefix="module.installed")[-1]
         self.assertEqual(ev["schema_warnings"], ["memo body: maxProperties"])
+
+    def test_kinds_without_spec_are_warned(self):  # issue #185 — 받는 종류마다 object 스키마와 required를 적는다
+        pack, _ = module(self.dir, "SP", ["full", "noreq", "none"], timers=(("tick", "1h"),), schemas={
+            "full": '{"type": "object", "required": []}', "noreq": '{"type": "object"}'})
+        self.e.install(pack)
+        ev = self.e.observe("@outer", type_prefix="module.installed")[-1]
+        self.assertEqual(ev["schema_warnings"], [  # @timer 전용 종류(tick)·기본 improve는 빼고 본다
+            "none: 받는 형식을 object 스키마로 적어 주세요(required 포함)",
+            "noreq: 스키마에 required(필수 칸 목록, 없으면 [])를 적어 주세요"])
         self._edit_home(None, '\n[[accepts]]\nkind = "summary"\n')
-        self.assertEqual(self.e.update_contract("/DV", "ST", self._decision(False))["schema_warnings"], [])
+        self.assertIn("summary: 받는 형식을 object 스키마로 적어 주세요(required 포함)",
+                      self.e.update_contract("/DV", "ST", self._decision(False))["schema_warnings"])
+
+    def test_core_packs_spell_out_their_formats(self):  # issue #185 — 코어 팩은 경고가 없어야 한다
+        from taskforce import manifest as mf
+        from taskforce.core import Engine
+        for name in Engine.bundled_packs():
+            m = mf.load(os.path.join(Engine.PACKS_DIR, name, "module.toml"))
+            self.assertEqual(Engine.schema_warnings(m), [], name)
 
     # --- 설치된 모듈의 코드 갱신(issue #26) ---
     def _write(self, base, rel, text):
