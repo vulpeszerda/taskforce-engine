@@ -132,7 +132,8 @@ class Recursion(unittest.TestCase):
         # 안쪽 층은 독립 티켓 프로젝트 — 따로 ID를 세고, 같은 trace를 잇는다
         from taskforce.core import Engine
         inner = Engine(os.path.join(self.e.home("M3"), "inner"))
-        rows = inner.store.db.execute("SELECT kind, status, trace FROM tickets ORDER BY id").fetchall()
+        rows = inner.store.db.execute("SELECT kind, status, trace FROM tickets "  # 시작 때 형식 알림(issue #206)은 빼고
+                                      "WHERE json_extract(data, '$.kind') IS NOT 'schema_missing' ORDER BY id").fetchall()
         self.assertEqual([r["kind"] for r in rows], ["job", "decision", "task"])
         self.assertTrue(all(r["status"] == "done" for r in rows))
         self.assertTrue(all(r["trace"] == trace for r in rows))

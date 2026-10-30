@@ -200,6 +200,24 @@ class Contract(unittest.TestCase):
             m = mf.load(os.path.join(Engine.PACKS_DIR, name, "module.toml"))
             self.assertEqual(Engine.schema_warnings(m), [], name)
 
+    def test_start_tells_leader_about_modules_without_spec(self):  # issue #206 — 옛 등록본도 시작 때 알린다
+        def incidents():
+            return [(r["id"], r["status"]) for r in self.e.store.db.execute(
+                "SELECT id, status FROM tickets WHERE to_addr='/Leader' AND kind='incident' ORDER BY id")]
+        warns = self.e.check_schemas()
+        self.assertEqual(sorted(warns), ["DV", "Leader", "ST"])
+        (first, status), = incidents()
+        t = self.e.store.ticket_full(first)
+        self.assertEqual((status, t["data"]["kind"], t["data"]["module"]), ("todo", "schema_missing", "DV, Leader, ST"))
+        self.assertIn("record: 받는 형식을 object 스키마로", t["body"])
+        self.e.check_schemas()                      # 같은 내용이면 다시 보내지 않는다
+        self.assertEqual(len(incidents()), 1)
+        self.e.install(module(self.dir, "AR", ["design-request"])[0])
+        self.e.check_schemas()                      # 내용이 바뀌면 앞 것을 닫고 새로 하나
+        (a, sa), (b, sb) = incidents()
+        self.assertEqual((a, sa, sb), (first, "cancelled", "todo"))
+        self.assertIn("/AR", self.e.store.ticket(b)["body"])
+
     # --- 설치된 모듈의 코드 갱신(issue #26) ---
     def _write(self, base, rel, text):
         p = os.path.join(base, rel)

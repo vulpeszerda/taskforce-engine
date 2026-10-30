@@ -130,7 +130,8 @@ class Flow(unittest.TestCase):
         t = self.e.engine_send("@engine", "/Broken", "incident", "X 이상", "r", {"module": "X", "reason": "r"})
         self.assertTrue(self.wait(lambda: self.e.store.ticket(t)["status"] == "dropped"))
         time.sleep(0.3)
-        inc = self.e.store.db.execute("SELECT id FROM tickets WHERE kind='incident'").fetchall()
+        inc = self.e.store.db.execute("SELECT id FROM tickets WHERE kind='incident' "  # 시작 때 형식 알림(issue #206)은 빼고
+                                      "AND json_extract(data, '$.kind') IS NOT 'schema_missing'").fetchall()
         self.assertEqual([r["id"] for r in inc], [t])
 
     def test_crash_before_take_pauses_module(self):

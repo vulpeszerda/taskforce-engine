@@ -857,6 +857,34 @@ class Engine:
                    backup=m.get("backup"), reinstalled=True)
         return m
 
+    def check_schemas(self):
+        """엔진 시작 때(업그레이드도 다시 떠서 여기를 지난다) 등록된 모든 모듈의 받는 형식을 본다 — 경고가 있으면
+        Leader에 incident 하나(모듈별 목록), 같은 내용이면 다시 보내지 않는다. 내용이 바뀌거나 경고가 없어지면
+        열린 앞 incident는 낡았다 — 엔진이 닫는다(issue #206). required를 대신 채우지는 않는다."""
+        warns = {m["id"]: w for m in self.store.modules() if (w := self.schema_warnings(m["manifest"]))}
+        sig = self._hash(json.dumps(warns, sort_keys=True, ensure_ascii=False)) if warns else None
+        if self.store.meta_get("schema_warned") == sig:
+            return warns
+        with self.store.tx():
+            self.store.meta_set("schema_warned", sig)
+        for r in self.store.db.execute("SELECT id, data FROM tickets WHERE from_addr='@engine' AND kind='incident' "
+                                       "AND status NOT IN ('done','dropped','cancelled')").fetchall():
+            if json.loads(r["data"] or "{}").get("kind") == "schema_missing":
+                self.cancel("@engine", r["id"], "받는 형식 경고가 바뀌었어요" if warns else "받는 형식 경고가 없어졌어요")
+        if not warns:
+            return warns
+        self.event("engine.schema_warnings", by="@engine", warnings=warns)
+        if self._mod(self.cfg["leader"]):
+            body = ("엔진이 시작하며 등록된 모듈의 받는 형식(INTERFACE, issue #185)을 봤어요. 아래 모듈은 받는 종류의 형식이 "
+                    "스펙으로 적혀 있지 않아요 — 필수 칸을 시스템이 막지 못해요.\n\n"
+                    + "".join(f"## /{mid}\n" + "".join(f"- {w}\n" for w in ws) + "\n" for mid, ws in warns.items())
+                    + "무엇이 필수인지는 모듈과 정해요: 모듈이 홈의 스키마를 고치고 → Leader가 승인 decision → "
+                      "등록 담당이 update_contract로 반영해요.")
+            title = f"받는 형식(required)이 안 적힌 모듈 {len(warns)}개 — 계약 보완 필요"
+            self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
+                             {"module": ", ".join(sorted(warns)), "reason": title, "kind": "schema_missing"})
+        return warns
+
     PACKS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "packs")
 
     @classmethod
