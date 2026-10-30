@@ -9,7 +9,7 @@ from contextlib import redirect_stdout
 
 from taskforce.cli import tf_main
 from taskforce.sdk.agent_module import TF_GUIDE, TF_GUIDE_MORE, system_prompt
-from taskforce.sdk.claude import DEFAULT_TOOLS, run_agent, visible_tools
+from taskforce.sdk.claude import DEFAULT_TOOLS, _env, run_agent, visible_tools
 from taskforce.writing import DEFAULT_RULES
 
 from helpers import script
@@ -42,6 +42,20 @@ class VisibleTools(unittest.TestCase):
                 argv = json.load(f)
             self.assertEqual(argv[argv.index("--tools") + 1], want)
             self.assertEqual(argv[argv.index("--allowedTools") + 1:argv.index("--tools")], ["Bash(tf:*)", "Write"])
+
+
+class AutoMemoryOff(unittest.TestCase):
+    def test_env_disables_auto_memory(self):  # CLAUDE*를 지운 뒤에 넣어 남는다(issue #219)
+        old = os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY")
+        os.environ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "0"
+        try:
+            env, _ = _env()
+        finally:
+            if old is None:
+                del os.environ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]
+            else:
+                os.environ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = old
+        self.assertEqual(env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1")
 
 
 class ShorterPrompt(unittest.TestCase):

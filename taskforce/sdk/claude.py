@@ -187,8 +187,10 @@ def classify(res):
 
 
 def _env():
-    """구독 인증을 쓰도록 CLAUDE*·ANTHROPIC* 환경변수를 지운다. TF_*는 남긴다(에이전트가 tf를 부른다)."""
+    """구독 인증을 쓰도록 CLAUDE*·ANTHROPIC* 환경변수를 지운다. TF_*는 남긴다(에이전트가 tf를 부른다).
+    자동 메모리는 `--setting-sources ""`로 꺼지지 않아 지운 뒤 따로 끈다 — 모듈 기억은 홈 notes/에 둔다(issue #219)."""
     env = {k: v for k, v in os.environ.items() if not (k.startswith("CLAUDE") or k.startswith("ANTHROPIC"))}
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     shim = tempfile.mkdtemp(prefix="tf-bin-")
     pkg_parent = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     with open(os.path.join(shim, "tf"), "w") as f:
