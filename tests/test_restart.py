@@ -91,6 +91,27 @@ class RestartRequest(unittest.TestCase):
         self.assertEqual(len(r.procs), 1)
         _wait(lambda: (r.poll() or True) and not r.procs)
 
+    def test_auto_upgrade_keeps_dispatching_until_hold(self):
+        """자동 업그레이드 재시작은 RESTART_HOLD_AFTER 동안 새 실행을 띄우고, 넘으면 멈춘다(issue #227)."""
+        d, e = project()
+        now = [time.time()]
+        e.clock = lambda: now[0]
+        md, mp = module(d, "M", ["ask"])
+        script(md, "run", "#!/bin/sh\nexit 0\n")
+        e.register(mp)
+        e.request_restart("@engine", "tf a → b")
+        self.assertFalse(e.restart_holding())
+        e.send("@outer", "/M", "ask", {}, _trusted=True)
+        r = Runner(e, "unix:/nonexistent")
+        r.dispatch()
+        self.assertEqual(len(r.procs), 1)
+        _wait(lambda: (r.poll() or True) and not r.procs)
+        now[0] += e.RESTART_HOLD_AFTER
+        self.assertTrue(e.restart_holding())
+        e.request_restart("/DV", "PR 반영")  # 사람·등록 담당의 재시작은 바로 멈춘다
+        now[0] -= e.RESTART_HOLD_AFTER
+        self.assertTrue(e.restart_holding())
+
 
 class RestartFlow(unittest.TestCase):
     def test_restarts_after_running_ends_and_keeps_state(self):

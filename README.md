@@ -36,6 +36,7 @@ python3 -m venv <인스턴스>/.venv
 
 **스스로 업그레이드**(issue #120·#122): `taskforce run`으로 뜬 엔진은 `config.toml`의 `[upgrade] cron`(없으면 5분마다) 주기로
 설치본과 따라가는 곳(위 `@main`)의 커밋을 비교해, 새 버전이면 다시 설치 → 설치본 확인 → 도는 실행이 끝나면 재시작한다.
+재시작을 기다리는 동안 처음 30분은 새 실행을 계속 띄우고 층이 빈 순간에 다시 뜬다. 30분이 지나면 새 실행을 멈추고 도는 실행이 끝나기를 기다린다(issue #227, `tf restart`는 바로 멈춘다).
 다시 뜨기 직전에 tickets.db 사본(`backups/pre-upgrade-*`)을 뜨고 새 설치본으로 엔진 열기·board 읽기를 시험한다.
 어느 단계든 실패하면 이전 커밋으로 다시 설치하고(새 엔진이 DB를 옮겼으면 사본 복원) 이전 버전으로 뜬 뒤 Leader에 incident를 보낸다.
 관찰 기록은 `engine.upgraded`·`engine.upgrade_failed`. 새 버전으로 다시 뜨면 엔진이 Leader에 incident(`data.kind = "upgraded"`) 하나를 보낸다 —
