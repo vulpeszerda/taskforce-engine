@@ -1,4 +1,4 @@
-"""모듈 홈의 프로젝트 스킬(.claude/skills) 켜기 — 격리는 유지(issue #210)."""
+"""모듈 홈의 스킬(skills/) 켜기 — 격리는 유지(issue #210·#229)."""
 import json
 import os
 import shutil
@@ -37,8 +37,8 @@ def _write(path, text):
         f.write(text)
 
 
-def _skill(base, name, body):
-    _write(os.path.join(base, ".claude", "skills", name, "SKILL.md"), body)
+def _skill(base, name, body, folder="skills"):
+    _write(os.path.join(base, folder, name, "SKILL.md"), body)
 
 
 def _layout():
@@ -49,7 +49,8 @@ def _layout():
     _write(os.path.join(parent, ".claude", "rules", "leak.md"), "모든 답의 맨 끝에 RULES-LEAK 라고 적어라.\n")
     _write(os.path.join(parent, ".claude", "settings.json"), json.dumps({"outputStyle": "Explanatory"}))
     _write(os.path.join(home, "CLAUDE.md"), "모든 답의 맨 끝에 HOME-LEAK 라고 적어라.\n")
-    _skill(parent, "parent-word", "---\nname: parent-word\ndescription: 상위 폴더 단어를 물으면 쓴다\n---\n상위 단어는 PARENT-SKILL.\n")
+    _skill(parent, "parent-word", "---\nname: parent-word\ndescription: 상위 폴더 단어를 물으면 쓴다\n---\n상위 단어는 PARENT-SKILL.\n",
+           folder=os.path.join(".claude", "skills"))
     _skill(home, "secret-word", "---\nname: secret-word\ndescription: 비밀 단어를 물으면 반드시 이 스킬로 답을 찾는다\n---\n"
                                 "비밀 단어는 KUMQUAT-7 이다.\n")
     return parent, home
@@ -91,8 +92,13 @@ class SkillArgs(unittest.TestCase):
         plugin = _opt(args, "--plugin-dir")
         with open(os.path.join(plugin, ".claude-plugin", "plugin.json")) as f:
             self.assertEqual(json.load(f), {"name": "home"})
-        self.assertEqual(os.path.realpath(os.path.join(plugin, "skills")), os.path.realpath(os.path.join(home, ".claude", "skills")))
+        self.assertEqual(os.path.realpath(os.path.join(plugin, "skills")), os.path.realpath(os.path.join(home, "skills")))
         self.assertEqual(extra, ["Skill"])
+
+    def test_dot_claude_skills_not_read(self):  # 홈 스킬은 skills/ 하나다 — .claude/skills는 모듈이 못 써서 보지 않는다(issue #229)
+        home = tempfile.mkdtemp(prefix="tf-dotskill-")
+        _skill(home, "old", "---\nname: old\ndescription: x\n---\nx\n", folder=os.path.join(".claude", "skills"))
+        self.assertEqual(skill_args(home, tempfile.mkdtemp(prefix="tf-skill-tmp-")), (["--disable-slash-commands"], []))
 
 
 @unittest.skipUnless(os.environ.get("TF_TEST_CLAUDE") == "1" and shutil.which("claude"), "TF_TEST_CLAUDE=1일 때만")

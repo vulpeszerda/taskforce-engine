@@ -2,7 +2,7 @@
 
 격리(2026-10-28 실측): `--setting-sources ""`를 주면 상위 폴더 CLAUDE.md·사용자 전역 설정을 읽지 않는다
 (대조: 옵션 없이 돌리면 상위 CLAUDE.md의 지시가 섞인다). `--bare`는 구독 인증(OAuth)을 못 써서 쓰지 않는다.
-모듈 홈에 `.claude/skills/`가 있을 때의 격리는 `skill_args`가 정한다(issue #210).
+모듈 홈에 `skills/`가 있을 때의 격리는 `skill_args`가 정한다(issue #210·#229).
 """
 import json
 import os
@@ -21,11 +21,11 @@ from zoneinfo import ZoneInfo
 
 ISOLATION = ["--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
 DEFAULT_TOOLS = ["Bash(tf:*)", "Read", "Write", "Edit", "Glob", "Grep"]
-SKILLS_DIR = os.path.join(".claude", "skills")
+SKILLS_DIR = "skills"  # `.claude/` 아래는 Claude Code 보호 경로라 사람 없는 실행이 쓸 수 없다(issue #229)
 
 
 def skill_args(cwd, tmp):
-    """모듈 홈(cwd)의 스킬(.claude/skills)만 켠다(issue #210). → (CLI 인자, 더할 도구)
+    """모듈 홈(cwd)의 스킬(skills/)만 켠다(issue #210·#229). → (CLI 인자, 더할 도구)
     - 스킬이 없으면 `--disable-slash-commands`로 모두 끈다(Skill 도구도 안 보임, issue #196).
     - 있으면 tmp에 그 폴더를 가리키는 플러그인(이름 `home`, 스킬은 `home:<이름>`)을 만들어 `--plugin-dir`로 올린다.
       project 소스를 켜면 상위 폴더의 `.claude/skills`까지 섞이지만(2026-10-31 실측), 이 길은 `--setting-sources ""`를
