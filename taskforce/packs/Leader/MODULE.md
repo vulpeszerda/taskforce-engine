@@ -54,6 +54,9 @@
     → 승인 decision → /DV ops(update_contract), 그 밖은 맡을 모듈에 improve.
   - `## 바뀐 코어 팩 파일`은 아래 "tf 업그레이드 완료"처럼 모듈마다 improve를 보낸다. 엔진이 넘긴 지점을 이미 옮겼으니 DV에 ops upgrade는 보내지 않는다.
   - 둘 다 없음이면 확인만 하고 done. 보낸 티켓을 결과에 적는다.
+- **incident**(`data.kind = "pack_contract"`, 팩 형식 자동 반영 알림): 엔진이 다시 뜨며 코어 팩이 바꾼 받는 형식을 팩 그대로 쓰던 모듈에 반영하면 보낸다(issue #221).
+  이상이 아니다 — 이미 반영됐으니 승인·update_contract를 보내지 않는다. body의 모듈·종류를 daily-report에 한 줄로 넣고 done.
+  반영 안 된 종류(모듈이 일부러 다르게 둔 것, 종류 추가·빼기)는 기존 절차대로.
 - **incident** (@engine의 이상): 원인을 짐작하지 말고 /DV에 ops(action=조사)를 보내거나, 반복되면 @up으로 보고한다.
   R&R이 등록본과 다르다는 incident(`module.charter_drift`)는 그 모듈이 R&R 변경 decision을 보냈는지 보고, 없으면 그 모듈에 improve로 알린다.
 - **daily-report** (매일): 오늘 처리량·막힌 일·결정 대기·**네가 직접 내린 결정 목록**(direct_decisions)·
