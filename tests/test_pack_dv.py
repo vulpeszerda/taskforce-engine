@@ -5,6 +5,8 @@ import unittest
 
 from taskforce.core import Engine
 
+from helpers import playbook
+
 DV = os.path.join(Engine.PACKS_DIR, "DV")
 
 
@@ -17,8 +19,7 @@ class PackDV(unittest.TestCase):
             self.assertFalse(t.startswith(("Bash(git:", "Bash(gh pr:")), t)
 
     def test_module_md_rules(self):
-        with open(os.path.join(DV, "MODULE.md")) as f:
-            text = f.read()
+        text = playbook("DV")
         for s in ("depends-on: #N", "issue 등록뿐", "선택 절", "worktree add", "rebase origin/main",
                   "tf restart", "needs-human", "새 모듈 설치", "update_contract"):
             self.assertIn(s, text)

@@ -44,6 +44,16 @@ def module(root, mid, accepts=(), command=None, timers=(), schemas=None, mode="o
     return md, p
 
 
+def playbook(pack):
+    """코어 팩의 플레이북 전체 — MODULE.md와 스킬 skills/*/SKILL.md를 이어 붙인 글(issue #233)."""
+    d = Engine.pack_path(pack)
+    parts = [os.path.join(d, "MODULE.md")]
+    skills = os.path.join(d, "skills")
+    if os.path.isdir(skills):
+        parts += [os.path.join(skills, n, "SKILL.md") for n in sorted(os.listdir(skills))]
+    return "\n".join(Engine._read(p) for p in parts)
+
+
 def script(md, name, body):
     p = os.path.join(md, name)
     with open(p, "w") as f:
