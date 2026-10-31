@@ -10,6 +10,8 @@ import unittest
 
 from taskforce.core import Engine
 
+from helpers import playbook
+
 AU = os.path.join(Engine.PACKS_DIR, "AU")
 LAST = "2026-10-31T00:00:00+00:00"
 TIMER = {"id": "AU-9", "from_addr": "@timer", "kind": "audit", "data": {"scheduled_at": "2026-10-31T12:00:00+00:00"}}
@@ -65,8 +67,7 @@ class PackAUGate(unittest.TestCase):
         self.assertNotEqual(self.gate().returncode, 0)
 
     def test_module_md_describes_gate(self):
-        with open(os.path.join(AU, "MODULE.md")) as f:
-            text = f.read()
+        text = playbook("AU")
         for s in ("tools/audit-gate.py", "gate.output", '감사 시각(다음 감사의 "지난 감사 시각"): '):
             self.assertIn(s, text)
 

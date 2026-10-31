@@ -7,7 +7,7 @@ import unittest
 from taskforce.bridge import Bridge
 from taskforce.core import Engine, TFError
 
-from helpers import module, project
+from helpers import module, playbook, project
 
 
 def write(base, name, text):
@@ -323,8 +323,22 @@ class CorePacks(unittest.TestCase):
             e.install(name)
             kinds = [x["kind"] for x in e.rules("/" + name)["items"]]
             self.assertEqual(kinds[:3], ["charter", "rules", "goals"], name)
-        self.assertIn("module.charter_updated", Engine._read(os.path.join(Engine.pack_path("Leader"), "MODULE.md")))
-        self.assertIn("R&R의 미션·책임을 벗어나지", Engine._read(os.path.join(Engine.pack_path("AU"), "MODULE.md")))
+        self.assertIn("module.charter_updated", playbook("Leader"))
+        self.assertIn("R&R의 미션·책임을 벗어나지", playbook("AU"))
+
+    def test_pack_skills_have_frontmatter_and_are_pointed_to(self):
+        # issue #233: 가끔 하는 절차는 스킬로 — 이름이 폴더와 같고 description이 있고, MODULE.md가 "스킬 **<이름>**"으로 가리킨다
+        for pack, names in (("Leader", ["contract-charter-approval", "daily-report", "tf-upgrade-followup", "up-escalation"]),
+                            ("AU", ["periodic-audit", "rules-and-prompt-check"]),
+                            ("DV", ["engine-fix", "engine-issue", "module-registration", "tf-upgrade"])):
+            d = os.path.join(Engine.pack_path(pack), "skills")
+            self.assertEqual(sorted(os.listdir(d)), names, pack)
+            md = Engine._read(os.path.join(Engine.pack_path(pack), "MODULE.md"))
+            for n in names:
+                head = Engine._read(os.path.join(d, n, "SKILL.md")).split("---")[1]
+                self.assertIn(f"name: {n}\n", head)
+                self.assertIn("description: ", head)
+                self.assertIn(f"스킬 **{n}**", md, f"{pack}/{n}")
 
     def test_leader_sweep_runs_before_daily_report(self):
         # issue #56: 정리(sweep)가 끝난 상태가 정기 보고에 실려야 한다
@@ -337,7 +351,7 @@ class CorePacks(unittest.TestCase):
 
     def test_packs_carry_operating_rules_from_tftf(self):
         # issue #56: tftf 운영에서 다듬은 범용 규칙이 팩에 들어 있다
-        read = lambda n: Engine._read(os.path.join(Engine.pack_path(n), "MODULE.md"))
+        read = playbook
         self.assertIn("done 결과로만", read("AU"))
         self.assertIn("층 규칙 준수 점검", read("AU"))
         self.assertIn("tf observe --since", read("AU"))
@@ -348,7 +362,7 @@ class CorePacks(unittest.TestCase):
 
     def test_packs_carry_improvement_verdict_gate(self):
         # issue #73: 개선 제안은 진행 / 보류(다시 볼 조건) / 거절(이유)로 판정한 뒤 구현한다
-        read = lambda n: Engine._read(os.path.join(Engine.pack_path(n), "MODULE.md"))
+        read = playbook
         self.assertIn("개선 제안 판정", read("Leader"))
         self.assertIn("notes/on-hold.md", read("LN"))
         self.assertIn("판정 전에는 구현하지 않는다", read("DV"))

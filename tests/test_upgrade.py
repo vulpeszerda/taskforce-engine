@@ -444,6 +444,17 @@ class PackFiles(unittest.TestCase):
         os.remove(os.path.join(e.home("DV"), "agent.toml"))
         self.assertEqual(e.charter(pack="DV")["files"], ["MODULE.md", "agent.toml"])
 
+    def test_pack_skills_are_installed_and_listed_when_changed(self):
+        # issue #233: 팩의 skills/가 홈에 들어가고, 홈에서 바뀌면 차이 목록에 나온다
+        d, e = project()
+        e.install("Leader")
+        skill = os.path.join(e.home("Leader"), "skills", "daily-report", "SKILL.md")
+        self.assertTrue(os.path.isfile(skill))
+        self.assertEqual(e.charter(pack="Leader")["files"], [])
+        with open(skill, "a") as f:
+            f.write("\n홈에서 고침\n")
+        self.assertEqual(e.charter(pack="Leader")["files"], ["skills/daily-report/SKILL.md"])
+
     def test_dv_pack_has_daily_check_gate(self):
         import tomllib
         pack = Engine.pack_path("DV")
