@@ -335,8 +335,23 @@ class AutoUpgrade(unittest.TestCase):
         for s in ("#185: 받는 종류에 required", "/DV: MODULE.md", "`bbbbbbb` 필수 칸 (#185)"):
             self.assertIn(s, t[0]["body"])
         self.assertEqual(e2.store.meta_get("upgrade:base"), NEW)  # 팩 변경을 넘겼다 — upgrade-check가 다시 알리지 않는다
+        ev = events(e2, "engine.upgraded")[-1]
+        self.assertTrue(ev["notified"])
+        self.assertTrue(ev["ticket"])
         e2.upgrade_started()  # 마커가 없어졌으니 다시 보내지 않는다
         self.assertEqual(len(self.upgraded_tickets(e2)), 1)
+
+    def test_started_without_packs_or_migrations_only_records(self):  # issue #231 — 할 일 없는 업그레이드
+        self.e.install("Leader")
+        commits = [{"sha": "bbbbbbb", "title": "고침 (#229)"}]
+        with mock.patch.object(upgrade, "compare",
+                               lambda url, base, head: {"commits": list(commits), "packs": {}, "migrations": []}):
+            self.prepare_switch()
+        self.e.upgrade_started()
+        self.assertEqual(self.upgraded_tickets(self.e), [])
+        ev = events(self.e, "engine.upgraded")[-1]
+        self.assertEqual((ev["notified"], ev["ticket"], ev["commits"]), (False, None, commits))
+        self.assertEqual(self.e.store.meta_get("upgrade:base"), NEW)  # 넘길 것이 없다 — upgrade-check가 다시 알리지 않는다
 
     def test_started_without_commits_sends_nothing(self):  # issue #209 — 커밋 0개
         self.e.install("Leader")
