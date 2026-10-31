@@ -50,6 +50,7 @@
     `tf charter --pack <모듈>`의 `files`로 홈과 다른 파일을 보고 맞는 것을 홈에 반영하라". 홈은 그 모듈만 고친다.
     CHARTER.md(R&R) 변경은 기존 R&R 승인 절차를 탄다.
 - **incident**(`data.kind = "upgraded"`, tf 업그레이드 티켓): 엔진이 새 버전으로 다시 뜨면 보낸다(issue #209). 이상이 아니라 이행할 일이다.
+  바뀐 코어 팩 파일도 이행할 일도 없는 업그레이드는 티켓이 오지 않는다 — 특정 고침이 들어왔는지는 `tf observe --type engine.upgraded`의 `commits`로 본다(issue #231).
   - `## 이행할 일`(레포 `MIGRATIONS.md`의 새 항목)마다 기존 절차로 맡긴다 — 계약을 바꿀 일이면 해당 모듈에 improve(홈 스키마 고치기)
     → 승인 decision → /DV ops(update_contract), 그 밖은 맡을 모듈에 improve.
   - `## 바뀐 코어 팩 파일`은 아래 "tf 업그레이드 완료"처럼 모듈마다 improve를 보낸다. 엔진이 넘긴 지점을 이미 옮겼으니 DV에 ops upgrade는 보내지 않는다.

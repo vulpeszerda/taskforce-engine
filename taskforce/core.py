@@ -869,21 +869,23 @@ class Engine:
     def upgrade_started(self):
         """다시 뜬 엔진이 engine.started 뒤에 부른다 — 시험을 통과한 업그레이드면 engine.upgraded(from → to)와
         Leader에 incident(data.kind = "upgraded") 하나: 바뀐 것·이행할 일(issue #209). 팩 변경을 넘겼으니 base도 옮긴다
-        — 비교하지 못했으면(옛 마커·gh 실패) 새 코드로 한 번 다시 비교하고, 그래도 못 하면 base를 두어 다시 알리게 한다(issue #213)."""
+        — 비교하지 못했으면(옛 마커·gh 실패) 새 코드로 한 번 다시 비교하고, 그래도 못 하면 base를 두어 다시 알리게 한다(issue #213).
+        바뀐 코어 팩 파일도 이행할 일도 없으면 티켓 없이 기록(commits, notified=False)만 남긴다(issue #231)."""
         m = self._upgrade_marker()
         if not m:
             return None
         self._upgrade_marker(remove=True)
-        self.event("engine.upgraded", by=m["by"], installed=m["from"], latest=m["to"], packs=m.get("packs"),
-                   backup=m.get("backup"), reinstalled=True)
         if m.get("commits") is None and m.get("url"):  # 옛 버전이 쓴 마커·비교 실패 — 새 코드로 한 번 더(issue #213)
             m["base"] = m.get("base") or self.store.meta_get("upgrade:base") or m["from"]
             m.update(upgrade_mod.compare(m["url"], m["base"], m["to"]))
-        if m.get("commits") != [] and self._mod(self.cfg["leader"]):
-            self._upgraded_ticket(m)
-            if m.get("commits") is not None:  # 비교하지 못했으면 base를 두어 upgrade-check가 다시 알리게 한다
-                with self.store.tx():
-                    self.store.meta_set("upgrade:base", m["to"])
+        commits = m.get("commits")
+        notify = commits is None or m.get("packs") != {} or m.get("migrations") != []
+        ticket = self._upgraded_ticket(m) if notify and self._mod(self.cfg["leader"]) else None
+        if commits and (ticket or not notify):  # 비교하지 못했으면 base를 두어 upgrade-check가 다시 알리게 한다
+            with self.store.tx():
+                self.store.meta_set("upgrade:base", m["to"])
+        self.event("engine.upgraded", by=m["by"], installed=m["from"], latest=m["to"], packs=m.get("packs"),
+                   commits=commits, backup=m.get("backup"), reinstalled=True, notified=bool(ticket), ticket=ticket)
         return m
 
     def _upgraded_ticket(self, m):
@@ -900,8 +902,8 @@ class Engine:
                 + (unknown if commits is None else "".join(f"- `{c['sha']}` {c['title']}\n" for c in commits))
                 + ("" if commits is not None else "\n비교 시작점(base)은 옮기지 않았어요 — 다음 업그레이드 확인이 다시 비교해요.\n")
                 + f"\n## 확인\n- 이전 설치본 `{frm}` · 새 버전 `{to}` · 비교 시작(base) `{(m.get('base') or m['from'])[:7]}`\n")
-        self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
-                         {"module": "@engine", "reason": title, "kind": "upgraded"})
+        return self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
+                                {"module": "@engine", "reason": title, "kind": "upgraded"})
 
     def check_schemas(self):
         """엔진 시작 때(업그레이드도 다시 떠서 여기를 지난다) 등록된 모든 모듈의 받는 형식을 본다 — 경고가 있으면
