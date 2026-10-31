@@ -217,7 +217,7 @@ class Service:
                 if req and not self.runner.oneshot_running():
                     restart = req               # 재시작 예약 + 기다릴 실행 없음 → 정리 후 다시 뜬다(issue #33)
                     break
-                self.runner.dispatch()          # 4. 디스패치(재시작 예약 중에는 시작하지 않음)
+                self.runner.dispatch()          # 4. 디스패치(재시작 예약 중에는 시작하지 않음 — 자동 업그레이드는 한동안 띄움)
                 self._wake.wait(timeout=min(beat, 0.2) if self.runner.procs else beat)
                 self._wake.clear()
         finally:

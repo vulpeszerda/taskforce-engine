@@ -634,7 +634,8 @@ class Engine:
     # --- 재시작 요청(issue #33): 등록 담당·Leader·사람만. 엔진은 지금 도는 실행이 끝나기를 기다렸다가 스스로 다시 뜬다 ---
     def request_restart(self, actor, reason=""):
         """재시작을 예약한다. 요청한 실행은 기다리지 않고 바로 끝내면 된다.
-        예약되면 새 실행을 시작하지 않고(티켓·타이머 티켓은 쌓인다), oneshot 실행이 모두 끝나면 서비스가 다시 뜬다."""
+        예약되면 새 실행을 시작하지 않고(티켓·타이머 티켓은 쌓인다), oneshot 실행이 모두 끝나면 서비스가 다시 뜬다.
+        자동 업그레이드(@engine)는 한동안 새 실행을 계속 띄운다(restart_holding, issue #227)."""
         if actor not in (self.cfg["registrar"], self.cfg["leader"], "@outer", "@engine"):  # @engine: 자동 업그레이드(#122)
             raise TFError(f"재시작 요청은 등록 담당({self.cfg['registrar']})·Leader·사람만 해요")
         req = {"by": actor, "reason": reason or None, "at": _now_iso(self.clock())}
@@ -647,6 +648,23 @@ class Engine:
     def restart_request(self):
         """예약된 재시작 {"by","reason","at"} 또는 None."""
         return self.store.meta_get("restart_request")
+
+    RESTART_HOLD_AFTER = 30 * 60  # 자동 업그레이드 재시작은 이만큼 새 실행을 계속 띄우며 층이 빌 때를 기다린다(issue #227)
+
+    def restart_holding(self):
+        """새 실행을 멈출 재시작 예약이 있나. 사람·Leader·등록 담당의 재시작은 바로 멈춘다(issue #33).
+        자동 업그레이드(@engine)는 RESTART_HOLD_AFTER 동안 새 실행을 계속 띄우고, 그사이 oneshot 실행이 모두 끝나면
+        그때 다시 뜬다 — 오래 도는 실행 하나 때문에 층 전체가 멈추지 않게. 넘으면 멈추고 도는 실행이 끝나기를 기다린다."""
+        req = self.restart_request()
+        if not req:
+            return False
+        if req.get("by") != "@engine":
+            return True
+        try:
+            at = datetime.datetime.strptime(req["at"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+        except (KeyError, TypeError, ValueError):
+            return True
+        return self.clock() - at >= self.RESTART_HOLD_AFTER
 
     def clear_restart(self):
         with self.lock, self.store.tx():

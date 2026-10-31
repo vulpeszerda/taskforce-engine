@@ -294,7 +294,7 @@ class Runner:
         """4. 디스패치 — oneshot은 꺼낼 티켓이 있을 때, daemon은 늘 떠 있게.
         모듈마다 run.concurrency(기본 1, daemon은 1)까지, 층 전체 상한 max_concurrency 안에서(issue #52).
         oneshot은 아직 티켓을 쥐지 않은 실행 수보다 꺼낼 티켓이 많을 때만 하나 더 띄운다 — 일 없는 실행을 만들지 않는다."""
-        if self.e.restart_request():  # 재시작 예약 중에는 새 실행을 시작하지 않는다(issue #33)
+        if self.e.restart_holding():  # 재시작 예약 중에는 새 실행을 시작하지 않는다(issue #33, 자동 업그레이드는 #227)
             return
         for m in self.e.store.modules():
             mid = m["id"]
