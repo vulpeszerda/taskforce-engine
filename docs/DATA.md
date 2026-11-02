@@ -38,6 +38,7 @@
 | `superseded_by` | TEXT | 대체된 경우 새 티켓 ID |
 | `mirror_of` | TEXT | 연결부가 만든 거울이면 반대편 티켓(바깥 층 경로 포함) |
 | `progress` · `progress_at` | TEXT · 시각 | doing 중 "지금 하는 일" 한 줄(최대 200자, 줄바꿈 없음)과 갱신 시각 — 주인이 `progress`로 씀, 끝나면 비움. 이력은 log의 `progress`(issue #37) |
+| `fyi` | INT | 1이면 응답이 필요 없는 알림 — 받는 모듈을 깨우지 않고 다음 실행에 함께 넘긴다(issue #258) |
 | `created_at` · `started_at` · `updated_at` | 시각 | `started_at`은 처음 doing이 된 때(꺼내는 순서에 씀) |
 
 ### 관계 테이블

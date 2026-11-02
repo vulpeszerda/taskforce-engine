@@ -33,6 +33,7 @@
 - **daily-report** → 스킬 **daily-report**. **sweep**(daily-report보다 먼저): 오래 막힌·전제가 바뀐(log의 premise_changed) 티켓을 amend·cancel·supersede.
 - **usage-report** → 스킬 **usage-report**(전날 토큰을 무엇에 썼는지 @up에 보고).
 - **improve**: 내 운영 개선 — 반영할지와 이유를 남긴다.
+- **함께 온 알림**(fyi — 프롬프트 끝): 위 종류별 방식대로 보고, 할 일이 없으면 `tf done <ID> "확인: <한 줄>"`로 닫는다(issue #258).
 
 ## 이 층의 모듈
 /AU 감사(audit-request) · /AR 설계(design-request) · /DV 구축·운영(build · engine-issue · ops) · /ST 지식(record · recall) · /LN 학습(signal). 모두 improve를 받는다. 최신은 `tf dir`.

@@ -43,6 +43,7 @@ auditor = "AU"
 registrar = "DV"
 heartbeat = "30s"
 aging = "24h"
+fyi_wait = "6h"           # 알림 티켓(--fyi)만 쌓였을 때 가장 오래된 것이 이만큼 기다리면 한 번 깨운다(issue #258)
 alive_interval = "60s"
 alive_misses = 3
 max_concurrency = 20      # 층 전체 프로세스 안전 상한 — Claude 세션 상한(기기 전체 10)은 따로(issue #247)
@@ -108,6 +109,7 @@ class Engine:
             "registrar": "/" + c.get("registrar", "DV"),
             "heartbeat": mf.parse_duration(c.get("heartbeat", "30s")),
             "aging": mf.parse_duration(c.get("aging", "24h")),
+            "fyi_wait": mf.parse_duration(c.get("fyi_wait", "6h")),  # issue #258
             "alive_interval": mf.parse_duration(c.get("alive_interval", "60s")),
             "alive_misses": int(c.get("alive_misses", 3)),
             "max_concurrency": int(c.get("max_concurrency", 20)),
@@ -904,7 +906,8 @@ class Engine:
                 + ("" if commits is not None else "\n비교 시작점(base)은 옮기지 않았어요 — 다음 업그레이드 확인이 다시 비교해요.\n")
                 + f"\n## 확인\n- 이전 설치본 `{frm}` · 새 버전 `{to}` · 비교 시작(base) `{(m.get('base') or m['from'])[:7]}`\n")
         return self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
-                                {"module": "@engine", "reason": title, "kind": "upgraded"})
+                                {"module": "@engine", "reason": title, "kind": "upgraded"},
+                                fyi=todo == [])  # 이행할 일이 없으면 알림 — 다음 실행에 함께(issue #258)
 
     _FAILED_RUN = re.compile(r"^실행 \S+ 실패 — 종료 코드 (-?\d+) · 종류 (\S+)")
 
@@ -1009,7 +1012,8 @@ class Engine:
                         + "".join(f"- /{mid}: {', '.join(ks)}\n" for mid, ks in applied.items())
                         + "\n모듈이 일부러 다르게 둔 종류, 종류 추가·빼기는 반영하지 않았어요 — 필요하면 기존 절차로 해요.\n")
                 self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
-                                 {"module": ", ".join(applied), "reason": title, "kind": "pack_contract"})
+                                 {"module": ", ".join(applied), "reason": title, "kind": "pack_contract"},
+                                 fyi=True)  # 이미 반영했다는 알림(issue #258)
         return applied
 
     @staticmethod
@@ -1448,10 +1452,12 @@ class Engine:
     # ------------------------------------------------------------------ 보내기
     def send(self, actor, to, kind, body=None, priority=None, blocks=None, refs=None,
              deadline=None, attachments=None, mirror_of=None, run=None, trace=None, _trusted=False,
-             title=None, data=None, dedupe=False):
+             title=None, data=None, dedupe=False, fyi=False):
         """dedupe=True(tf send 기본)면 같은 trace·받는 주소·kind·근거의 열린 티켓이 있을 때 새로 만들지 않고
         {"id": 그 티켓, "existing": True}를 돌려준다 — blocks는 그 티켓에 건다(issue #180). 아니면 {"id", "existing": False}.
-        dedupe=False면 만든 티켓 ID(문자열)."""
+        dedupe=False면 만든 티켓 ID(문자열).
+        fyi=True면 응답이 필요 없는 알림 — 받는 모듈을 깨우지 않고 다음 실행에 함께 넘긴다(issue #258).
+        결과를 기다리는 티켓(blocks)은 알림이 아니므로 함께 쓸 수 없다."""
         refs = list(refs or [])
         attachments = list(attachments or [])
         with self.lock:
@@ -1465,6 +1471,8 @@ class Engine:
                 if priority is not None and priority not in PRIORITIES:
                     raise TFError(f"priority는 {PRIORITIES} 중 하나예요")
                 bt = None
+                if fyi and blocks:
+                    raise TFError("--fyi(응답이 필요 없는 알림)는 --blocks와 함께 쓸 수 없어요 — 결과를 기다리면 보통 티켓으로 보내세요")
                 if blocks:
                     bt = self._need_ticket(blocks)
                     if self._owner(bt) != actor:
@@ -1513,11 +1521,11 @@ class Engine:
                 trace = trace or f"{self.cfg['layer']}:{tid}"
                 db.execute(
                     "INSERT INTO tickets(id,from_addr,to_addr,queue,kind,priority,status,title,body,data,trace,"
-                    "deadline,mirror_of,waiting_since_active,created_at,updated_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "deadline,mirror_of,waiting_since_active,fyi,created_at,updated_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (tid, actor, to_addr, queue, kind, priority, "todo", title, body,
                      json.dumps(data, ensure_ascii=False), trace, deadline, mirror_of, self.store.active_seconds(),
-                     now, now))
+                     int(bool(fyi)), now, now))
                 for r in refs:
                     db.execute("INSERT INTO refs(ticket_id,ref_id) VALUES(?,?)", (tid, r))
                 for h in attachments:
@@ -1525,7 +1533,7 @@ class Engine:
                 if bt:
                     self._add_blocker(db, bt, tid)
             self.event("ticket.created", ticket=tid, **{"from": actor, "to": to_addr}, kind=kind,
-                       priority=priority, trace=trace)
+                       priority=priority, trace=trace, **({"fyi": True} if fyi else {}))
             if bt:
                 self.event("ticket.changed", ticket=bt["id"], by=actor, fields={"blocker_added": tid})
         self._changed()
@@ -1931,14 +1939,33 @@ class Engine:
             r["blocked_by"] = self.store.open_blockers(r["id"])
         return rows
 
+    # 꺼낼 수 있는 티켓(next·work_count·work_queue가 같이 쓴다): 블로커가 남았으면 건너뛰고, 알림(fyi)은 그 모듈의
+    # 가장 오래된 알림이 fyi_wait를 넘겼을 때 그것 하나만 — 나머지 알림은 그 실행이 claim_fyi로 함께 가져간다(issue #258)
+    READY = ("t.to_addr=? AND t.status='todo' AND "
+             "(t.wake_once=1 OR NOT EXISTS (SELECT 1 FROM blockers b WHERE b.ticket_id=t.id AND b.resolved_at IS NULL)) "
+             "AND (t.fyi=0 OR (t.created_at<=? AND t.id=(SELECT f.id FROM tickets f WHERE f.to_addr=t.to_addr "
+             "AND f.status='todo' AND f.fyi=1 ORDER BY f.created_at, f.id LIMIT 1)))")
+    READY_ORDER = " ORDER BY t.priority, (t.started_at IS NULL), (t.queue='backlog'), t.created_at"
+
+    def _ready_args(self, addr):
+        return (addr, self.clock() - self.cfg["fyi_wait"])
+
     def next(self, actor):
-        """꺼내는 순서(INTERFACE 3-1): 블로커 남은 건 건너뜀 → 우선순위 → 이미 시작한 일 → inbox → backlog → 오래된 것."""
-        row = self.store.db.execute(
-            "SELECT t.id FROM tickets t WHERE t.to_addr=? AND t.status='todo' AND "
-            "(t.wake_once=1 OR NOT EXISTS (SELECT 1 FROM blockers b WHERE b.ticket_id=t.id AND b.resolved_at IS NULL)) "
-            "ORDER BY t.priority, (t.started_at IS NULL), (t.queue='backlog'), t.created_at LIMIT 1",
-            (actor,)).fetchone()
+        """꺼내는 순서(INTERFACE 3-1): 블로커 남은 건 건너뜀 → 우선순위 → 이미 시작한 일 → inbox → backlog → 오래된 것.
+        알림(fyi)은 오래 쌓였을 때만(READY)."""
+        row = self.store.db.execute("SELECT t.id FROM tickets t WHERE " + self.READY + self.READY_ORDER + " LIMIT 1",
+                                    self._ready_args(actor)).fetchone()
         return self.store.ticket_full(row["id"]) if row else None
+
+    def claim_fyi(self, actor, run_id=None):
+        """쌓인 알림(fyi) 티켓을 모두 이번 실행으로 꺼낸다(issue #258) — 다른 티켓으로 깨어난 실행이 함께 처리하게.
+        블로커가 남은 것은 건너뛴다. 오래된 순서의 티켓 보기 목록."""
+        with self.lock:
+            ids = [r["id"] for r in self.store.db.execute(
+                "SELECT t.id FROM tickets t WHERE t.to_addr=? AND t.status='todo' AND t.fyi=1 AND "
+                "(t.wake_once=1 OR NOT EXISTS (SELECT 1 FROM blockers b WHERE b.ticket_id=t.id AND b.resolved_at IS NULL)) "
+                "ORDER BY t.created_at, t.id", (actor,))]
+            return [self.take(actor, tid, run_id=run_id) for tid in ids]
 
     def observe(self, actor, since=None, limit=200, type_prefix=None):
         """관찰 기록 읽기 — 그 층의 Leader·AU만(INTERFACE 9절). 내용(body·result)은 원래 기록에 없다."""
@@ -2134,17 +2161,14 @@ class Engine:
 
     def work_count(self, mid):
         """꺼낼 수 있는 티켓 수(next와 같은 조건) — 동시 실행 수만큼 깨울 때 일 없는 실행을 만들지 않으려고(issue #52)."""
-        return self.store.db.execute(
-            "SELECT COUNT(*) FROM tickets t WHERE t.to_addr=? AND t.status='todo' AND "
-            "(t.wake_once=1 OR NOT EXISTS (SELECT 1 FROM blockers b WHERE b.ticket_id=t.id AND b.resolved_at IS NULL))",
-            ("/" + mid,)).fetchone()[0]
+        return self.store.db.execute("SELECT COUNT(*) FROM tickets t WHERE " + self.READY,
+                                     self._ready_args("/" + mid)).fetchone()[0]
 
     def work_queue(self, mid):
         """꺼낼 티켓의 (우선순위, 만든 시각, id) 목록, next와 같은 조건·순서 — 디스패치가 모듈 사이에서 칸을 나눌 때 본다(issue #247)."""
         return [tuple(r) for r in self.store.db.execute(
-            "SELECT t.priority, t.created_at, t.id FROM tickets t WHERE t.to_addr=? AND t.status='todo' AND "
-            "(t.wake_once=1 OR NOT EXISTS (SELECT 1 FROM blockers b WHERE b.ticket_id=t.id AND b.resolved_at IS NULL)) "
-            "ORDER BY t.priority, (t.started_at IS NULL), (t.queue='backlog'), t.created_at", ("/" + mid,))]
+            "SELECT t.priority, t.created_at, t.id FROM tickets t WHERE " + self.READY + self.READY_ORDER,
+            self._ready_args("/" + mid))]
 
     # ------------------------------------------------------------------ 첨부 (⑧)
     def attach_put(self, actor, data, name=None, mime=None):
@@ -2228,8 +2252,9 @@ class Engine:
         return os.path.join(self.attach_dir, h)
 
     # ------------------------------------------------------------------ 엔진이 보내는 티켓
-    def engine_send(self, sender, to, kind, title, body, data):
-        return self.send(sender, to, kind, body, title=title, data=data, _trusted=True)
+    def engine_send(self, sender, to, kind, title, body, data, fyi=False):
+        """fyi=True — 사람 손이나 판단이 필요 없는 알림은 받는 쪽을 따로 깨우지 않는다(issue #258)."""
+        return self.send(sender, to, kind, body, title=title, data=data, _trusted=True, fyi=fyi)
 
     def incident(self, module, reason, run=None, ticket=None, kind=None):
         """kind: 엔진이 나중에 다시 찾을 incident의 종류(예: charter_drift — R&R 반영 때 엔진이 닫는다)."""

@@ -36,7 +36,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(스레드에도 쌓임)
   tf note <id> <여러 줄 가능>                                           # 티켓 진행 스레드에 이어 쓰기(주인·보낸 쪽)
   tf logs <R-…>                                                         # 실행 로그 전문(그 실행의 모듈·Leader·AU)
-  tf send <to> <kind> --title T (--body MD | --body-file F|-) [--data JSON] [--blocks ID] [--priority P1]
+  tf send <to> <kind> --title T (--body MD | --body-file F|-) [--data JSON] [--blocks ID] [--priority P1] [--fyi]
           [--refs A,B] [--attach R] [--deadline EPOCH]                  # --refs·--attach는 반복해도 모두 쌓인다
                                                                         # title·body 없이 data만 주면 엔진이 data에서 채운다(옛 형식)
   tf block <id> <blocker> · tf unblock <id> <blocker>
@@ -389,6 +389,8 @@ def tf_main(argv=None):
     p.add_argument("--deadline", type=float); p.add_argument("--attach", action="append", default=[], help=ATTACH)
     p.add_argument("--allow-duplicate", action="store_true",
                    help="같은 trace·받는 쪽·kind·근거의 열린 티켓이 있어도 새로 만든다(issue #180)")
+    p.add_argument("--fyi", action="store_true",
+                   help="응답이 필요 없는 알림 — 받는 모듈을 깨우지 않고 다음 실행에 함께 넘긴다(issue #258). --blocks와 함께 못 씀")
     for n in ("block", "unblock"):
         q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
     p = sub.add_parser("amend"); p.add_argument("id"); text_args(p); p.add_argument("--priority")
@@ -479,7 +481,8 @@ def tf_main(argv=None):
                 print("알림: --title·--body 없이 보냈어요 — 엔진이 data에서 제목·본문을 채워요. "
                       "사람이 읽을 글은 --title·--body(--body-file)로 쓰세요", file=sys.stderr)
             kw = dict(to=a.to, kind=a.kind, **f, blocks=a.blocks, priority=a.priority,
-                      refs=lst(a.refs), deadline=a.deadline, attachments=attach_refs(a.attach))
+                      refs=lst(a.refs), deadline=a.deadline, attachments=attach_refs(a.attach),
+                      **({"fyi": True} if a.fyi else {}))  # 줄 때만 — 옛 데몬이 모르는 인자로 거절하지 않게
             try:  # 같은 근거로 이미 보낸 열린 티켓이 있으면 엔진이 새로 만들지 않는다(issue #180)
                 r = c.call("send", **kw, dedupe=not a.allow_duplicate)
             except APIError as e:

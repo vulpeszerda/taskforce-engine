@@ -15,6 +15,7 @@
                                                   # 명령은 TF_TICKET_ID와 표준 입력(티켓 보기 JSON)으로 티켓을 받는다(issue #197)
 실행 한 번에 티켓 하나:
   claim(= next + take) → 에이전트에게 티켓과 tf 사용법을 주고 실행 → 에이전트가 tf로 done/drop/send(블로커)를 직접 한다.
+  쌓여 있던 알림(fyi)은 claim_fyi로 함께 꺼내 프롬프트 끝에 "함께 온 알림"으로 붙인다(issue #258).
 에이전트가 끝내지 못하면 그대로 두고 종료 — 엔진이 내려놓는다(정상 종료) 또는 실패로 센다(비정상).
 실행 요약(stdout 마지막 줄)에 사용량을 싣는다(T-0061, DATA 4절).
 """
@@ -47,6 +48,7 @@ TF_GUIDE = """
   tf send <주소> <종류> --title "<한 줄 요약>" --body-file <파일> [--data '<JSON>'] --blocks <티켓ID> (짧으면 --body)
   걸면 todo로 내려가 progress를 못 쓰니 기다리는 이유는 먼저 progress로 남기고, 실행을 끝낸다.
   결과가 오면 같은 티켓이 다시 오고, log의 blocker_resolved에 결과가 있다.
+- 받는 쪽이 할 일이 없을 수도 있는 알림·보고는 `tf send … --fyi`로 보낸다 — 받는 쪽을 따로 깨우지 않고 다음 실행에 함께 간다.
 - 병렬로 할 수 있으면 병렬로: 다른 모듈의 도움이 여럿 필요하면 한 번에 보내 모두 블로커로 건다.
   서로 상관없는 조사·명령은 한꺼번에 한다. 같은 종류 티켓이 자주 줄 서면 module.toml `[run] concurrency`를 올릴지 본다.
   함께 쓰는 자원(파일·작업본·재시작·DB 등)이 부딪히면 대안(나누기·worktree·잠금)이 있을 때만 병렬로 — 자세히는 tf guide.
@@ -236,8 +238,24 @@ def main():
             print(json.dumps({"handled": [t["id"]], "note": "사전 확인 — 할 일 없음(claude 안 씀)"}))
             return 0
         view["gate"] = {"command": gate, "exit_code": code, "output": gate_out[-8000:]}
+    if t.get("fyi"):
+        view["fyi"] = True
+    try:  # 쌓여 있던 알림(fyi)을 이 실행에 함께 넘긴다 — 알림만으로는 깨우지 않는다(issue #258)
+        fyi = c.call("claim_fyi")
+        fyi = fyi if isinstance(fyi, list) else []
+    except APIError as ex:
+        if "모르는 연산" not in str(ex):
+            raise
+        fyi = []  # 옛 엔진
     prompt = (f"다음 티켓을 처리해라.\n\n```json\n{json.dumps(view, ensure_ascii=False, indent=2)}\n```\n"
               f"내 주소는 {os.environ.get('TF_ADDR')}이다.")
+    if fyi:
+        notes = [{k: x.get(k) for k in ("id", "from_addr", "kind", "title", "body", "data", "refs", "attachments")}
+                 for x in fyi]
+        prompt += (f"\n\n## 함께 온 알림 {len(notes)}개(fyi — 보낸 쪽이 응답을 기다리지 않는다)\n"
+                   "위 티켓과 함께 처리해라. 알아 두기만 하면 되는 것은 `tf done <ID> \"확인: <한 줄>\"`로 닫고, "
+                   "할 일이 있으면 평소처럼 처리한다. 모두 이번 실행에서 닫는다.\n\n"
+                   f"```json\n{json.dumps(notes, ensure_ascii=False, indent=2)}\n```")
     try:
         rules = c.call("rules")["text"]
     except Exception:  # noqa: BLE001 — 규칙을 못 읽어도 일은 한다(옛 엔진 호환)
@@ -251,7 +269,7 @@ def main():
                     allowed_tools=conf.get("allowed_tools"), tools=conf.get("tools"), model=model,
                     stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")
                     else float(os.environ.get("TF_AGENT_STALL", 600)))
-    summary = {"handled": [t["id"]], "note": (res.text or res.error)[:200], "usage": res.usage, "stalled": res.stalled,
+    summary = {"handled": [t["id"]] + [x["id"] for x in fyi], "note": (res.text or res.error)[:200], "usage": res.usage, "stalled": res.stalled,
                "model": model,  # 실제로 쓴 모델(None = CLI 기본) — 엔진이 run.ended에 그대로 남긴다(issue #194)
                "prompt_chars": len(sp)}  # 매 턴 다시 읽는 시스템 프롬프트 크기 — 흐름 지표가 모듈별로 보인다(issue #205)
     if not res.ok:  # 엔진이 이 두 값을 잡고 있던 티켓의 스레드(error)와 run.ended에 옮긴다(issue #46)

@@ -18,4 +18,4 @@ agent.toml `gates`가 먼저 `tf engine-upgrade --check`를 돌린다. 새 버�
    (DB 마이그레이션은 다시 뜰 때 엔진이 한다).
 2. 거절되면(설치 실패·설치본이 새 버전과 다름) 엔진이 이전 버전으로 다시 설치하고 재시작하지 않는다 — 그 이유로 /Leader에 report 후 drop.
    재시작 뒤 새 버전이 안 뜨면 엔진이 스스로 되돌리고 Leader에 incident를 보낸다(issue #122).
-3. 성공하면 결과의 `packs`(바뀐 코어 팩 파일)를 모듈별로 /Leader에 report 하고 done — 홈 반영은 Leader가 각 모듈에 improve로 보낸다.
+3. 성공하면 결과의 `packs`(바뀐 코어 팩 파일)를 모듈별로 /Leader에 `report --fyi`(알림, issue #258) 하고 done — 홈 반영은 Leader가 각 모듈에 improve로 보낸다.

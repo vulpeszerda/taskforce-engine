@@ -12,7 +12,7 @@ description: "build 티켓이나 ops action=install·update_contract·update_cha
 - approval = 승인 결정 티켓 ID(예: "T-000123"), design = 설계안을 담은 AR 티켓 ID 또는 첨부 참조(attachments 안의 경로·이름).
   둘 중 하나라도 없거나 따라갈 수 없으면 설치하지 않고 그 이유로 drop.
 - 설계대로 팩을 홈의 `builds/<ID>/`에 만든다(module.toml · CHARTER.md · RULES.md · GOALS.md · MODULE.md · schemas/).
-- `tf install <팩 경로> --approval <승인 티켓>` → /Leader에 report 후 done. 설치 때 CHARTER.md가 그 모듈의 R&R 등록본이 된다.
+- `tf install <팩 경로> --approval <승인 티켓>` → /Leader에 `report --fyi`(알림, issue #258) 후 done. 설치 때 CHARTER.md가 그 모듈의 R&R 등록본이 된다.
 
 ## ops — 기존 모듈 운영 (기존 모듈의 계약·R&R 반영은 build가 아니라 여기로 온다)
 | action | 명령 | 승인 |
