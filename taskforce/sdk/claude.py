@@ -4,6 +4,7 @@
 (대조: 옵션 없이 돌리면 상위 CLAUDE.md의 지시가 섞인다). `--bare`는 구독 인증(OAuth)을 못 써서 쓰지 않는다.
 모듈 홈에 `skills/`가 있을 때의 격리는 `skill_args`가 정한다(issue #210·#229).
 """
+import fcntl
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -54,8 +56,9 @@ class AgentResult:
     rate_limits: dict = field(default_factory=dict)  # 창 종류 → 사용량 상태(rate_limit_event에서 정해 둔 칸만, issue #186)
 
 
-FAILURE_KINDS = ("quota", "auth", "network", "stall", "crash", "other")
-TEMPFAIL_KINDS = ("quota", "auth", "network")  # 일 자체가 아니라 환경 문제 — 모듈은 종료 코드 75로 끝낸다(issue #48)
+FAILURE_KINDS = ("quota", "auth", "network", "busy", "stall", "crash", "other")
+# 일 자체가 아니라 환경 문제 — 모듈은 종료 코드 75로 끝낸다(issue #48). busy = 기기 전체 세션 슬롯이 다 참(issue #247)
+TEMPFAIL_KINDS = ("quota", "auth", "network", "busy")
 _RESET_EPOCH = re.compile(r"limit reached\|(\d{9,11})")  # claude CLI: "Claude AI usage limit reached|<풀리는 epoch초>"
 _RETRY_SECS = re.compile(r"retry[- _]after[\"':= ]+(\d+(?:\.\d+)?)")
 # claude CLI: "You've hit your session limit · resets 10:30am (Asia/Seoul)" — 날짜 없이 시각만 있는 형식(issue #149)
@@ -148,6 +151,67 @@ def _save_quota(until, seen):
         os.replace(tmp, path)
     except OSError:
         pass
+
+
+DEFAULT_SESSIONS = 10  # 기기 전체 Claude 세션 상한 기본값(issue #247)
+SLOT_RETRY = 30  # 슬롯이 다 차서 못 띄웠을 때 쉬는 초 — 실패로 세지 않는다
+
+
+def slots_dir():
+    """Claude 세션 슬롯 폴더 — 사용자 단위라 이 기기의 모든 tf 인스턴스가 한 상한을 나눠 쓴다(issue #247).
+    `<i>.lock` 파일을 flock으로 잡는다. 잡은 프로세스가 죽으면 잠금이 저절로 풀린다."""
+    return os.environ.get("TASKFORCE_CLAUDE_SLOTS") or os.path.expanduser("~/.cache/taskforce/claude-slots")
+
+
+def max_sessions():
+    """상한 — 슬롯 폴더의 config.toml `max`(사람이 이 한 곳에서 바꾼다). 없거나 잘못되면 10."""
+    try:
+        with open(os.path.join(slots_dir(), "config.toml"), "rb") as f:
+            n = tomllib.load(f).get("max", DEFAULT_SESSIONS)
+    except (OSError, tomllib.TOMLDecodeError):
+        return DEFAULT_SESSIONS
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else DEFAULT_SESSIONS
+
+
+def take_slot():
+    """빈 슬롯 하나를 잡아 열린 파일을 돌려준다(닫으면 풀린다). 다 찼으면 None.
+    잡은 파일에는 이 프로세스의 pid를 적는다 — 엔진이 자기 실행이 잡은 슬롯을 가려낸다."""
+    d = slots_dir()
+    os.makedirs(d, exist_ok=True)
+    for i in range(max_sessions()):
+        f = open(os.path.join(d, f"{i}.lock"), "a+")
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            continue
+        f.truncate(0)
+        f.write(str(os.getpid()))
+        f.flush()
+        return f
+    return None
+
+
+def held_slots():
+    """지금 잡혀 있는 슬롯마다 잡은 pid(못 읽으면 None)의 목록 — 엔진이 띄우기 전에 빈 자리를 센다."""
+    out = []
+    for i in range(max_sessions()):
+        try:
+            f = open(os.path.join(slots_dir(), f"{i}.lock"))
+        except OSError:
+            continue  # 파일이 없으면 아직 아무도 안 쓴 빈 슬롯
+        with f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                fcntl.flock(f, fcntl.LOCK_UN)
+                continue
+            except OSError:
+                pass
+            try:
+                out.append(int(f.read().strip()))
+            except ValueError:
+                out.append(None)
+    return out
 
 
 def usage_path():
@@ -270,6 +334,15 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
     exe = shutil.which(claude)
     if not exe:
         return AgentResult(error="claude CLI가 없어요", failure="crash")
+    slot = take_slot()  # 기기 전체 Claude 세션 상한(issue #247) — 끝나면(실패·중단 포함) 닫아서 놓는다
+    if slot is None:
+        return AgentResult(error=f"이 기기의 Claude 세션 {max_sessions()}개가 다 차서 띄우지 않았어요(슬롯: {slots_dir()})",
+                           failure="busy", retry_after=float(SLOT_RETRY))
+    with slot:
+        return _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, tools)
+
+
+def _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, tools):
     cwd = cwd or os.getcwd()
     env, shim = _env()
     skill, extra = skill_args(cwd, shim)  # 플러그인 폴더도 shim 안에 둬서 끝날 때 같이 지운다

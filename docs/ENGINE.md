@@ -160,10 +160,18 @@ flowchart LR
 - 쉼 상태는 tickets.db `meta`(`backoff:<모듈>`)에 둔다 — 엔진이 다시 떠도 이어진다.
 - 쉬는 동안 디스패치는 그 모듈을 건너뛴다. 멈춤(pause)과 달리 시간이 지나면 저절로 풀린다.
 - 사건: `module.backoff`(module·attempt·seconds·until·failure·run), `module.backoff_ended`(module·attempt). 훅·`watch`로 사람에게 알릴 수 있다.
-- SDK(`taskforce.sdk.agent_module`): 실패 종류가 `quota`·`auth`·`network`면 75, `stall`·`crash`·`other`면 1. claude 한도 메시지에 풀리는 시각(`…limit reached|<epoch>`, `resets 10:30am (Asia/Seoul)`)이 있으면 `retry_after`로 싣는다.
+- SDK(`taskforce.sdk.agent_module`): 실패 종류가 `quota`·`auth`·`network`·`busy`(기기 전체 Claude 세션이 다 참, issue #247)면 75, `stall`·`crash`·`other`면 1. claude 한도 메시지에 풀리는 시각(`…limit reached|<epoch>`, `resets 10:30am (Asia/Seoul)`)이 있으면 `retry_after`로 싣는다.
   한도는 계정 단위라 SDK가 그 시각을 사용자 단위 공용 파일(`~/.cache/taskforce/claude-quota.json`, `TASKFORCE_CLAUDE_QUOTA`로 바꿈)에 남기고,
   같은 계정의 다른 모듈·인스턴스는 그 시각 전에는 claude를 띄우지 않고 바로 `quota`·`retry_after`로 끝낸다(issue #149). 엔진은 바뀌지 않는다.
-- 동시 실행: 모듈당 기본 1(매니페스트로 늘림), 층 전체 상한은 D12.
+- 동시 실행: 모듈당 기본 1(매니페스트로 늘림), 상한은 D12(issue #247).
+  - 칸 나누기: 빈 칸마다 모든 모듈의 다음 티켓(블로커 없음) 중 우선순위(에이징 반영) → 오래 기다린 순으로 골라 그 모듈을 띄운다. 모듈 이름 순서는 상관없다.
+  - Claude 세션 상한: claude를 띄우는 모듈(`taskforce.sdk.agent_module` + agent.toml `backend` = claude)만 센다. 이 기기의 모든 tf 인스턴스가 상한 하나(기본 10)를 나눠 쓴다.
+    SDK `run_agent`는 claude를 띄우기 전에 `~/.cache/taskforce/claude-slots/<i>.lock` 하나를 flock으로 잡고(잡은 pid를 적음), 끝나면 놓는다. 프로세스가 죽으면 잠금이 저절로 풀린다.
+    엔진은 띄우기 전에 다른 프로세스가 잡은 슬롯과 자기 claude 실행 수를 빼고, 남은 만큼만 띄운다.
+    인스턴스끼리 거의 동시에 노려 슬롯이 없으면 SDK가 `busy` + `retry_after` 30초로 75를 낸다. 티켓은 실패로 세지 않고 todo로 돌아간다.
+    상한은 슬롯 폴더의 `config.toml`에 `max = N`으로 사람이 바꾼다(폴더는 `TASKFORCE_CLAUDE_SLOTS`로 바꿈). 세션 안의 서브에이전트·tf 밖의 claude는 세지 않는다.
+  - 엔진 설정 `max_concurrency`(기본 20)는 이제 폭주를 막는 층 전체 프로세스 안전 상한이다.
+    **옮기기**: 옛 설정 `max_concurrency = 4`가 남아 있으면 그 4가 Claude 상한보다 먼저 걸린다. 줄을 지우거나 20 이상으로 올린다.
 - `timeout`을 선언한 모듈만 시간 초과로 끊는다(4-1절).
 
 ## 7. 사람 창구 — 층 0의 "바깥"
