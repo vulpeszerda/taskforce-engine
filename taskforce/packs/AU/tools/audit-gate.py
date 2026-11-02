@@ -17,7 +17,9 @@ def observe(since, typ):
     evs = json.loads(out)
     if len(evs) >= LIMIT:  # 잘렸을 수 있다 — 확실하지 않으면 claude에게
         raise RuntimeError(f"{typ} {len(evs)}건 — 상한에 닿음")
-    return evs
+    # --since는 그 시각을 포함한다 — 지난 감사가 이미 본 경계 사건은 뺀다(issue #251)
+    s = datetime.fromisoformat(since).astimezone()
+    return [e for e in evs if datetime.fromisoformat(e["at"]).astimezone() > s]
 
 
 def last_audit_time():
