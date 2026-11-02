@@ -198,6 +198,80 @@ class ResetClock(unittest.TestCase):
         self.assertIsNone(retry_after("resets 10:30am (Mars/Base)", now=kst(10, 0)))
 
 
+WEEKLY = "You've hit your weekly limit · resets Nov 2 at 7pm (Asia/Seoul)"
+
+
+class WeeklyLimit(unittest.TestCase):
+    """창 이름과 상관없이 `hit your … limit`은 사용량 한도, 날짜가 있는 풀리는 시각도 읽는다(issue #238)."""
+
+    def test_any_window_is_quota(self):
+        for text in (WEEKLY, "You've hit your monthly limit", "You've hit your limit · resets 2pm (Asia/Seoul)"):
+            res = AgentResult(text=text, exit_code=1)
+            res.failure = classify(res)
+            self.assertEqual(res.failure, "quota", text)
+            self.assertEqual(agent_module.exit_code(res), 75)
+
+    def test_reset_with_date(self):
+        now = datetime(2026, 10, 31, 12, 0, tzinfo=SEOUL).timestamp()
+        until = datetime(2026, 11, 2, 19, 0, tzinfo=SEOUL).timestamp()
+        self.assertEqual(retry_after(WEEKLY, now=now), until - now + RESET_MARGIN)
+
+    def test_date_without_year_means_next(self):  # 이미 지난 날짜면 다음 해
+        now = datetime(2026, 11, 3, 0, 0, tzinfo=SEOUL).timestamp()
+        until = datetime(2027, 11, 2, 19, 0, tzinfo=SEOUL).timestamp()
+        self.assertEqual(retry_after(WEEKLY, now=now), until - now + RESET_MARGIN)
+        self.assertIsNone(retry_after("resets Feb 30 at 7pm (Asia/Seoul)", now=now))
+        self.assertIsNone(retry_after("resets Nov 2 at 7pm (Mars/Base)", now=now))
+
+
+class ReviveQuotaDrops(unittest.TestCase):
+    """weekly limit을 실패로 세어 포기한 티켓은 새 엔진이 처음 뜰 때 한 번 todo로 되돌린다(issue #238)."""
+
+    def setUp(self):
+        self.dir, _ = project()
+        from taskforce.core import Engine
+        self.Engine = Engine
+        self.e = Engine(self.dir)
+        os.makedirs(os.path.join(self.e.dir, "runs"), exist_ok=True)
+        for mid, acc in (("Leader", ["directive", "decision", "report", "incident"]), ("ST", ["recall"])):
+            self.e.register(module(self.dir, mid, acc)[1])
+        self.r = Runner(self.e, "unix:/nowhere")
+        self.n = 0
+
+    def fail_twice(self, *errors):
+        t = self.e.send("/Leader", "/ST", "recall", {"q": "x"})
+        for err in errors:
+            self.n += 1
+            rid = f"R-{self.n:06d}"
+            with self.e.store.tx() as db:
+                db.execute("INSERT INTO runs(id,module,mode,token_hash,started_at,status) VALUES(?,?,?,?,?,?)",
+                           (rid, "ST", "oneshot", rid, time.time(), "running"))
+            self.e.take("/ST", t, run_id=rid)
+            self.r._end(rid, "ST", 1, {"failure": "other", "error": err})
+        self.assertEqual(self.e.store.ticket(t)["status"], "dropped")
+        return t
+
+    def test_revives_once_and_only_weekly(self):
+        weekly = self.fail_twice(WEEKLY, WEEKLY)
+        mixed = self.fail_twice("boom", WEEKLY)
+        session = self.fail_twice("You've hit your session limit", "You've hit your session limit")
+        incidents = self.e.store.db.execute("SELECT COUNT(*) FROM tickets WHERE kind='incident'").fetchone()[0]
+        self.assertEqual(self.e.revive_quota_drops(), [weekly])
+        t = self.e.store.ticket(weekly)
+        self.assertEqual((t["status"], t["fail_count"], t["run_id"]), ("todo", 0, None))
+        self.assertEqual(self.e.store.ticket(mixed)["status"], "dropped")
+        self.assertEqual(self.e.store.ticket(session)["status"], "dropped")
+        self.assertEqual(self.e.store.db.execute("SELECT COUNT(*) FROM tickets WHERE kind='incident'").fetchone()[0],
+                         incidents)
+        ev = [x for x in self.e.observe("@outer", type_prefix="ticket.transition")
+              if x.get("ticket") == weekly and x.get("from") == "dropped"]
+        self.assertEqual([(x["to"], x["by"]) for x in ev], [("todo", "@engine")])
+        # 다시 띄워도 한 번뿐 — 같은 일이 또 생겨도 되돌리지 않는다
+        again = self.fail_twice(WEEKLY, WEEKLY)
+        self.assertEqual(self.Engine(self.dir).revive_quota_drops(), [])
+        self.assertEqual(self.e.store.ticket(again)["status"], "dropped")
+
+
 class SharedQuota(unittest.TestCase):
     """한도를 본 실행이 공용 파일에 남기면, 다른 실행은 claude를 띄우지 않고 그 시각까지 쉰다(issue #149)."""
 
