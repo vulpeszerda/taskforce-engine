@@ -138,6 +138,10 @@
   `groups`는 `run_min`이 큰 순서, `total`은 받은 수·run_min·거절·usage 합계.
   `prompt_chars`는 모듈별(`/ID`) 시스템 프롬프트 글자 수의 기간 첫 값·마지막 값(`{"first","last"}`) — 실행 요약에 `prompt_chars`를 남긴 실행만 센다.
   모듈 규칙·플레이북이 한 줄 더하기로 자라는지 AU가 정기 감사에서 본다(issue #205).
+- **티켓별 사용량**(issue #255): `tf observe --usage [--since ISO] [--until ISO] [--limit N]`(Leader·AU, API `usage(since?, until?, limit?)`)는
+  기간 안에 끝난 실행(`run.ended`)의 `usage`를 처리한 첫 티켓(`summary.handled`)별로 합한다(티켓 없는 실행은 모듈별, `ticket` = `null`).
+  `tickets[]`는 `cost_usd`가 큰 순서로 N개(기본 200) — `ticket`·`to`·`kind`·`title`·`trace`·`runs`·`failed_runs`·토큰 칸·`cost_usd`·`turns`·`tools`.
+  `total`은 같은 칸의 전체 합과 `tickets`(티켓 수)·`largest_results`(가장 큰 도구 결과 10개, `ticket` 포함). 코어 Leader 팩의 매일 타이머 `usage-report`가 쓴다.
 
 ## 4. 실행 요약 (모듈 → 엔진, stdout 마지막 줄, 선택)
 
@@ -147,6 +151,10 @@
 - `usage`는 선택이다. 1단계는 모으기만 하고 막지 않는다(T-0061) — SDK 러너가 채운다.
   claude 러너는 `input_tokens`·`output_tokens`·`cache_read_input_tokens`·`cache_creation_input_tokens`·`cost_usd`·`turns`와,
   CLI가 모델별로 나눠 주면 `models`(모델 → 같은 토큰 칸·`cost_usd`, 하위 에이전트 몫 포함)를 남긴다(issue #195).
+  도구를 썼으면 `tools`(도구 이름 → `calls`·`added_tokens`, Bash는 명령 첫 단어별 `Bash git`)와 `largest_results`
+  (가장 큰 도구 결과 5개: `tool`·`target`(경로·명령 앞 80자)·`chars`)도 남긴다(issue #255). `added_tokens`는 도구 결과가 들어간 뒤
+  다음 턴 입력(input + cache_read + cache_creation)이 늘어난 만큼을 그 사이 결과들에 글자 수 비율로 나눈 값이다.
+  다른 backend는 이 기록을 주지 않아 `tools`가 없다.
 - `model`(선택, issue #194): 그 실행이 실제로 쓴 모델. SDK 러너가 agent.toml `[models]`(받는 종류별) → `model` → `TF_AGENT_MODEL` 순서로 고르고,
   아무것도 없으면 `null`(CLI 기본)이다. `run.ended`의 `summary`에 그대로 남는다.
 - `prompt_chars`(선택, issue #205): 그 실행의 시스템 프롬프트 글자 수(쌓은 규칙 + 플레이북 + tf 안내). SDK 러너가 채우고, 흐름 지표가 모듈별로 보인다.

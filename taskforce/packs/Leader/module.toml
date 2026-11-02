@@ -37,3 +37,8 @@ cron = "30 8 * * *"
 [[timers]]
 name = "daily-report"
 cron = "0 9 * * *"
+
+# 전날(00:00~24:00) 토큰 사용량 — 무엇에 가장 많이 썼는지(issue #255)
+[[timers]]
+name = "usage-report"
+cron = "15 9 * * *"

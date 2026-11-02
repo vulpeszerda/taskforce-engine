@@ -54,6 +54,62 @@ class AgentResult:
     failure: str | None = None  # 실패 종류(issue #46): quota·auth·network·stall·crash·other, 성공이면 None
     retry_after: float | None = None  # 한도가 풀릴 때까지 남은 초 — 메시지에서 알 수 있을 때만(issue #48)
     rate_limits: dict = field(default_factory=dict)  # 창 종류 → 사용량 상태(rate_limit_event에서 정해 둔 칸만, issue #186)
+    tally: "Tally | None" = field(default=None, repr=False)  # 실행 안 도구별 사용량(issue #255) — claude 러너만 채운다
+
+
+LARGEST = 5  # usage.largest_results에 남길 큰 도구 결과 수
+
+
+class Tally:
+    """턴마다 오는 usage·tool_use·tool_result로 도구별 호출 수와 늘린 입력 토큰을 센다(issue #255).
+    한 턴의 입력 길이 = input + cache_read + cache_creation. 도구 결과가 들어간 뒤 다음 턴 입력이 늘어난 만큼을
+    그 사이 결과들에 글자 수 비율로 나눠 준다. 하위 에이전트 줄(parent_tool_use_id)은 대화가 따로라 세지 않는다."""
+
+    def __init__(self):
+        self.tools, self.pending, self.results, self.largest = {}, {}, [], []
+        self.msg = self.ctx = None
+
+    @staticmethod
+    def key(name, inp):
+        """도구 이름 — Bash는 명령 첫 단어별로 나눈다(`Bash git`)."""
+        if name == "Bash" and isinstance(inp.get("command"), str) and inp["command"].split():
+            return f"Bash {os.path.basename(inp['command'].split()[0])}"[:60]
+        return str(name)[:60]
+
+    def assistant(self, msg):
+        u = msg.get("usage") if isinstance(msg.get("usage"), dict) else {}
+        ctx = sum(_num(u.get(k)) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+        if msg.get("id") != self.msg and ctx:
+            if self.results and self.ctx is not None:
+                grown, chars = max(0, ctx - self.ctx), sum(c for _, c in self.results)
+                for k, c in self.results:
+                    self.tools[k]["added_tokens"] += grown * (c / chars if chars else 1 / len(self.results))
+            self.msg, self.ctx, self.results = msg.get("id"), ctx, []
+        for c in msg.get("content") or []:
+            if isinstance(c, dict) and c.get("type") == "tool_use":
+                inp = c.get("input") if isinstance(c.get("input"), dict) else {}
+                k = self.key(c.get("name"), inp)
+                self.tools.setdefault(k, {"calls": 0, "added_tokens": 0.0})["calls"] += 1
+                target = next((inp[f] for f in ("file_path", "path", "pattern", "command", "skill", "url")
+                               if isinstance(inp.get(f), str)), "")
+                self.pending[c.get("id")] = (k, target[:80])
+
+    def user(self, msg):
+        for c in msg.get("content") if isinstance(msg.get("content"), list) else []:
+            if not (isinstance(c, dict) and c.get("type") == "tool_result" and c.get("tool_use_id") in self.pending):
+                continue
+            k, target = self.pending.pop(c["tool_use_id"])
+            body = c.get("content")
+            chars = len(body) if isinstance(body, str) else sum(
+                len(x.get("text") or "") for x in body or [] if isinstance(x, dict))
+            self.results.append((k, chars))
+            self.largest = sorted([*self.largest, {"tool": k, "target": target, "chars": chars}],
+                                  key=lambda x: -x["chars"])[:LARGEST]
+
+    def out(self):
+        tools = {k: {"calls": v["calls"], "added_tokens": round(v["added_tokens"])}
+                 for k, v in sorted(self.tools.items(), key=lambda kv: (-kv[1]["added_tokens"], -kv[1]["calls"], kv[0]))}
+        return {"tools": tools, "largest_results": self.largest}
 
 
 FAILURE_KINDS = ("quota", "auth", "network", "busy", "stall", "crash", "other")
@@ -448,6 +504,9 @@ def _consume(line, res):
     if ev.get("type") == "rate_limit_event":
         if w := _rate_limit(ev):
             res.rate_limits[w["type"]] = w
+    elif ev.get("type") in ("assistant", "user") and isinstance(ev.get("message"), dict) and not ev.get("parent_tool_use_id"):
+        res.tally = res.tally or Tally()
+        getattr(res.tally, ev["type"])(ev["message"])
     elif ev.get("type") == "result":
         res.text = ev.get("result") or ""
         res.ok = not ev.get("is_error", False)
@@ -463,3 +522,5 @@ def _consume(line, res):
                                        "cache_creation_input_tokens": v.get("cacheCreationInputTokens"),
                                        "cost_usd": v.get("costUSD")}
                                    for m, v in mu.items() if isinstance(v, dict)}
+        if res.tally and res.tally.tools:
+            res.usage.update(res.tally.out())

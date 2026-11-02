@@ -328,7 +328,8 @@ class CorePacks(unittest.TestCase):
 
     def test_pack_skills_have_frontmatter_and_are_pointed_to(self):
         # issue #233: 가끔 하는 절차는 스킬로 — 이름이 폴더와 같고 description이 있고, MODULE.md가 "스킬 **<이름>**"으로 가리킨다
-        for pack, names in (("Leader", ["contract-charter-approval", "daily-report", "tf-upgrade-followup", "up-escalation"]),
+        for pack, names in (("Leader", ["contract-charter-approval", "daily-report", "tf-upgrade-followup", "up-escalation",
+                                     "usage-report"]),
                             ("AU", ["periodic-audit", "rules-and-prompt-check"]),
                             ("DV", ["engine-fix", "engine-issue", "module-registration", "tf-upgrade"])):
             d = os.path.join(Engine.pack_path(pack), "skills")
