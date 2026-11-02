@@ -31,7 +31,7 @@
 | **리더 템플릿** | 꺼내기 → 직접 처리 또는 내부 워커에 분배 → 블로커 걸기 → 완료 보고. 회고 timer → `improve` |
 | **변경 관리 관례** | 홈을 git으로 관리하고, 자동 커밋 / 사람 승인 2단(T-0020)을 모듈이 골라 씀 |
 | **안쪽 층 키트** | 모듈 안에서 같은 엔진을 띄우는 설정 + 연결부 |
-| 다른 백엔드 | `agent.toml`의 `backend`(`claude` 기본 · `grok`)로 러너를 고른다(issue #236). 러너마다 `sdk/<이름>.py` 하나가 `run_agent`와 같은 모양이고, 프로세스 띄우기·멈춤 감지·실패 분류는 같이 쓴다. claude 밖의 백엔드는 기본 도구만(`allowed_tools`·`tools`·`skills/`가 있으면 시작 전 실패), 공용 한도·사용량 파일은 claude 전용. grok은 실측 전. codex·opencode는 issue #237 |
+| 다른 백엔드 | `agent.toml`의 `backend`(`claude` 기본 · `grok` · `codex` · `opencode`)로 러너를 고른다(issue #236·#237). 러너마다 `sdk/<이름>.py` 하나가 `run_agent`와 같은 모양이고, 프로세스 띄우기·멈춤 감지·실패 분류는 같이 쓴다. claude 밖의 백엔드는 기본 도구만(`allowed_tools`·`tools`·`skills/`가 있으면 시작 전 실패), 공용 한도·사용량 파일은 claude 전용. codex는 ChatGPT 구독 로그인, opencode는 쓰는 모델 회사의 API 키를 `[run] secrets`로 받는다. grok·codex·opencode 모두 실측 전 |
 
 ## D8. 첨부 · 모듈 홈
 
