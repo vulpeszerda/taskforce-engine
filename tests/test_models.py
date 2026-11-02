@@ -64,6 +64,20 @@ class Models(unittest.TestCase):
             agent_module.main()
         self.assertEqual(json.loads(out.getvalue().splitlines()[-1])["prompt_chars"], len(seen[0]))
 
+    def test_core_pack_defaults(self):
+        """코어 팩은 읽고 분류하는 종류에만 기본 모델을 둔다(issue #257) — 받는 종류에 있는 것만, 무거운 종류는 빼고."""
+        import tomllib
+        from taskforce.core import Engine
+        want = {"Leader": {"report", "incident", "decision"}, "DV": {"engine-issue", "ops"}}
+        for pack, kinds in want.items():
+            d = os.path.join(Engine.PACKS_DIR, pack)
+            with open(os.path.join(d, "agent.toml"), "rb") as f:
+                models = tomllib.load(f)["models"]
+            with open(os.path.join(d, "module.toml"), "rb") as f:
+                accepts = {a["kind"] for a in tomllib.load(f)["accepts"]}
+            self.assertEqual(set(models), kinds, pack)
+            self.assertLessEqual(set(models), accepts, pack)
+
 
 if __name__ == "__main__":
     unittest.main()
