@@ -75,6 +75,9 @@ class ShorterPrompt(unittest.TestCase):
         for s in ("[gates]", "TF_TICKET_ID", "300초", '["sh", "-c"', "exit_code"):
             self.assertIn(s, TF_GUIDE_MORE)
 
+    def test_done_checks_purpose(self):  # done 전에 겉 기준이 아니라 요청의 목적을 본다(issue #241)
+        self.assertIn("done 전에 요청의 목적까지 이뤘는지 본다", TF_GUIDE)
+
     def test_tf_guide(self):
         buf = io.StringIO()
         with redirect_stdout(buf):
