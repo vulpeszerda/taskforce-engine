@@ -2072,6 +2072,63 @@ class Engine:
                                                "cost_usd": round(total["failed"]["cost_usd"], 4)}}},
                 "prompt_chars": dict(sorted(prompts.items())), "groups": out}
 
+    def usage_report(self, actor, since=None, until=None, limit=200):
+        """티켓별 사용량(issue #255) — 기간(since ≤ at < until) 안에 끝난 실행(run.ended)의 usage를 처리한 첫 티켓
+        (summary.handled)별로 합한다. 티켓이 없는 실행은 (모듈, ticket = null)로. 권한은 observe와 같다.
+        tickets는 비용이 큰 순서로 limit개, total은 전체 합과 도구별 합(usage.tools)·가장 큰 도구 결과."""
+        if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
+            raise TFError("관찰 기록은 그 층의 Leader·AU만 볼 수 있어요")
+
+        def num(v):
+            return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+
+        def zero():
+            return {"runs": 0, "failed_runs": 0, **dict.fromkeys(USAGE_KEYS, 0), "tools": {}}
+
+        def add(g, u, failed):
+            g["runs"] += 1
+            g["failed_runs"] += failed
+            for k in USAGE_KEYS:
+                g[k] += num(u.get(k))
+            for name, t in (u.get("tools") if isinstance(u.get("tools"), dict) else {}).items():
+                if isinstance(t, dict):
+                    s = g["tools"].setdefault(name, {"calls": 0, "added_tokens": 0})
+                    s["calls"] += num(t.get("calls"))
+                    s["added_tokens"] += num(t.get("added_tokens"))
+
+        groups, total, largest = {}, zero(), []
+        end = _iso_ts(until, "--until") if until else None
+        for ev in self.observe(actor, since, limit=10 ** 9, type_prefix="run.ended"):
+            if end is not None and _ev_ts(ev) >= end:
+                continue
+            s = ev.get("summary") if isinstance(ev.get("summary"), dict) else {}
+            u = s.get("usage") if isinstance(s.get("usage"), dict) else {}
+            h = s.get("handled")
+            tid = h[0] if isinstance(h, list) and h and isinstance(h[0], str) else None
+            key = tid or "/" + str(ev.get("module"))
+            if key not in groups:
+                t = self.store.ticket(tid) if tid else None
+                groups[key] = {"ticket": tid if t else None, "to": t["to_addr"] if t else "/" + str(ev.get("module")),
+                               "kind": t["kind"] if t else None, "title": t["title"] if t else None,
+                               "trace": t["trace"] if t else None, **zero()}
+            g = groups[key]
+            failed = ev.get("exit_code") != 0
+            add(g, u, failed)
+            add(total, u, failed)
+            for r in u.get("largest_results") if isinstance(u.get("largest_results"), list) else []:
+                if isinstance(r, dict):
+                    largest.append({**r, "ticket": tid})
+
+        def tidy(g):
+            g["cost_usd"] = round(g["cost_usd"], 4)
+            g["tools"] = dict(sorted(g["tools"].items(), key=lambda kv: (-kv[1]["added_tokens"], -kv[1]["calls"], kv[0])))
+            return g
+
+        out = sorted((tidy(g) for g in groups.values()), key=lambda g: (-g["cost_usd"], -g["turns"], str(g["ticket"])))
+        largest.sort(key=lambda r: -num(r.get("chars")))
+        return {"since": since, "until": until, "total": {**tidy(total), "tickets": len(out), "largest_results": largest[:10]},
+                "tickets": out[:int(limit)]}
+
     def has_work(self, mid):
         return self.next("/" + mid) is not None
 

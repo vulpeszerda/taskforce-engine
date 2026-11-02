@@ -88,6 +88,8 @@ class Service:
             return self.e.update_charter(actor, args["module"], args.get("approval"))
         if op == "flow":  # 흐름 지표(issue #179) — Leader·AU만
             return self.e.flow_stats(actor, args.get("since"), args.get("until"))
+        if op == "usage":  # 티켓별 사용량(issue #255) — Leader·AU만
+            return self.e.usage_report(actor, args.get("since"), args.get("until"), args.get("limit", 200))
         if op == "observe":
             return self.e.observe(actor, args.get("since"), args.get("limit", 200), args.get("type"))
         if op == "subscribe":  # 실시간 구독(issue #45) — 순번 since_seq 다음 사건을 롱 폴링으로

@@ -397,7 +397,8 @@ def tf_main(argv=None):
     p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--kind"); text_args(p); p.add_argument("--to")
     p = sub.add_parser("observe"); p.add_argument("--since"); p.add_argument("--limit", type=int, default=200); p.add_argument("--type")
     p.add_argument("--stats", action="store_true", help="흐름 지표(받는 쪽·종류별 대기·처리 시간·run_min·거절·토큰·비용, 모듈별 프롬프트 크기) — issue #179·#195·#205")
-    p.add_argument("--until", help="--stats 기간 끝(ISO시각, 그 시각 앞까지)")
+    p.add_argument("--usage", action="store_true", help="티켓별 토큰·비용·턴·도구별 사용량, 비용 큰 순서로 --limit개 — issue #255")
+    p.add_argument("--until", help="--stats·--usage 기간 끝(ISO시각, 그 시각 앞까지)")
     p = sub.add_parser("subscribe"); p.add_argument("--since-seq", type=int); p.add_argument("--on", nargs="+")
     p.add_argument("--timeout", type=float, default=20)
     p = sub.add_parser("update-contract"); p.add_argument("module")
@@ -511,6 +512,8 @@ def tf_main(argv=None):
             r = c.call("supersede", id=a.id, kind=a.kind, **text_fields(a), to=a.to)
         elif a.cmd == "observe" and a.stats:
             r = c.call("flow", since=a.since, until=a.until)
+        elif a.cmd == "observe" and a.usage:
+            r = c.call("usage", since=a.since, until=a.until, limit=a.limit)
         elif a.cmd == "observe":
             r = c.call("observe", since=a.since, limit=a.limit, type=a.type)
         elif a.cmd == "subscribe":

@@ -114,6 +114,69 @@ class FlowStats(unittest.TestCase):
         _consume(json.dumps({"type": "result", "result": "ok", "usage": {}}), res)
         self.assertNotIn("models", res.usage)
 
+    def test_claude_tool_tally(self):
+        """턴별 usage·tool_use·tool_result로 도구별 호출 수와 늘린 입력 토큰, 큰 결과를 센다(issue #255)."""
+        res = AgentResult()
+
+        def turn(mid, ctx, *uses, parent=None):
+            _consume(json.dumps({"type": "assistant", "parent_tool_use_id": parent, "message": {
+                "id": mid, "usage": {"input_tokens": 1, "cache_read_input_tokens": ctx - 1},
+                "content": [{"type": "tool_use", "id": i, "name": n, "input": inp} for i, n, inp in uses]}}), res)
+
+        def results(*items):
+            _consume(json.dumps({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": i, "content": c} for i, c in items]}}), res)
+
+        turn("m1", 1000, ("a", "Read", {"file_path": "/x/big.py"}), ("b", "Bash", {"command": "git log --oneline"}))
+        results(("a", "x" * 300), ("b", [{"type": "text", "text": "y" * 100}]))
+        turn("m2", 1400, ("c", "Bash", {"command": "/usr/bin/git status"}))   # +400 → Read 300, Bash git 100
+        turn("m2", 1400)                                                      # 같은 메시지의 다음 줄 — 다시 나누지 않는다
+        turn("s1", 99999, ("z", "Read", {"file_path": "/sub"}), parent="c")   # 하위 에이전트 — 세지 않는다
+        results(("c", "z" * 50))
+        turn("m3", 1500)                                                      # +100 → Bash git
+        _consume(json.dumps({"type": "result", "result": "ok", "usage": {}}), res)
+        self.assertEqual(res.usage["tools"], {"Read": {"calls": 1, "added_tokens": 300},
+                                              "Bash git": {"calls": 2, "added_tokens": 200}})
+        self.assertEqual(res.usage["largest_results"][0], {"tool": "Read", "target": "/x/big.py", "chars": 300})
+        self.assertEqual(len(res.usage["largest_results"]), 3)
+        res = AgentResult()
+        _consume(json.dumps({"type": "result", "result": "ok", "usage": {}}), res)
+        self.assertNotIn("tools", res.usage)                                   # 도구를 안 썼으면 칸이 없다
+
+    def test_usage_report(self):
+        """tf observe --usage — 실행 usage를 처리한 티켓별로 합하고 비용 순, 도구별 합·큰 결과는 total에(issue #255)."""
+        self.runner = Runner(self.e, "unix:/nowhere")
+        os.makedirs(os.path.join(self.e.dir, "runs"), exist_ok=True)
+        self.at(0)
+        a = self.e.send("/Leader", "/ST", "recall", "본문", title="싼 일", data={})
+        b = self.e.send("/Leader", "/AU", "audit-request", "본문", title="비싼 일", data={})
+        since = self.e.observe("/Leader")[-1]["at"]
+        u = {"input_tokens": 10, "output_tokens": 20, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 300,
+             "cost_usd": 1.0, "turns": 4, "tools": {"Read": {"calls": 2, "added_tokens": 500}},
+             "largest_results": [{"tool": "Read", "target": "/a", "chars": 900}]}
+        self.run_end("ST", 0, {"handled": [a], "usage": u}, ticket=a)
+        self.run_end("AU", 0, {"handled": [b], "usage": dict(u, cost_usd=2.0, tools={"Bash git": {"calls": 1, "added_tokens": 50}})},
+                     ticket=b)
+        self.run_end("AU", 1, {"handled": [b], "usage": dict(u, cost_usd=0.5, largest_results=[])})
+        self.run_end("ST", 0, {"usage": {"cost_usd": 0.1}})                    # 티켓 없음 → 모듈로
+        self.at(120)
+        self.run_end("ST", 0, {"handled": [a], "usage": u})                    # 기간 밖
+        until = self.e.observe("/Leader")[-1]["at"]
+
+        r = self.e.usage_report("/Leader", since=since, until=until)
+        self.assertEqual([t["ticket"] for t in r["tickets"]], [b, a, None])
+        top = r["tickets"][0]
+        self.assertEqual((top["to"], top["kind"], top["title"], top["runs"], top["failed_runs"], top["turns"], top["cost_usd"]),
+                         ("/AU", "audit-request", "비싼 일", 2, 1, 8, 2.5))
+        self.assertEqual(top["tools"], {"Read": {"calls": 2, "added_tokens": 500}, "Bash git": {"calls": 1, "added_tokens": 50}})
+        self.assertEqual(r["tickets"][2]["to"], "/ST")
+        self.assertEqual((r["total"]["runs"], r["total"]["tickets"], r["total"]["cost_usd"]), (4, 3, 3.6))
+        self.assertEqual(r["total"]["tools"]["Read"], {"calls": 4, "added_tokens": 1000})
+        self.assertEqual(r["total"]["largest_results"][0], {"tool": "Read", "target": "/a", "chars": 900, "ticket": a})
+        self.assertEqual(len(self.e.usage_report("/AU", since=since, until=until, limit=1)["tickets"]), 1)
+        with self.assertRaisesRegex(TFError, "Leader·AU만"):
+            self.e.usage_report("/ST")
+
     def test_window_and_permission(self):
         self.at(0)
         self.e.send("/Leader", "/ST", "recall", {})
