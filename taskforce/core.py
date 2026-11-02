@@ -9,6 +9,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -904,6 +905,37 @@ class Engine:
                 + f"\n## 확인\n- 이전 설치본 `{frm}` · 새 버전 `{to}` · 비교 시작(base) `{(m.get('base') or m['from'])[:7]}`\n")
         return self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
                                 {"module": "@engine", "reason": title, "kind": "upgraded"})
+
+    _FAILED_RUN = re.compile(r"^실행 \S+ 실패 — 종료 코드 (-?\d+) · 종류 (\S+)")
+
+    def revive_quota_drops(self):
+        """이 코드로 처음 뜰 때 한 번: SDK가 `weekly limit`을 사용량 한도로 보지 않아(종료 코드 1·종류 other) 포기된
+        티켓을 todo로 되돌린다(issue #238). 실패로 센 실행이 모두 그 문구여야 대상 — 다른 실패가 섞이면 그대로 둔다.
+        새 incident는 만들지 않는다. meta에 표시해 다음 재시작에서는 하지 않는다."""
+        key = "revive:weekly_limit"
+        if self.store.meta_get(key):
+            return []
+        revived = []
+        with self.lock, self.store.tx() as db:
+            for t in db.execute("SELECT id FROM tickets WHERE status='dropped' "
+                                "AND result LIKE '실행 %회 실패%'").fetchall():
+                notes = [r["text"] for r in db.execute("SELECT text FROM thread WHERE ticket_id=? AND author='@engine' "
+                                                       "AND type='error' ORDER BY seq", (t["id"],))]
+                fails = [(self._FAILED_RUN.match(x), x) for x in notes if self._FAILED_RUN.match(x)]
+                if not fails or not all(m.group(1) == "1" and m.group(2) == "other" and "weekly limit" in x.lower()
+                                        for m, x in fails):
+                    continue
+                db.execute("UPDATE tickets SET status='todo', result=NULL, run_id=NULL, fail_count=0, updated_at=? "
+                           "WHERE id=?", (self.clock(), t["id"]))
+                self.event("ticket.transition", ticket=t["id"], **{"from": "dropped", "to": "todo"}, by="@engine",
+                           reason="usage limit counted as failure")
+                self.system_note(t["id"], "사용량 한도(weekly limit)를 실패로 세어 포기했던 것을 엔진 업데이트에서 되돌림"
+                                          "(dropped → todo, 실패 횟수 0, issue #238)")
+                revived.append(t["id"])
+            self.store.meta_set(key, {"at": self.clock(), "tickets": revived})
+        if revived:
+            self._changed()
+        return revived
 
     def check_schemas(self):
         """엔진 시작 때(업그레이드도 다시 떠서 여기를 지난다) 등록된 모든 모듈의 받는 형식을 본다 — 경고가 있으면

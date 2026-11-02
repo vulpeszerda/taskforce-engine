@@ -60,12 +60,19 @@ _RESET_EPOCH = re.compile(r"limit reached\|(\d{9,11})")  # claude CLI: "Claude A
 _RETRY_SECS = re.compile(r"retry[- _]after[\"':= ]+(\d+(?:\.\d+)?)")
 # claude CLI: "You've hit your session limit · resets 10:30am (Asia/Seoul)" — 날짜 없이 시각만 있는 형식(issue #149)
 _RESET_AT = re.compile(r"resets (\d{1,2})(?::(\d{2}))?\s*([ap]m) \(([^)]+)\)", re.I)
+# "You've hit your weekly limit · resets Nov 2 at 7pm (Asia/Seoul)" — 날짜가 있는 형식(issue #238)
+_RESET_ON = re.compile(r"resets ([a-z]{3})[a-z]* (\d{1,2}),? at (\d{1,2})(?::(\d{2}))?\s*([ap]m) \(([^)]+)\)", re.I)
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+# "You've hit your <창 이름> limit" — session·weekly·다음에 올 창 이름 모두 사용량 한도(issue #80·#238)
+_HIT_LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit")
 RESET_MARGIN = 60  # 시계 오차 여유(초)
 
 
 def retry_after(text, now=None):
     """에러 글에 한도가 풀리는 때가 있으면 남은 초, 없으면 None. 모르면 엔진이 1분부터 두 배씩 쉰다."""
     now = time.time() if now is None else now
+    if m := _RESET_ON.search(text or ""):
+        return _until_date(m, now)
     if m := _RESET_AT.search(text or ""):
         return _until_clock(m, now)
     text = (text or "").lower()
@@ -91,6 +98,27 @@ def _until_clock(m, now):
     if at <= cur:
         at += timedelta(days=1)
     return float(int(at.timestamp() - now) + RESET_MARGIN)
+
+
+def _until_date(m, now):
+    """`resets Nov 2 at 7pm (Asia/Seoul)` → 연도가 없으니 그 시간대에서 now 다음에 오는 그 날짜·시각까지(+여유). 못 읽으면 None."""
+    mon, day = m.group(1).lower(), int(m.group(2))
+    hour, minute, ampm, tz = int(m.group(3)), int(m.group(4) or 0), m.group(5).lower(), m.group(6).strip()
+    if mon not in _MONTHS or not (1 <= hour <= 12 and minute < 60):
+        return None
+    try:
+        zone = ZoneInfo(tz)
+    except (ValueError, KeyError, OSError):
+        return None
+    cur = datetime.fromtimestamp(now, zone)
+    for year in (cur.year, cur.year + 1):
+        try:
+            at = datetime(year, _MONTHS.index(mon) + 1, day, hour % 12 + (12 if ampm == "pm" else 0), minute, tzinfo=zone)
+        except ValueError:  # 없는 날짜(예: Feb 30)
+            return None
+        if at > cur:
+            return float(int(at.timestamp() - now) + RESET_MARGIN)
+    return None
 
 
 def quota_path():
@@ -197,6 +225,8 @@ def classify(res):
     if res.stalled:
         return "stall"
     text = (res.error or res.text or "").lower()
+    if _HIT_LIMIT.search(text):
+        return "quota"
     for kind, words in _PATTERNS:
         if any(w in text for w in words):
             return kind
