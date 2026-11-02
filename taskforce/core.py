@@ -45,7 +45,7 @@ heartbeat = "30s"
 aging = "24h"
 alive_interval = "60s"
 alive_misses = 3
-max_concurrency = 4
+max_concurrency = 20      # 층 전체 프로세스 안전 상한 — Claude 세션 상한(기기 전체 10)은 따로(issue #247)
 tempfail_backoff_max = "30m"  # 환경 실패(종료 코드 75)로 쉬는 시간의 최대 — 1분부터 두 배씩(issue #48)
 events_keep = "90d"       # 관찰 기록 보존
 attach_keep = "30d"       # 닫힌 티켓의 첨부 보존(참조가 남아 있으면 유지)
@@ -110,7 +110,7 @@ class Engine:
             "aging": mf.parse_duration(c.get("aging", "24h")),
             "alive_interval": mf.parse_duration(c.get("alive_interval", "60s")),
             "alive_misses": int(c.get("alive_misses", 3)),
-            "max_concurrency": int(c.get("max_concurrency", 4)),
+            "max_concurrency": int(c.get("max_concurrency", 20)),
             "tempfail_backoff_max": mf.parse_duration(c.get("tempfail_backoff_max", "30m")),
             "events_keep": mf.parse_duration(c.get("events_keep", "90d")),
             "attach_keep": mf.parse_duration(c.get("attach_keep", "30d")),
@@ -2081,6 +2081,13 @@ class Engine:
             "SELECT COUNT(*) FROM tickets t WHERE t.to_addr=? AND t.status='todo' AND "
             "(t.wake_once=1 OR NOT EXISTS (SELECT 1 FROM blockers b WHERE b.ticket_id=t.id AND b.resolved_at IS NULL))",
             ("/" + mid,)).fetchone()[0]
+
+    def work_queue(self, mid):
+        """꺼낼 티켓의 (우선순위, 만든 시각, id) 목록, next와 같은 조건·순서 — 디스패치가 모듈 사이에서 칸을 나눌 때 본다(issue #247)."""
+        return [tuple(r) for r in self.store.db.execute(
+            "SELECT t.priority, t.created_at, t.id FROM tickets t WHERE t.to_addr=? AND t.status='todo' AND "
+            "(t.wake_once=1 OR NOT EXISTS (SELECT 1 FROM blockers b WHERE b.ticket_id=t.id AND b.resolved_at IS NULL)) "
+            "ORDER BY t.priority, (t.started_at IS NULL), (t.queue='backlog'), t.created_at", ("/" + mid,))]
 
     # ------------------------------------------------------------------ 첨부 (⑧)
     def attach_put(self, actor, data, name=None, mime=None):

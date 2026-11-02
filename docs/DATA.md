@@ -150,7 +150,7 @@
 - `model`(선택, issue #194): 그 실행이 실제로 쓴 모델. SDK 러너가 agent.toml `[models]`(받는 종류별) → `model` → `TF_AGENT_MODEL` 순서로 고르고,
   아무것도 없으면 `null`(CLI 기본)이다. `run.ended`의 `summary`에 그대로 남는다.
 - `prompt_chars`(선택, issue #205): 그 실행의 시스템 프롬프트 글자 수(쌓은 규칙 + 플레이북 + tf 안내). SDK 러너가 채우고, 흐름 지표가 모듈별로 보인다.
-- 실패했을 때(선택, issue #46): `failure` = 실패 종류 `quota`(사용량 한도)·`auth`(인증)·`network`·`stall`(멈춤)·`crash`·`other`,
+- 실패했을 때(선택, issue #46): `failure` = 실패 종류 `quota`(사용량 한도)·`auth`(인증)·`network`·`busy`(기기 전체 Claude 세션이 다 참, issue #247)·`stall`(멈춤)·`crash`·`other`,
   `error` = 에러 메시지(최대 2000자). SDK가 나누고, 엔진은 판단 없이 잡고 있던 티켓 스레드의 `error` 항목과 `run.ended`에 옮긴다.
   ```json
   {"handled":["DV-12"],"note":"…","failure":"quota","error":"Claude usage limit reached …","retry_after":3600}

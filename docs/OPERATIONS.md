@@ -81,7 +81,7 @@
 | 생존 신호 | 60초마다, 3번 끊기면 죽음 | 엔진 설정 |
 | 실패 | 실행 실패 2회째 dropped + incident | 고정(인터페이스) |
 | 환경 실패(종료 코드 75) | 실패로 세지 않음. 모듈을 1분부터 두 배씩, 최대 30분 쉼(`retry_after`가 있으면 그 값) — issue #48 | 엔진 설정 `tempfail_backoff_max` |
-| 동시 실행 | 모듈당 1, 층 전체 4 | 매니페스트 `[run] concurrency`(daemon은 1만) · 엔진 설정 `max_concurrency` |
+| 동시 실행 | 모듈당 1. Claude 세션은 이 기기의 모든 tf 인스턴스를 합쳐 10개(스크립트 모듈·다른 백엔드는 안 셈). 층 전체 프로세스 안전 상한 20 — issue #247 | 매니페스트 `[run] concurrency`(daemon은 1만) · 기기 공용 `~/.cache/taskforce/claude-slots/config.toml`의 `max`(사람) · 엔진 설정 `max_concurrency` |
 | 정기 일정 | Leader 보고 매일 09:00 · sweep 매일 · AU 12시간 · ST compact 7일 · LN 12시간 | 각 매니페스트 |
 | 보존 | 관찰 기록 90일 · 닫힌 티켓의 첨부 30일 후 정리(참조가 남아 있으면 유지) | 엔진 설정 |
 | 비밀 | `.taskforce/secrets`(권한 0600, git 제외)에 저장 → 선언한 모듈 실행에만 환경변수로. 로그·티켓·첨부에 쓰지 않음 | 사람 |

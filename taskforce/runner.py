@@ -11,6 +11,7 @@ import tomllib
 
 from . import nodes
 from .core import ERROR_MAX, TFError, _now_iso
+from .sdk import claude as claude_sdk
 
 TEMPFAIL = 75  # EX_TEMPFAIL — 일시적인 환경 실패(사용량 한도·인증·네트워크). 실패로 세지 않고 쉬었다 다시(issue #48)
 BACKOFF_BASE = 60  # 첫 쉼(초) — 75로 끝날 때마다 두 배, 층 설정 tempfail_backoff_max까지
@@ -74,7 +75,7 @@ class Runner:
         with self.e.lock, self.e.store.tx() as db:
             db.execute("UPDATE runs SET pid=? WHERE id=?", (proc.pid, rid))
         self.procs[rid] = {"proc": proc, "module": mid, "started": self.e.clock(), "timeout": man["run"]["timeout"],
-                           "mode": man["run"]["mode"],
+                           "mode": man["run"]["mode"], "claude": self.uses_claude(mid, man["run"]),
                            "out": out, "err": err, "out_path": out_path}
         self.e.event("run.started", run=rid, module=mid)
         return rid
@@ -292,27 +293,64 @@ class Runner:
 
     def dispatch(self):
         """4. 디스패치 — oneshot은 꺼낼 티켓이 있을 때, daemon은 늘 떠 있게.
-        모듈마다 run.concurrency(기본 1, daemon은 1)까지, 층 전체 상한 max_concurrency 안에서(issue #52).
+        모듈마다 run.concurrency(기본 1, daemon은 1)까지, 층 전체 프로세스 안전 상한 max_concurrency 안에서(issue #52).
         oneshot은 아직 티켓을 쥐지 않은 실행 수보다 꺼낼 티켓이 많을 때만 하나 더 띄운다 — 일 없는 실행을 만들지 않는다."""
         if self.e.restart_holding():  # 재시작 예약 중에는 새 실행을 시작하지 않는다(issue #33, 자동 업그레이드는 #227)
             return
+        cap = self.e.cfg["max_concurrency"]
+        ready = {}  # 칸을 나눌 oneshot 모듈 → 꺼낼 티켓(next 순서)
         for m in self.e.store.modules():
             mid = m["id"]
             if self.e.store.meta_get(f"paused:{mid}", False):
                 continue
             if self.backing_off(mid):  # 환경 실패(75)로 쉬는 중 — 티켓은 쌓이기만 한다(issue #48)
                 continue
-            run = m["manifest"]["run"]
-            limit = 1 if run["mode"] == "daemon" else max(1, int(run.get("concurrency", 1)))
-            while len(self.procs) < self.e.cfg["max_concurrency"] and self.running_count(mid) < limit:
-                if run["mode"] != "daemon" and self.e.work_count(mid) <= self._idle_runs(mid):
-                    break
-                if self.start(mid) not in self.procs:  # 띄우지 못함(start_failed) — 이번 박자에는 더 안 띄운다
-                    break
+            if m["manifest"]["run"]["mode"] == "daemon":
+                if not self.running_count(mid) and len(self.procs) < cap:
+                    self.start(mid)
+                continue
+            ready[mid] = self.e.work_queue(mid)
+        # 빈 칸마다 모든 모듈의 다음 티켓 중 우선순위 → 오래 기다린 순으로 고른다 — 모듈 이름 순이 아니다(issue #247)
+        free = None  # 이 엔진이 더 띄워도 되는 claude 실행 수 — 처음 필요할 때 센다
+        while len(self.procs) < cap:
+            best = None
+            for mid, queue in ready.items():
                 run = self.e.store.module(mid)["manifest"]["run"]  # start가 홈을 다시 읽음 — 바뀐 값으로
-                limit = 1 if run["mode"] == "daemon" else max(1, int(run.get("concurrency", 1)))
-            if len(self.procs) >= self.e.cfg["max_concurrency"]:
+                idle = self._idle_runs(mid)
+                if self.running_count(mid) >= max(1, int(run.get("concurrency", 1))) or len(queue) <= idle:
+                    continue
+                claude = self.uses_claude(mid, run)
+                if claude:
+                    free = self.claude_free() if free is None else free
+                    if free <= 0:
+                        continue
+                if best is None or queue[idle] < best[0]:
+                    best = (queue[idle], mid, claude)
+            if best is None:
                 break
+            _, mid, claude = best
+            if self.start(mid) not in self.procs:  # 띄우지 못함(start_failed) — 이번 박자에는 더 안 띄운다
+                del ready[mid]
+            elif claude:
+                free -= 1
+
+    def uses_claude(self, mid, run):
+        """claude를 띄우는 모듈인가 — 에이전트 모듈 템플릿이고 agent.toml backend가 claude(기본)이면(issue #247).
+        스크립트 모듈·다른 백엔드는 기기 전체 Claude 세션 상한에 들지 않는다."""
+        if "taskforce.sdk.agent_module" not in run["command"]:
+            return False
+        try:
+            with open(os.path.join(self.e.home(mid), "agent.toml"), "rb") as f:
+                return tomllib.load(f).get("backend", "claude") == "claude"
+        except (OSError, tomllib.TOMLDecodeError):
+            return True
+
+    def claude_free(self):
+        """기기 전체 Claude 세션 상한에서 이 엔진이 더 띄워도 되는 수 — 다른 프로세스(다른 인스턴스 등)가 잡은 슬롯과
+        내 claude 실행(아직 슬롯을 안 잡았어도)을 뺀다. 마지막 관문은 SDK의 슬롯 잡기다(issue #247)."""
+        mine = {p["proc"].pid for p in self.procs.values()}
+        others = sum(1 for pid in claude_sdk.held_slots() if pid not in mine)
+        return claude_sdk.max_sessions() - others - sum(1 for p in self.procs.values() if p.get("claude"))
 
     def shutdown(self, grace=5.0):
         """모듈 프로세스 그룹에 SIGTERM → grace초 안에 안 끝나면 SIGKILL(issue #24)."""
