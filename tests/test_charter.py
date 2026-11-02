@@ -340,6 +340,14 @@ class CorePacks(unittest.TestCase):
                 self.assertIn("description: ", head)
                 self.assertIn(f"스킬 **{n}**", md, f"{pack}/{n}")
 
+    def test_pack_playbooks_start_with_persona(self):
+        # issue #235: 플레이북 맨 앞에 페르소나 세 단락 — 새 사례는 예외 줄 대신 페르소나를 고쳐 푼다(#205)
+        heads = ["## 나는 누구인가", "## 무엇을 중히 여기나", "## 어떻게 판단하나"]
+        for name in Engine.bundled_packs():
+            md = Engine._read(os.path.join(Engine.pack_path(name), "MODULE.md"))
+            found = [l for l in md.splitlines() if l.startswith("## ")][:3]
+            self.assertEqual(found, heads, name)
+
     def test_leader_sweep_runs_before_daily_report(self):
         # issue #56: 정리(sweep)가 끝난 상태가 정기 보고에 실려야 한다
         from taskforce import cron, manifest
