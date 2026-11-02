@@ -15,7 +15,7 @@ from .runner import Runner
 # 모듈이 부를 수 있는 연산 → (엔진 메서드, 허용 인자)
 OPS = {
     "send": ("send", {"to", "kind", "title", "body", "data", "priority", "blocks", "refs", "deadline", "attachments",
-                     "dedupe"}),
+                     "dedupe", "fyi"}),
     "take": ("take", {"id"}),
     "done": ("done", {"id", "result", "attachments"}),
     "drop": ("drop", {"id", "reason"}),
@@ -32,6 +32,7 @@ OPS = {
     "backlog": ("queue", set()),
     "next": ("next", set()),
     "claim": ("claim", set()),
+    "claim_fyi": ("claim_fyi", set()),
 }
 
 
@@ -132,6 +133,8 @@ class Service:
             return self.e.take(actor, a["id"], run_id=run)
         if op == "claim":  # next + take를 한 번에(issue #52) — 동시 실행끼리 같은 티켓을 잡지 않게
             return self.e.claim(actor, run_id=run)
+        if op == "claim_fyi":  # 쌓인 알림을 이번 실행으로 함께(issue #258)
+            return self.e.claim_fyi(actor, run_id=run)
         if op == "send":
             return self.e.send(actor, run=run, **a)
         if "id" in a:

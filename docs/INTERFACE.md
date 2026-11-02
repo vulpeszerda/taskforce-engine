@@ -158,6 +158,7 @@ flowchart TD
 | `trace` | 층을 넘나드는 추적 ID(올리기·블로커 해소에 그대로 이어짐) | 플랫폼 |
 | `run` | 이 티켓을 잡고 있는 실행 ID(doing일 때) | 플랫폼 |
 | `deadline` | (선택) 보낸 쪽의 희망 기한 — 넘겨도 멈추지 않는다(4-1) | 보낸 쪽 |
+| `fyi` | (선택) 응답이 필요 없는 알림이면 `true` — 받는 모듈을 이것만으로 깨우지 않고 다음 실행에 함께 넘긴다(7절, issue #258). `blocks`와 함께 못 쓴다 | 보낸 쪽 |
 | `created_at` · `started_at` · `updated_at` | 시각 | 플랫폼 |
 
 **글과 값을 나눈다(issue #105)** — 사람이 읽을 것은 `title`·`body`, 기계가 읽을 것은 `data`에 둔다.
@@ -247,13 +248,14 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `next()` | 다음에 할 티켓 하나(3-1의 순서) |
 | `take(id)` | 꺼내기 — 이번 실행에 묶임 |
 | `claim()` | `next()` + `take()`를 한 번에 — 같은 모듈의 실행이 동시에 불러도 한 티켓은 한 실행만 쥔다. 없으면 null(`tf claim`, issue #52) |
+| `claim_fyi()` | 쌓인 알림(`fyi`) 티켓을 모두 이번 실행으로 꺼낸다(블로커가 남은 것은 빼고, 오래된 순서) — SDK가 claim 뒤에 불러 "함께 온 알림"으로 넘긴다(issue #258) |
 | `alive()` | 생존 신호(daemon용, SDK가 자동 송신) |
 | `progress(id, text)` | 진행 상태 한 줄 갱신 — 주인만, doing일 때만. 이전 값들은 log와 스레드(`progress` 항목)에 남는다(`tf progress <id> "<한 줄>"`) |
 | `note(id, text)` | 진행 스레드에 글 이어 쓰기 — 그 티켓의 주인·보낸 쪽만(사람은 어느 티켓이든), 여러 줄, 최대 4000자. 끝난 티켓에도 쓸 수 있다. 관찰 기록에 `ticket.note`(작성자·종류·첫 줄만)(`tf note <id> "<글>"`, issue #46) |
 | `logs(run)` | 실행 로그 전문(stdout·stderr, 아주 길면 끝부분) — 그 실행의 모듈·그 층 Leader·AU만(`tf logs <R-…>`, 사람은 `taskforce logs <project> <R-…>`) |
 | `done(id, result, attachments?)` · `drop(id, reason)` | 끝내기 · 포기 — result는 마크다운, 첫 줄은 한 문장 요약(`tf done <id> --result-file <파일>`도 된다) |
 | `block(id, ticket)` · `unblock(id, ticket)` | 이미 있는 티켓을 블로커로 걸기 · 풀기. 고리가 생기면 거절(issue #168). `ticket`이 블로커를 따라 건너서 사람 결정(@up)을 기다리면 걸되 결과에 `warning`(기다림 경로)을 붙이고 CLI가 stderr에 보인다(issue #176) |
-| `send(to, kind, title, body, data?, blocks?, priority?, attachments?, deadline?, dedupe?)` | 보내기(`to`의 매니페스트로 kind 검사, data를 schema로 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에. CLI: `tf send /DV engine-fix --title "…" --body-file note.md --data '{"issue": 94}'`(`--body-file -`이면 표준 입력). `dedupe=true`면 같은 trace·받는 주소·kind이고 근거(`data.approval`이 같거나 refs가 겹침)도 같은 열린 티켓이 있을 때 새로 만들지 않고 `{"id": 그 티켓, "existing": true}`를 돌려준다(`blocks`는 그 티켓에 건다), 아니면 `{"id", "existing": false}` — CLI는 기본으로 켜고(`--allow-duplicate`로 끔) stdout에는 ID만, 기존 티켓이면 stderr에 알린다(issue #180). 새로 만들었으면 `similar`로 겹침을 물어 stderr에 경고한다(issue #174) |
+| `send(to, kind, title, body, data?, blocks?, priority?, attachments?, deadline?, dedupe?, fyi?)` | 보내기(`fyi=true` = `tf send --fyi`, 응답이 필요 없는 알림 — 7절)(`to`의 매니페스트로 kind 검사, data를 schema로 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에. CLI: `tf send /DV engine-fix --title "…" --body-file note.md --data '{"issue": 94}'`(`--body-file -`이면 표준 입력). `dedupe=true`면 같은 trace·받는 주소·kind이고 근거(`data.approval`이 같거나 refs가 겹침)도 같은 열린 티켓이 있을 때 새로 만들지 않고 `{"id": 그 티켓, "existing": true}`를 돌려준다(`blocks`는 그 티켓에 건다), 아니면 `{"id", "existing": false}` — CLI는 기본으로 켜고(`--allow-duplicate`로 끔) stdout에는 ID만, 기존 티켓이면 stderr에 알린다(issue #180). 새로 만들었으면 `similar`로 겹침을 물어 stderr에 경고한다(issue #174) |
 | `similar(id)` | 같은 trace·받는 주소·kind로 앞서 나가 아직 열려 있거나 30분 안에 끝난 티켓 목록(`id`·`status`·`from`·`same_basis` = `data.approval`이 같거나 refs가 겹침) — `get`과 같은 사람만 |
 | `escalate(title, body, data?, blocks?)` | `send(@up, decision, …)`의 줄임 — Leader만 |
 | `amend(id, title?, body?, data?, priority?, deadline?, refs?, attachments?)` | 고치기(준 것만 바꾸고, refs·attachments는 준 목록으로 통째로 바꿈) — todo면 바로 반영, doing이면 "변경 요청"으로 log에 붙이고 주인을 깨움(반영 여부는 주인이) |
@@ -281,6 +283,9 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 ## 7. 실행 규약
 
 - **깨우는 조건**: inbox·backlog에 todo가 생김(timer 티켓 포함) 또는 기존 티켓의 블로커가 모두 풀림. `daemon` 모드는 상주하며 이벤트를 기다린다.
+  - **알림(`fyi`)은 예외**(issue #258): 알림만 쌓였으면 깨우지 않는다. 다른 티켓으로 깨어난 실행이 `claim_fyi()`로 함께 가져간다.
+    가장 오래된 알림이 엔진 설정 `fyi_wait`(기본 6시간)를 넘기면 그 알림 하나로 한 번 깨우고, 나머지는 그 실행이 함께 가져간다.
+    알림 티켓도 보통 티켓처럼 주인이 `done`(확인만)·`drop`으로 닫는다.
 - **실행 환경**: 플랫폼이 `command`를 실행하며 넘기는 것 — `TF_ADDR`(내 주소) · `TF_TOKEN`(이번 실행 토큰) · `TF_API`(티켓 API 위치) · `TF_HOME` · `TF_RUN` · `TF_NODE`(이 층의 노드 ID `<인스턴스>:<층 경로>`, issue #78) · 선언한 비밀.
   모듈 안에서 하위 tf를 띄우면 그 엔진이 `TF_NODE`를 부모로 삼아 노드 목록에 스스로 오른다 — 모듈은 이 값을 그대로 두기만 하면 된다.
 - **종료**: 종료 코드로만 판단한다(엔진은 이유를 보지 않는다, T-0069). 실패하면 잡고 있던 티켓마다 스레드에 `error` 항목(종료 코드·실패 종류·에러 메시지)이 붙는다.

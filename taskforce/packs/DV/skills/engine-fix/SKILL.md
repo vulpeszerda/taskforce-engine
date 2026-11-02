@@ -44,8 +44,9 @@ description: "(선택 절) 사람이 결정으로 DV에게 코드 수정·머지
      · 위 예외 밖의 `cli.py`·`client.py`·`tf.py`(`tf` 명령마다 새 프로세스) · `writing.py`(데몬은 새 층을 만들 때만 씀)
      · `dashboard.py`·`humanboard.py`·`hub.py`·`bridge.py`(데몬 밖 프로세스) · 문서·테스트.
    - 재시작하지 않으면 done 결과 `## 확인`에 "재시작 안 함(데몬 코드 변경 없음)"이라고 적는다.
-   /Leader report는 **Leader가 할 일이 있을 때만** done 앞에 보낸다 — DV 밖 모듈의 코어 팩 파일이 바뀜(Leader가 그 모듈에 improve를 보냄)
-   · R&R(CHARTER.md) 변경 · 머지·최신화·재시작 실패 · 그 밖에 Leader 결정이 필요함. 나머지 머지는 done만 한다
+   /Leader report는 done 앞에 보낸다. Leader 결정이 꼭 필요한 것 — R&R(CHARTER.md) 변경 · 머지·최신화·재시작 실패
+   · 그 밖에 Leader 결정이 필요함 — 은 보통 report로, DV 밖 모듈의 코어 팩 파일이 바뀐 것처럼 Leader가 할 일이 없을 수도 있는 것은
+   `tf send /Leader report --fyi …`로 보낸다(Leader를 따로 깨우지 않고 다음 실행에 함께 간다, issue #258). 나머지 머지는 done만 한다
    (Leader가 daily-report에서 `tf observe`로 done 결과를 모은다).
    다른 실행이 돌고 있어도 그냥 부른다 — 엔진이 도는 실행이 모두 끝나기를 기다렸다가(그동안 새 실행은 안 띄움)
    한 번만 다시 뜬다. 그 뒤에는 아무것도 하지 않고 끝낸다.

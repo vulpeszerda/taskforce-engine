@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS tickets (
   result TEXT, trace TEXT NOT NULL, deadline REAL,
   run_id TEXT, fail_count INTEGER NOT NULL DEFAULT 0, superseded_by TEXT, mirror_of TEXT,
   wake_once INTEGER NOT NULL DEFAULT 0, deadline_noted INTEGER NOT NULL DEFAULT 0,
-  waiting_since_active REAL NOT NULL DEFAULT 0, progress TEXT, progress_at REAL,
+  waiting_since_active REAL NOT NULL DEFAULT 0, progress TEXT, progress_at REAL, fyi INTEGER NOT NULL DEFAULT 0,
   created_at REAL NOT NULL, started_at REAL, updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_tickets_to ON tickets(to_addr, status);
@@ -121,9 +121,15 @@ def _m4_attachment_name(db):
         db.execute("ALTER TABLE attachments ADD COLUMN name TEXT")
 
 
+def _m5_fyi(db):
+    """tickets.fyi 칸 — 응답이 필요 없는 알림(issue #258)"""
+    if "fyi" not in _columns(db, "tickets"):
+        db.execute("ALTER TABLE tickets ADD COLUMN fyi INTEGER NOT NULL DEFAULT 0")
+
+
 # 마이그레이션 — 번호(1부터) 순서대로 한 번씩(issue #120). 새 칸·표는 SCHEMA에도 넣고 여기 끝에 하나 더한다.
 # 버전 기록 전에 만든 DB도 이 목록을 처음부터 돈다 — 그래서 저마다 이미 바뀐 DB면 건너뛴다.
-MIGRATIONS = (_m1_timer_cron, _m2_progress, _m3_title_body, _m4_attachment_name)
+MIGRATIONS = (_m1_timer_cron, _m2_progress, _m3_title_body, _m4_attachment_name, _m5_fyi)
 
 
 class _Rows:
