@@ -46,6 +46,10 @@ def main():
         print("data.scheduled_at 없음")
         return 1
     since = last_audit_time()
+    # 밀린 타이머 티켓 — 뒤에 돈 감사가 이 구간을 이미 덮었다. 기록을 남기면 "지난 감사 시각"이 뒤로 가므로 남기지 않는다(issue #253)
+    if datetime.fromisoformat(since).astimezone() >= datetime.fromisoformat(at).astimezone():
+        print(f"이미 감사한 구간 — 지난 감사 시각 {since} ≥ 이 일정 {at}. claude 실행 없음")
+        return 0
     me = os.environ.get("TF_ADDR", "/AU")
     tickets = [e for e in observe(since, "ticket.created") if e.get("from") not in ("@timer", me)]
     modules = observe(since, "module.")

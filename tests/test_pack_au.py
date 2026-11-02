@@ -55,6 +55,14 @@ class PackAUGate(unittest.TestCase):
         with open(os.path.join(self.home, "notes", "audits", "2026-10-31-AU-9-periodic.md")) as f:  # 다음 감사의 시작점
             self.assertIn('감사 시각(다음 감사의 "지난 감사 시각"): 2026-10-31T12:00:00+00:00', f.read())
 
+    def test_backlogged_timer_exits_0_without_record(self):
+        self.events = {"ticket.created": [{"from": "/Leader", "ticket": "AU-7", "at": AFTER}]}  # 근거가 있어도
+        old = {**TIMER, "data": {"scheduled_at": "2026-10-31T09:00:00+0900"}}  # LAST와 같은 시각(시간대 다름) — 밀린 티켓
+        g = self.gate(old)
+        self.assertEqual(g.returncode, 0, g.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "since.txt")))  # observe를 부르지 않는다
+        self.assertEqual(os.listdir(os.path.join(self.home, "notes", "audits")), ["2026-10-31-AU-8-periodic.md"])
+
     def test_evidence_or_doubt_goes_to_claude(self):
         for events in ({"ticket.created": [{"from": "/Leader", "ticket": "AU-7", "at": AFTER}]},
                        {"module.": [{"type": "module.rules_changed", "at": AFTER}]},
