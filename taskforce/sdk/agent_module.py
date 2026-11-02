@@ -2,7 +2,7 @@
 
 모듈 루트의 MODULE.md = 플레이북(일하는 절차). R&R·규칙·목표는 엔진이 쌓아서(rules API) 그 앞에 넣는다(issue #54).
 선택으로 agent.toml:
-  backend = "grok"                                # 에이전트 CLI(issue #236) — 없으면 claude. grok은 아래 도구 설정·skills/ 없이만
+  backend = "grok"                                # 에이전트 CLI(issue #236·#237) — claude(기본)·grok·codex·opencode. claude 밖은 아래 도구 설정·skills/ 없이만
   allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write"]   # 기본은 tf + 파일 도구
   tools = ["Bash", "Read", "Write", "Agent"]      # 보이는 도구(issue #196) — 없으면 allowed_tools의 도구 + Read·Glob·Grep, "default"면 전부
   model = "sonnet"
@@ -26,7 +26,7 @@ import tomllib
 
 from ..client import APIError, Client
 from ..writing import WRITING_GUIDE
-from . import grok
+from . import codex, grok, opencode
 from .claude import SKILLS_DIR, TEMPFAIL_KINDS, AgentResult, run_agent
 
 TEMPFAIL = 75  # EX_TEMPFAIL — 엔진 runner.TEMPFAIL과 같은 값(INTERFACE 7절)
@@ -177,7 +177,7 @@ def thread_view(t, notes_max=NOTES_MAX):
     return out
 
 
-BACKENDS = ("claude", "grok")
+BACKENDS = ("claude", "grok", "codex", "opencode")
 
 
 def backend_error(conf, home):
@@ -245,7 +245,8 @@ def main():
     model = (conf.get("models") or {}).get(t["kind"]) or conf.get("model") \
         or (os.environ.get("TF_AGENT_MODEL") if backend == "claude" else None)  # 인스턴스 기본값은 claude 모델 이름
     sp = system_prompt(role, rules)
-    run = {"claude": run_agent, "grok": grok.run_agent}[backend]
+    run = {"claude": run_agent, "grok": grok.run_agent, "codex": codex.run_agent,
+           "opencode": opencode.run_agent}[backend]
     res = run(prompt, system_prompt=sp, cwd=os.environ.get("TF_HOME"),
                     allowed_tools=conf.get("allowed_tools"), tools=conf.get("tools"), model=model,
                     stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")
