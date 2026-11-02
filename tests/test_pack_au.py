@@ -14,6 +14,7 @@ from helpers import playbook
 
 AU = os.path.join(Engine.PACKS_DIR, "AU")
 LAST = "2026-10-31T00:00:00+00:00"
+AFTER = "2026-10-31T09:00:01+0900"  # LAST 1초 뒤(시간대 다름)
 TIMER = {"id": "AU-9", "from_addr": "@timer", "kind": "audit", "data": {"scheduled_at": "2026-10-31T12:00:00+00:00"}}
 
 
@@ -43,8 +44,10 @@ class PackAUGate(unittest.TestCase):
         return subprocess.run(cmd, cwd=self.home, input=json.dumps(ticket), capture_output=True, text=True, env=env)
 
     def test_no_evidence_records_and_exits_0(self):
-        self.events = {"ticket.created": [{"from": "@timer", "ticket": "EW-1"}, {"from": "/AU", "ticket": "LN-1"}],
-                       "run.ended": [{"run": 1, "exit_code": 0}]}
+        self.events = {"ticket.created": [{"from": "@timer", "ticket": "EW-1", "at": AFTER},
+                                          {"from": "/AU", "ticket": "LN-1", "at": AFTER}],
+                       "module.": [{"type": "module.backoff_ended", "at": LAST}],  # 지난 감사가 본 경계 사건(issue #251)
+                       "run.ended": [{"run": 1, "exit_code": 0, "at": AFTER}]}
         g = self.gate()
         self.assertEqual(g.returncode, 0, g.stdout)
         with open(os.path.join(self.home, "since.txt")) as f:
@@ -53,10 +56,10 @@ class PackAUGate(unittest.TestCase):
             self.assertIn('감사 시각(다음 감사의 "지난 감사 시각"): 2026-10-31T12:00:00+00:00', f.read())
 
     def test_evidence_or_doubt_goes_to_claude(self):
-        for events in ({"ticket.created": [{"from": "/Leader", "ticket": "AU-7"}]},
-                       {"module.": [{"type": "module.rules_changed"}]},
-                       {"run.ended": [{"run": 2, "exit_code": 1}]},
-                       {"run.ended": [{"run": i, "exit_code": 0} for i in range(1000)]}):  # 상한에 닿음
+        for events in ({"ticket.created": [{"from": "/Leader", "ticket": "AU-7", "at": AFTER}]},
+                       {"module.": [{"type": "module.rules_changed", "at": AFTER}]},
+                       {"run.ended": [{"run": 2, "exit_code": 1, "at": AFTER}]},
+                       {"run.ended": [{"run": i, "exit_code": 0, "at": AFTER} for i in range(1000)]}):  # 상한에 닿음
             self.events = events
             g = self.gate()
             self.assertNotEqual(g.returncode, 0, events)
