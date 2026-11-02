@@ -29,6 +29,12 @@ description: "(선택 절) 사람이 결정으로 DV에게 코드 수정·머지
      같을 때만 "최신화 완료"라고 쓰고, 결과에 두 값(앞 7자)을 적는다.
    - 다르면 실패다(명령이 거부되거나 조용히 실패했을 수 있다). 재시작하지 않고, report·done 결과 첫 줄에
      "설치본 최신화 실패(설치본 <x> ≠ main <y>)"라고 적어 사람·Leader가 손으로 최신화하게 한다.
+6.5) **넘긴 지점(base) 옮기기**(issue #249): 6)의 확인이 통과한 뒤, 다른 engine-fix가 진행 중이 아니면
+   (예: 저장소에 `in-progress` 라벨이 붙은 열린 issue가 없으면) `tf engine-upgrade --reason "engine-fix #<번호> 뒤 base 옮김"`.
+   설치본이 이미 main과 같으면 엔진은 다시 설치·재시작 없이 base만 옮긴다. 그래야 다음 upgrade-check가 같은 팩 변경을 다시 알리지 않고,
+   Leader도 ops upgrade를 따로 보내지 않는다. 결과 `packs`(옛 base부터 main까지 바뀐 코어 팩 파일)에 DV 밖 모듈이 있으면
+   7)의 /Leader report에 모듈별로 쓴다 — PR diff가 아니라 이 목록을 쓴다(그 구간에 다른 머지가 있을 수 있다). 거절되면 이유를 report에.
+   진행 중이면 부르지 않는다(같은 설치본을 동시에 다시 깔지 않게) — 마지막에 끝나는 engine-fix나 upgrade-check가 잡는다.
 7) 티켓 done(title은 바뀐 것 한 문장, `## 확인`에 issue·PR·테스트·설치본 해시) → **맨 마지막에** `tf restart "<이유>"` 하나만 부른다
    (설치본이 있으면 6)의 확인이 통과했을 때만). **엔진 데몬이 읽는 코드가 바뀐 PR에서만** 부른다 — 재시작 동안 모든 모듈이 멈춘다(issue #153).
    - 재시작함: `gh pr diff <PR> -R R --name-only`에 `taskforce/` 바로 아래 `core.py`·`store.py`·`server.py`·`runner.py`·`cron.py`·`hooks.py`·

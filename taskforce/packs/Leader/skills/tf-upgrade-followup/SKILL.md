@@ -15,6 +15,7 @@ description: "tf 새 버전·업그레이드 완료 보고(DV report), 엔진의
 팩 파일이 바뀐 모듈마다 improve를 보낸다 — "tf 코어 팩의 <파일>이 바뀌었다,
 `tf charter --pack <모듈>`의 `files`로 홈과 다른 파일을 보고 맞는 것을 홈에 반영하라". 홈은 그 모듈만 고친다.
 CHARTER.md(R&R) 변경은 기존 R&R 승인 절차(스킬 contract-charter-approval)를 탄다.
+engine-fix 뒤 보고는 DV가 base를 이미 옮겼으니 ops upgrade를 보내지 않는다(issue #249).
 
 ## incident: 업그레이드 티켓 (`data.kind = "upgraded"`, issue #209)
 엔진이 새 버전으로 다시 뜨면 보낸다. 이상이 아니라 이행할 일이다.
