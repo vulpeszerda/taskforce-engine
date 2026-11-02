@@ -1,7 +1,8 @@
-"""claude 에이전트 모듈 템플릿 — 매니페스트의 command로 쓴다: [python, "-m", "taskforce.sdk.agent_module"]
+"""에이전트 모듈 템플릿 — 매니페스트의 command로 쓴다: [python, "-m", "taskforce.sdk.agent_module"]
 
 모듈 루트의 MODULE.md = 플레이북(일하는 절차). R&R·규칙·목표는 엔진이 쌓아서(rules API) 그 앞에 넣는다(issue #54).
 선택으로 agent.toml:
+  backend = "grok"                                # 에이전트 CLI(issue #236) — 없으면 claude. grok은 아래 도구 설정·skills/ 없이만
   allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write"]   # 기본은 tf + 파일 도구
   tools = ["Bash", "Read", "Write", "Agent"]      # 보이는 도구(issue #196) — 없으면 allowed_tools의 도구 + Read·Glob·Grep, "default"면 전부
   model = "sonnet"
@@ -25,7 +26,8 @@ import tomllib
 
 from ..client import APIError, Client
 from ..writing import WRITING_GUIDE
-from .claude import TEMPFAIL_KINDS, run_agent
+from . import grok
+from .claude import SKILLS_DIR, TEMPFAIL_KINDS, AgentResult, run_agent
 
 TEMPFAIL = 75  # EX_TEMPFAIL — 엔진 runner.TEMPFAIL과 같은 값(INTERFACE 7절)
 
@@ -175,6 +177,20 @@ def thread_view(t, notes_max=NOTES_MAX):
     return out
 
 
+BACKENDS = ("claude", "grok")
+
+
+def backend_error(conf, home):
+    """agent.toml의 backend로 돌 수 없으면 그 이유, 되면 None — 티켓을 꺼내기 전에 본다(issue #236)."""
+    backend = conf.get("backend", "claude")
+    if backend not in BACKENDS:
+        return f"agent.toml backend = {backend!r}는 모르는 값이에요. 고를 수 있는 값: {', '.join(BACKENDS)}"
+    if backend != "claude" and (conf.get("allowed_tools") or conf.get("tools")
+                                or os.path.isdir(os.path.join(home, SKILLS_DIR))):
+        return f"{backend} 백엔드는 기본 도구만 지원해요 — agent.toml의 allowed_tools·tools와 홈의 {SKILLS_DIR}/를 빼 주세요"
+    return None
+
+
 def main():
     root = os.environ.get("TF_MODULE_ROOT") or os.getcwd()
     role = ""
@@ -187,6 +203,10 @@ def main():
     if os.path.exists(ap):
         with open(ap, "rb") as f:
             conf = tomllib.load(f)
+    if err := backend_error(conf, os.environ.get("TF_HOME") or root):  # 티켓을 꺼내지 않고 실패로 끝낸다
+        print(json.dumps({"handled": [], "note": err[:200], "failure": "other", "error": err}, ensure_ascii=False))
+        return exit_code(AgentResult(error=err, failure="other"))
+    backend = conf.get("backend", "claude")
     from ..manifest import parse_duration
     c = Client()
     try:  # next + take를 한 번에 — 같은 모듈의 실행이 동시에 떠도 한 티켓은 한 실행만(issue #52)
@@ -222,9 +242,11 @@ def main():
         rules = c.call("rules")["text"]
     except Exception:  # noqa: BLE001 — 규칙을 못 읽어도 일은 한다(옛 엔진 호환)
         rules = ""
-    model = (conf.get("models") or {}).get(t["kind"]) or conf.get("model") or os.environ.get("TF_AGENT_MODEL")
+    model = (conf.get("models") or {}).get(t["kind"]) or conf.get("model") \
+        or (os.environ.get("TF_AGENT_MODEL") if backend == "claude" else None)  # 인스턴스 기본값은 claude 모델 이름
     sp = system_prompt(role, rules)
-    res = run_agent(prompt, system_prompt=sp, cwd=os.environ.get("TF_HOME"),
+    run = {"claude": run_agent, "grok": grok.run_agent}[backend]
+    res = run(prompt, system_prompt=sp, cwd=os.environ.get("TF_HOME"),
                     allowed_tools=conf.get("allowed_tools"), tools=conf.get("tools"), model=model,
                     stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")
                     else float(os.environ.get("TF_AGENT_STALL", 600)))

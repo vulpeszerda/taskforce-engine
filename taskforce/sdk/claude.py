@@ -281,6 +281,23 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
     if model:
         cmd += ["--model", model]
     res = AgentResult()
+    try:
+        stream(cmd, cwd, env, res, _consume, stall_timeout)
+        if res.rate_limits:
+            _save_usage(res.rate_limits)
+        res.failure = classify(res)
+        if res.failure == "quota":
+            res.retry_after = retry_after(res.error or res.text)
+            if res.retry_after:
+                _save_quota(time.time() + res.retry_after, (res.error or res.text).strip())
+    finally:
+        shutil.rmtree(shim, ignore_errors=True)
+    return res
+
+
+def stream(cmd, cwd, env, res, consume, stall_timeout):
+    """CLI를 따로 세션으로 띄워 stdout 줄마다 consume(line, res)를 부른다 — 백엔드가 같이 쓴다(issue #236).
+    stall_timeout초 동안 출력이 없으면 끊고 res.stalled, 끝나면 res.exit_code와 (실패면) res.error를 채운다."""
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     old = _on_terminate()
@@ -297,7 +314,7 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
                 buf += chunk
                 *lines, buf = buf.split(b"\n")
                 for line in lines:
-                    _consume(line, res)
+                    consume(line, res)
             elif proc.poll() is not None:
                 break
             if time.monotonic() - last > stall_timeout:
@@ -305,27 +322,18 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
                 os.killpg(proc.pid, signal.SIGKILL)
                 break
         if buf.strip():
-            _consume(buf, res)
+            consume(buf, res)
         res.exit_code = proc.wait()
-        if res.rate_limits:
-            _save_usage(res.rate_limits)
         if not res.ok and not res.error:
             err = (proc.stderr.read() or b"").decode("utf-8", "replace").strip()
             res.error = (res.text + ("\n" + err if err else "") if res.text else err)[-2000:]
             if res.stalled:
                 res.error = (f"{stall_timeout:g}초 동안 출력이 없어 멈춘 것으로 보고 끊었어요\n" + res.error).strip()[:2000]
-        res.failure = classify(res)
-        if res.failure == "quota":
-            res.retry_after = retry_after(res.error or res.text)
-            if res.retry_after:
-                _save_quota(time.time() + res.retry_after, (res.error or res.text).strip())
     finally:
         if proc.poll() is None:
             _kill_group(proc)
         for sig, h in old.items():
             signal.signal(sig, h)
-        shutil.rmtree(shim, ignore_errors=True)
-    return res
 
 
 def _on_terminate():
