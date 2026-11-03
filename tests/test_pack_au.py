@@ -9,6 +9,7 @@ import tomllib
 import unittest
 
 from taskforce.core import Engine
+from taskforce.sdk.agent_module import gate_command
 
 from helpers import playbook
 
@@ -22,7 +23,6 @@ class PackAUGate(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.home)
-        shutil.copytree(os.path.join(AU, "tools"), os.path.join(self.home, "tools"))
         os.makedirs(os.path.join(self.home, "notes", "audits"))
         with open(os.path.join(self.home, "notes", "audits", "2026-10-31-AU-8-periodic.md"), "w") as f:
             f.write(f'# 정기 감사 AU-8\n\n감사 시각(다음 감사의 "지난 감사 시각"): {LAST}\n')
@@ -39,7 +39,7 @@ class PackAUGate(unittest.TestCase):
                     f"print(json.dumps(json.load(open('events.json')).get(a[a.index('--type') + 1], [])))\n")
         os.chmod(os.path.join(self.bin, "tf"), 0o755)
         with open(os.path.join(AU, "agent.toml"), "rb") as f:
-            cmd = tomllib.load(f)["gates"]["audit"]
+            cmd = gate_command(tomllib.load(f)["gates"]["audit"])  # 홈에 tools/ 없이 팩 것을 바로 쓴다(issue #263)
         env = {**os.environ, "PATH": self.bin + os.pathsep + os.environ["PATH"], "TF_ADDR": "/AU"}
         return subprocess.run(cmd, cwd=self.home, input=json.dumps(ticket), capture_output=True, text=True, env=env)
 

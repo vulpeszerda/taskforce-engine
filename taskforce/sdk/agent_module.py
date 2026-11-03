@@ -91,11 +91,13 @@ TF_GUIDE_MORE = """## 병렬로 할 때 — 공용 자원 점검(issue #152·#15
   셸을 거치지 않으므로 `|`·`&&`가 필요하면 `["sh", "-c", "..."]`로 쓰거나 스크립트 파일을 부른다.
 - 명령이 받는 것: 표준 입력에 프롬프트와 같은 티켓 보기 JSON(id·kind·title·body·data 등), 환경 변수 `TF_TICKET_ID`.
   작업 디렉터리는 홈, 제한 시간 300초.
+- 인자 안의 `{packs}`는 설치된 tf의 코어 팩 경로로 바뀐다 — 코어 팩 스크립트는 홈에 복사하지 말고 이것으로 부른다(issue #263).
 - 종료 코드 0 → claude 없이 done. 결과는 "사전 확인(<명령>): 할 일 없음" + 출력(stdout+stderr) 끝 2000자.
 - 0이 아님(실행 실패·시간 초과 포함) → 평소처럼 claude가 처리하고, 티켓 보기에 `gate` = `{command, exit_code, output}`(출력 끝 8000자)이 붙는다.
 ```toml
 [gates]
 compact = ["python3", "gates/compact_check.py"]   # 바뀐 것이 없으면 exit 0
+audit = ["python3", "{packs}/AU/tools/audit-gate.py"]   # 코어 팩 스크립트를 그대로
 ```
 
 ## 너의 홈을 바꾸는 법
@@ -180,6 +182,14 @@ def thread_view(t, notes_max=NOTES_MAX):
     return out
 
 
+PACKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packs")
+
+
+def gate_command(cmd):
+    """[gates] 명령의 `{packs}`를 설치된 코어 팩 경로로 바꾼다 — 팩 스크립트를 홈에 복사하지 않고 바로 쓴다(issue #263)."""
+    return [a.replace("{packs}", PACKS_DIR) for a in cmd] if cmd else cmd
+
+
 BACKENDS = ("claude", "grok", "codex", "opencode")
 
 
@@ -226,7 +236,7 @@ def main():
     view = {k: t.get(k) for k in ("id", "from_addr", "kind", "priority", "title", "body", "data", "trace", "log",
                                   "refs", "attachments")}
     view.update(thread_view(t, int(conf.get("thread_notes_max") or os.environ.get("TF_THREAD_NOTES_MAX", NOTES_MAX))))
-    gate = (conf.get("gates") or {}).get(t["kind"])
+    gate = gate_command((conf.get("gates") or {}).get(t["kind"]))
     if gate:  # 사전 확인(issue #120) — 종료 코드 0이면 할 일 없음: claude 없이 그 출력으로 끝낸다
         try:  # 받은 티켓을 넘긴다(issue #197) — 환경 변수 TF_TICKET_ID, 표준 입력에 프롬프트와 같은 티켓 보기 JSON
             g = subprocess.run(gate, capture_output=True, text=True, timeout=300, cwd=root,
