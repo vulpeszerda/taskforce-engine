@@ -69,6 +69,16 @@ class Wake(Base):
         self.assertEqual(self.e.store.ticket(tid)["fyi"], 0)
         self.assertEqual(self.e.next("/Leader")["id"], tid)
 
+    def test_board_row_marks_fyi(self):  # 화면이 기다리는 알림을 '멈춤'으로 오인하지 않게(issue #268)
+        from taskforce import dashboard
+        a, b = self.fyi("하나"), self.fyi("둘")
+        work = self.e.send("/DV", "/Leader", "report", title="보통", body="보통 보고")
+        rows = {t["id"]: t for m in dashboard.board(self.e)["modules"] for t in m["todo"]}
+        wake = self.e.store.ticket(a)["created_at"] + self.e.cfg["fyi_wait"]  # 가장 오래된 알림 기준
+        self.assertEqual([(rows[x]["fyi"], rows[x]["fyi_wake_at"]) for x in (a, b, work)],
+                         [(True, wake), (True, wake), (False, None)])
+        self.assertEqual({t["id"]: t["fyi"] for t in dashboard.tickets(self.e)["tickets"]}, {a: True, b: True, work: False})
+
     def test_event_marks_fyi(self):
         self.fyi()
         with open(self.e.events_path) as f:
