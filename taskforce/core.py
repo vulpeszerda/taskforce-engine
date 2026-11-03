@@ -2273,8 +2273,10 @@ class Engine:
 
     # ------------------------------------------------------------------ ⑦ 하트비트의 시간 사건
     def tick_time(self, elapsed):
-        """1. timer · 2. 기한·에이징 — 시간이 지나서 생기는 일만(ENGINE 3절). 생존·디스패치는 실행기가."""
+        """1. timer · 2. 기한·에이징 — 시간이 지나서 생기는 일만(ENGINE 3절). 생존·디스패치는 실행기가.
+        바뀐 것이 있을 때만 _changed — 늘 부르면 하트비트 루프가 쉬지 않고 돈다(issue #267). 타이머 티켓은 send가 부른다."""
         now = self.clock()
+        changed = False
         with self.lock:
             with self.store.tx():
                 self.store.meta_set("active_seconds", self.store.active_seconds() + elapsed)
@@ -2296,6 +2298,7 @@ class Engine:
             with self.store.tx() as db:
                 for t in db.execute("SELECT * FROM tickets WHERE deadline IS NOT NULL AND deadline<=? AND deadline_noted=0 "
                                     "AND status NOT IN ('done','dropped','cancelled')", (now,)).fetchall():
+                    changed = True
                     db.execute("UPDATE tickets SET deadline_noted=1 WHERE id=?", (t["id"],))
                     self.store.add_log(t["id"], "deadline_passed", {"ticket": t["id"]})
                     self.system_note(t["id"], "기한이 지났어요")
@@ -2307,12 +2310,14 @@ class Engine:
                     self.event("deadline.passed", ticket=t["id"])
                 for t in db.execute("SELECT id, priority FROM tickets WHERE status='todo' AND priority IN ('P2','P3') "
                                     "AND ? - waiting_since_active >= ?", (active, self.cfg["aging"])).fetchall():
+                    changed = True
                     newp = {"P3": "P2", "P2": "P1"}[t["priority"]]
                     db.execute("UPDATE tickets SET priority=?, waiting_since_active=? WHERE id=?", (newp, active, t["id"]))
                     self.event("ticket.changed", ticket=t["id"], by="@engine", fields={"aging": newp})
         self.upgrade_tick(now)
         self.housekeep(now)
-        self._changed()
+        if changed:
+            self._changed()
 
     # ------------------------------------------------------------------ 보존·백업 (OPERATIONS D12)
     def housekeep(self, now=None, force=False):

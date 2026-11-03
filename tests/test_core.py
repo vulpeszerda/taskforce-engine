@@ -306,6 +306,16 @@ class Time(Base):
         self.e.tick_time(self.e.cfg["aging"] + 1)
         self.assertEqual(self.e.store.ticket(t)["priority"], "P2")
 
+    def test_tick_wakes_only_on_change(self):  # issue #267 — 할 일이 없으면 하트비트 루프를 깨우지 않는다
+        calls = []
+        self.e.on_change = lambda: calls.append(1)
+        self.e.tick_time(1)
+        self.assertEqual(calls, [])
+        self.e.send("/Leader", "/ST", "record", {}, priority="P3")
+        calls.clear()
+        self.e.tick_time(self.e.cfg["aging"] + 1)
+        self.assertTrue(calls)
+
     def test_timer(self):
         self.e.register(module(self.dir, "LN", ["signal"], timers=[("learn", "1s")])[1])
         self.e.store.db.execute("UPDATE timers SET next_at=0")
