@@ -21,7 +21,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-ISOLATION = ["--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
+ISOLATION = ["--setting-sources", "", "--strict-mcp-config"]
+NO_SESSION = ["--no-session-persistence"]  # 이어 붙일 수 있는 실행(persist)만 세션을 남긴다(issue #259)
 DEFAULT_TOOLS = ["Bash(tf:*)", "Read", "Write", "Edit", "Glob", "Grep"]
 SKILLS_DIR = "skills"  # `.claude/` 아래는 Claude Code 보호 경로라 사람 없는 실행이 쓸 수 없다(issue #229)
 
@@ -55,6 +56,7 @@ class AgentResult:
     retry_after: float | None = None  # 한도가 풀릴 때까지 남은 초 — 메시지에서 알 수 있을 때만(issue #48)
     rate_limits: dict = field(default_factory=dict)  # 창 종류 → 사용량 상태(rate_limit_event에서 정해 둔 칸만, issue #186)
     tally: "Tally | None" = field(default=None, repr=False)  # 실행 안 도구별 사용량(issue #255) — claude 러너만 채운다
+    session_id: str | None = None  # claude 세션 — 이어 붙이기(issue #259)에 쓴다
 
 
 LARGEST = 5  # usage.largest_results에 남길 큰 도구 결과 수
@@ -382,8 +384,9 @@ def visible_tools(allowed_tools, tools=None):
 
 
 def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None, stall_timeout=600,
-              claude="claude", tools=None):
-    """에이전트 한 번 실행. stall_timeout초 동안 출력이 없으면 멈춘 것으로 보고 끊는다."""
+              claude="claude", tools=None, persist=False, resume=None):
+    """에이전트 한 번 실행. stall_timeout초 동안 출력이 없으면 멈춘 것으로 보고 끊는다.
+    persist면 세션을 남기고(res.session_id), resume = 이어 붙일 세션 id(issue #259)."""
     if q := quota_left():  # 같은 계정의 다른 모듈·인스턴스가 이미 한도를 봤다 — 띄우지 않고 그 시각까지 쉰다(issue #149)
         return AgentResult(error=f"사용량 한도 중이라 claude를 띄우지 않았어요(공용 한도 파일): {q[1]}", failure="quota",
                            retry_after=float(max(1, int(q[0]))))
@@ -395,16 +398,17 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
         return AgentResult(error=f"이 기기의 Claude 세션 {max_sessions()}개가 다 차서 띄우지 않았어요(슬롯: {slots_dir()})",
                            failure="busy", retry_after=float(SLOT_RETRY))
     with slot:
-        return _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, tools)
+        return _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, tools, persist, resume)
 
 
-def _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, tools):
+def _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, tools, persist=False, resume=None):
     cwd = cwd or os.getcwd()
     env, shim = _env()
     skill, extra = skill_args(cwd, shim)  # 플러그인 폴더도 shim 안에 둬서 끝날 때 같이 지운다
     allowed = [*(allowed_tools or DEFAULT_TOOLS), *extra]
     cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-           *ISOLATION, *skill, "--allowedTools", *allowed, "--tools", visible_tools(allowed, tools)]
+           *ISOLATION, *([] if persist or resume else NO_SESSION), *(["--resume", resume] if resume else []),
+           *skill, "--allowedTools", *allowed, "--tools", visible_tools(allowed, tools)]
     if system_prompt:
         cmd += ["--append-system-prompt", system_prompt]
     if model:
@@ -501,6 +505,8 @@ def _consume(line, res):
         return
     if not isinstance(ev, dict):
         return
+    if isinstance(ev.get("session_id"), str) and not ev.get("parent_tool_use_id"):
+        res.session_id = ev["session_id"]
     if ev.get("type") == "rate_limit_event":
         if w := _rate_limit(ev):
             res.rate_limits[w["type"]] = w
