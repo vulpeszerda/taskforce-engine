@@ -11,6 +11,7 @@ os.environ.pop("TF_NODE", None)
 os.environ["TASKFORCE_CLAUDE_QUOTA"] = os.path.join(tempfile.mkdtemp(prefix="tf-quota-"), "claude-quota.json")
 os.environ["TASKFORCE_CLAUDE_USAGE"] = os.path.join(tempfile.mkdtemp(prefix="tf-usage-"), "claude-usage.json")  # issue #186
 os.environ["TASKFORCE_CLAUDE_SLOTS"] = tempfile.mkdtemp(prefix="tf-slots-")  # 기기 전체 Claude 세션 슬롯(issue #247)
+os.environ["TASKFORCE_CLAUDE_SESSIONS"] = tempfile.mkdtemp(prefix="tf-sessions-")  # 이어 붙일 세션 기록(issue #259)
 
 
 def project():

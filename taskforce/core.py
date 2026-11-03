@@ -20,6 +20,7 @@ from . import cron
 from . import hooks as hooks_mod
 from . import manifest as mf
 from .schema import unsupported, validate
+from .sdk import resume as sessions
 from . import upgrade as upgrade_mod
 from .store import TITLE_MAX, MigrationError, Store, legacy_text
 from .writing import DEFAULT_RULES
@@ -2321,12 +2322,20 @@ class Engine:
         if force or now - self.store.meta_get("housekeep_at", 0) >= 86400:
             out["events_pruned"] = self._prune_events(now - self.cfg["events_keep"])
             out["attachments_pruned"] = self._prune_attachments(now - self.cfg["attach_keep"])
+            out["sessions_pruned"] = self._prune_sessions(now)
             with self.store.tx():
                 self.store.meta_set("housekeep_at", now)
             self.event("engine.housekept", **out)
         if force or now - self.store.meta_get("backup_at", 0) >= self.cfg["backup_every"]:
             out["backup"] = self._backup(now)
         return out
+
+    def _prune_sessions(self, now):
+        """닫힌(또는 오래된) 티켓의 claude 세션 기록·파일을 지운다(issue #259) — 보통은 SDK가 실행 끝에 지운다."""
+        homes = [r["root"] for r in self.store.db.execute("SELECT root FROM modules")]
+        closed = ("done", "dropped", "cancelled")
+        is_open = lambda tid: bool((t := self.store.ticket(tid)) and t["status"] not in closed)  # noqa: E731
+        return sessions.prune(homes, is_open, now)
 
     def _prune_events(self, cutoff):
         if not os.path.exists(self.events_path):

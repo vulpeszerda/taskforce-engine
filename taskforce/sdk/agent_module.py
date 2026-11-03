@@ -23,11 +23,12 @@ import json
 import os
 import subprocess
 import sys
+import time
 import tomllib
 
 from ..client import APIError, Client
 from ..writing import WRITING_GUIDE
-from . import codex, grok, opencode
+from . import codex, grok, opencode, resume
 from .claude import SKILLS_DIR, TEMPFAIL_KINDS, AgentResult, run_agent
 
 TEMPFAIL = 75  # EX_TEMPFAIL — 엔진 runner.TEMPFAIL과 같은 값(INTERFACE 7절)
@@ -247,15 +248,16 @@ def main():
         if "모르는 연산" not in str(ex):
             raise
         fyi = []  # 옛 엔진
-    prompt = (f"다음 티켓을 처리해라.\n\n```json\n{json.dumps(view, ensure_ascii=False, indent=2)}\n```\n"
-              f"내 주소는 {os.environ.get('TF_ADDR')}이다.")
+    extra = ""  # 냉시작·이어 붙이기 프롬프트 뒤에 똑같이 붙인다
     if fyi:
         notes = [{k: x.get(k) for k in ("id", "from_addr", "kind", "title", "body", "data", "refs", "attachments")}
                  for x in fyi]
-        prompt += (f"\n\n## 함께 온 알림 {len(notes)}개(fyi — 보낸 쪽이 응답을 기다리지 않는다)\n"
-                   "위 티켓과 함께 처리해라. 알아 두기만 하면 되는 것은 `tf done <ID> \"확인: <한 줄>\"`로 닫고, "
-                   "할 일이 있으면 평소처럼 처리한다. 모두 이번 실행에서 닫는다.\n\n"
-                   f"```json\n{json.dumps(notes, ensure_ascii=False, indent=2)}\n```")
+        extra = (f"\n\n## 함께 온 알림 {len(notes)}개(fyi — 보낸 쪽이 응답을 기다리지 않는다)\n"
+                 "위 티켓과 함께 처리해라. 알아 두기만 하면 되는 것은 `tf done <ID> \"확인: <한 줄>\"`로 닫고, "
+                 "할 일이 있으면 평소처럼 처리한다. 모두 이번 실행에서 닫는다.\n\n"
+                 f"```json\n{json.dumps(notes, ensure_ascii=False, indent=2)}\n```")
+    prompt = (f"다음 티켓을 처리해라.\n\n```json\n{json.dumps(view, ensure_ascii=False, indent=2)}\n```\n"
+              f"내 주소는 {os.environ.get('TF_ADDR')}이다.") + extra
     try:
         rules = c.call("rules")["text"]
     except Exception:  # noqa: BLE001 — 규칙을 못 읽어도 일은 한다(옛 엔진 호환)
@@ -263,21 +265,55 @@ def main():
     model = (conf.get("models") or {}).get(t["kind"]) or conf.get("model") \
         or (os.environ.get("TF_AGENT_MODEL") if backend == "claude" else None)  # 인스턴스 기본값은 claude 모델 이름
     sp = system_prompt(role, rules)
-    run = {"claude": run_agent, "grok": grok.run_agent, "codex": codex.run_agent,
-           "opencode": opencode.run_agent}[backend]
-    res = run(prompt, system_prompt=sp, cwd=os.environ.get("TF_HOME"),
-                    allowed_tools=conf.get("allowed_tools"), tools=conf.get("tools"), model=model,
-                    stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")
-                    else float(os.environ.get("TF_AGENT_STALL", 600)))
+    kw = dict(system_prompt=sp, cwd=os.environ.get("TF_HOME"), allowed_tools=conf.get("allowed_tools"),
+              tools=conf.get("tools"), model=model, stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")
+              else float(os.environ.get("TF_AGENT_STALL", 600)))
+    if backend == "claude":
+        res, resumed = run_claude(c, t, view, prompt, extra, sp, kw)
+    else:  # 다른 backend는 늘 냉시작(issue #259)
+        res, resumed = {"grok": grok.run_agent, "codex": codex.run_agent, "opencode": opencode.run_agent}[backend](
+            prompt, **kw), None
     summary = {"handled": [t["id"]] + [x["id"] for x in fyi], "note": (res.text or res.error)[:200], "usage": res.usage, "stalled": res.stalled,
                "model": model,  # 실제로 쓴 모델(None = CLI 기본) — 엔진이 run.ended에 그대로 남긴다(issue #194)
                "prompt_chars": len(sp)}  # 매 턴 다시 읽는 시스템 프롬프트 크기 — 흐름 지표가 모듈별로 보인다(issue #205)
+    if resumed:  # 이어 붙였나와 냉시작 이유(issue #259) — 기준값은 이 기록을 보고 사람이 정한다
+        summary.update(resumed=resumed[0], cold_reason=resumed[1])
     if not res.ok:  # 엔진이 이 두 값을 잡고 있던 티켓의 스레드(error)와 run.ended에 옮긴다(issue #46)
         summary.update(failure=res.failure or "other", error=res.error[-2000:])
         if res.retry_after:
             summary["retry_after"] = res.retry_after
     print(json.dumps(summary, ensure_ascii=False))
     return exit_code(res)
+
+
+def run_claude(c, t, view, prompt, extra, sp, kw):
+    """claude 실행 — 블로커 뒤 다시 온 티켓은 앞 세션을 이어 붙인다(issue #259). → (결과, (resumed, 냉시작 이유))
+    세션은 늘 남겨 두고, 끝난 뒤 블로커를 걸고 끝났을 때만 기록한다. 아니면(done·drop·실패) 바로 지운다."""
+    home = kw["cwd"] or os.getcwd()
+    rec = resume.load(home, t["id"])
+    sid, reason = resume.decide(rec, resume.prompt_hash(sp))
+    res = None
+    if sid:
+        again = (f"같은 티켓 {t['id']}가 다시 왔다. 앞 실행 뒤에 바뀐 것만 넣는다(풀린 블로커의 결과는 log의 blocker_resolved).\n\n"
+                 f"```json\n{json.dumps(resume.delta(view, rec), ensure_ascii=False, indent=2)}\n```\n") + extra
+        res = run_agent(again, persist=True, resume=sid, **kw)
+        if not res.ok and res.failure not in TEMPFAIL_KINDS and not (res.usage or {}).get("turns"):
+            res, reason = None, "resume_failed"  # 세션을 못 이었다 — 같은 실행 안에서 냉시작
+    if res is None:
+        res = run_agent(prompt, persist=True, **kw)
+    if rec:  # 앞 기록은 이제 안 쓴다 — resume이 같은 id를 이어 썼으면 세션 파일은 남긴다
+        resume.forget(home, t["id"], keep=res.session_id)
+    try:
+        now = c.call("get", id=t["id"])
+    except Exception:  # noqa: BLE001 — 못 보면 남기지 않는다
+        now = None
+    if res.session_id and resume.blocked(now):
+        resume.save(home, t["id"], {"session_id": res.session_id, "ended_at": time.time(),
+                                    "context_tokens": res.tally.ctx if res.tally and res.tally.ctx else 0,
+                                    "prompt_hash": resume.prompt_hash(sp), **resume.seen(now)})
+    elif res.session_id:
+        resume.drop_session(res.session_id)
+    return res, (bool(sid) and reason is None, reason)
 
 
 def exit_code(res):
