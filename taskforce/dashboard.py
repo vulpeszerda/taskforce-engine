@@ -128,8 +128,13 @@ def md(text):
 
 def _row(e, r):
     blocked = e.store.open_blockers(r["id"]) if r["status"] not in TERMINAL else []
+    wake = None  # 기다리는 알림은 늦어도 이때 깨운다 — 그 모듈의 가장 오래된 알림 + fyi_wait(issue #268)
+    if r["fyi"] and r["status"] == "todo":
+        wake = e.store.db.execute("SELECT MIN(created_at) FROM tickets WHERE to_addr=? AND status='todo' AND fyi=1",
+                                  (r["to_addr"],)).fetchone()[0] + e.cfg["fyi_wait"]
     return {"id": r["id"], "from": r["from_addr"], "to": r["to_addr"], "kind": r["kind"], "priority": r["priority"],
             "status": r["status"], "title": r["title"], "trace": r["trace"],
+            "fyi": bool(r["fyi"]), "fyi_wake_at": wake,
             "progress": r["progress"], "progress_at": r["progress_at"],
             "blocked_by": blocked, "result": r["result"], "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
