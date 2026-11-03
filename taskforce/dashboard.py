@@ -129,7 +129,8 @@ def md(text):
 def _row(e, r):
     blocked = e.store.open_blockers(r["id"]) if r["status"] not in TERMINAL else []
     return {"id": r["id"], "from": r["from_addr"], "to": r["to_addr"], "kind": r["kind"], "priority": r["priority"],
-            "status": r["status"], "title": r["title"], "progress": r["progress"], "progress_at": r["progress_at"],
+            "status": r["status"], "title": r["title"], "trace": r["trace"],
+            "progress": r["progress"], "progress_at": r["progress_at"],
             "blocked_by": blocked, "result": r["result"], "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
 
