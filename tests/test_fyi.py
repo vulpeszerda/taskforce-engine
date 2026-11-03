@@ -142,6 +142,18 @@ class SDK(unittest.TestCase):
             agent_module.main()
         self.assertNotIn("claim_fyi", FakeClient.calls)
 
+    def test_gate_packs_placeholder(self):
+        """[gates]의 {packs}는 코어 팩 경로로 바뀐다 — 홈에 복사하지 않은 팩 파일을 찾는다(issue #263)."""
+        root = tempfile.mkdtemp()
+        with open(os.path.join(root, "agent.toml"), "w") as f:
+            f.write('[gates]\nreport = ["test", "-f", "{packs}/AU/tools/audit-gate.py"]\n')
+        FakeClient.ticket = {"id": "L-1", "kind": "report", "title": "t", "data": {}}
+        FakeClient.calls = []
+        with mock.patch.dict(os.environ, {"TF_MODULE_ROOT": root}), \
+                mock.patch.object(agent_module, "Client", FakeClient), redirect_stdout(io.StringIO()):
+            agent_module.main()
+        self.assertIn("done", FakeClient.calls)  # 종료 코드 0 — claude 없이 끝남
+
 
 if __name__ == "__main__":
     unittest.main()
