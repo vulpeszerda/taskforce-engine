@@ -201,6 +201,40 @@ class Upgrade(unittest.TestCase):
                 self.e.upgrade_check("@outer")
 
 
+class RemoteRetry(unittest.TestCase):  # issue #276 — GitHub SSH 인증이 가끔 거절된다
+    def run_with(self, codes):
+        calls = []
+
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            code = codes[len(calls) - 1]
+            return mock.Mock(returncode=code, stdout=f"{NEW}\trefs/heads/main\n" if not code else "",
+                             stderr="Permission denied (publickey)")
+        with mock.patch.object(upgrade.subprocess, "run", fake), mock.patch.object(upgrade, "RETRY_WAIT", 0):
+            try:
+                return upgrade.latest("ssh://git@github.com/o/r.git", "main"), len(calls)
+            except upgrade.UpgradeError as ex:
+                return str(ex), len(calls)
+
+    def test_transient_failure_retried(self):
+        self.assertEqual(self.run_with([128, 128, 0]), (NEW, 3))
+
+    def test_gives_up_after_three(self):
+        msg, n = self.run_with([128, 128, 128])
+        self.assertEqual(n, 3)
+        self.assertIn("Permission denied", msg)
+
+    def test_timeout_not_retried(self):
+        calls = []
+
+        def slow(cmd, **kw):
+            calls.append(cmd)
+            raise upgrade.subprocess.TimeoutExpired(cmd, 60)
+        with mock.patch.object(upgrade.subprocess, "run", slow), self.assertRaises(upgrade.UpgradeError):
+            upgrade.latest("ssh://git@github.com/o/r.git", "main")
+        self.assertEqual(len(calls), 1)
+
+
 class AutoUpgrade(unittest.TestCase):
     """issue #122 — [upgrade] cron 주기 확인, 재시작 직전 시험(upgrade_switch)과 되돌리기, 다시 뜬 뒤 기록."""
     setUp = Upgrade.setUp
