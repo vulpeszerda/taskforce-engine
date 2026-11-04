@@ -1465,14 +1465,17 @@ class Engine:
     # ------------------------------------------------------------------ 보내기
     def send(self, actor, to, kind, body=None, priority=None, blocks=None, refs=None,
              deadline=None, attachments=None, mirror_of=None, run=None, trace=None, _trusted=False,
-             title=None, data=None, dedupe=False, fyi=False, close_on_done=False):
+             title=None, data=None, dedupe=False, fyi=False, close_on_done=False, after=None):
         """dedupe=True(tf send 기본)면 같은 trace·받는 주소·kind·근거의 열린 티켓이 있을 때 새로 만들지 않고
         {"id": 그 티켓, "existing": True}를 돌려준다 — blocks는 그 티켓에 건다(issue #180). 아니면 {"id", "existing": False}.
         dedupe=False면 만든 티켓 ID(문자열).
         fyi=True면 응답이 필요 없는 알림 — 받는 모듈을 깨우지 않고 다음 실행에 함께 넘긴다(issue #258).
         결과를 기다리는 티켓(blocks)은 알림이 아니므로 함께 쓸 수 없다.
-        close_on_done=True면 이 티켓이 done일 때 blocks를 그 결과로 닫는다(issue #280, _close)."""
+        close_on_done=True면 이 티켓이 done일 때 blocks를 그 결과로 닫는다(issue #280, _close).
+        after(티켓 ID 목록)는 새 티켓의 블로커로 건다 — 블로커 주인 규칙의 예외는 보낸 쪽이 만들 때 이것뿐이다.
+        모두 done이어야 시작하고, 하나라도 dropped·cancelled면 새 티켓을 취소한다(issue #281)."""
         refs = list(refs or [])
+        after = list(dict.fromkeys(after or []))
         attachments = list(attachments or [])
         with self.lock:
             try:
@@ -1495,6 +1498,11 @@ class Engine:
                         raise TFError(f"블로커는 내 티켓에만 걸 수 있어요 ({blocks}의 주인은 {self._owner(bt)})")
                     if bt["status"] in TERMINAL:
                         raise TFError(f"{blocks}는 이미 끝났어요")
+                if fyi and after:
+                    raise TFError("--fyi(응답이 필요 없는 알림)는 --after와 함께 쓸 수 없어요 — 앞 티켓이 끝나야 시작하는 일은 보통 티켓으로 보내세요")
+                for a in after:
+                    if self._need_ticket(a)["status"] in ("dropped", "cancelled"):
+                        raise TFError(f"{a}는 이미 {self._need_ticket(a)['status']}예요 — 앞 단계가 끝나지 못했으니 --after로 걸 수 없어요")
                 for r in refs:
                     self._need_ticket(r)
                 self._check_attachments(attachments)
@@ -1507,6 +1515,8 @@ class Engine:
                     pass  # 연결부가 바깥 trace를 그대로 잇는다
                 elif bt:
                     trace = bt["trace"]
+                elif after:
+                    trace = self.store.ticket(after[0])["trace"]
                 elif refs:
                     trace = self.store.ticket(refs[0])["trace"]
                 elif run and len(cur := db.execute("SELECT trace FROM tickets WHERE run_id=? AND status='doing'",
@@ -1546,10 +1556,25 @@ class Engine:
                     db.execute("INSERT INTO refs(ticket_id,ref_id) VALUES(?,?)", (tid, r))
                 for h in attachments:
                     db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (tid, h))
+                for a in after:
+                    at = self.store.ticket(a)
+                    if at["status"] == "done":  # 보내는 사이 이미 끝났다 — 결과만 넘기고 바로 시작하게
+                        db.execute("INSERT INTO blockers(ticket_id,blocker_id,resolved_at,outcome,after) "
+                                   "VALUES(?,?,?,'done',1)", (tid, a, now))
+                        self.store.add_log(tid, "blocker_resolved", {
+                            "blocker": a, "outcome": "done", "result": at["result"],
+                            "attachments": [r["hash"] for r in db.execute(
+                                "SELECT hash FROM ticket_attachments WHERE ticket_id=?", (a,))]})
+                    else:
+                        db.execute("INSERT INTO blockers(ticket_id,blocker_id,after) VALUES(?,?,1)", (tid, a))
+                if after:
+                    self.system_note(tid, f"{actor}가 앞 티켓 {', '.join(after)} 뒤에 돌도록 걸었어요(--after) — "
+                                          "모두 done이면 시작하고, 하나라도 dropped·cancelled면 취소돼요")
                 if bt:
                     self._add_blocker(db, bt, tid, close_on_done)
             self.event("ticket.created", ticket=tid, **{"from": actor, "to": to_addr}, kind=kind,
-                       priority=priority, trace=trace, **({"fyi": True} if fyi else {}))
+                       priority=priority, trace=trace, **({"fyi": True} if fyi else {}),
+                       **({"after": after} if after else {}))
             if bt:
                 self.event("ticket.changed", ticket=bt["id"], by=actor, fields={"blocker_added": tid})
         self._changed()
@@ -1757,8 +1782,9 @@ class Engine:
         short = result if not result or len(result) <= 200 else result[:200] + "…"
         self.system_note(t["id"], f"{by}가 끝냄({t['status']} → {status})" + (f": {short}" if short else ""))
         atts = [r["hash"] for r in db.execute("SELECT hash FROM ticket_attachments WHERE ticket_id=?", (t["id"],))]
-        waiters = [r["ticket_id"] for r in db.execute(
-            "SELECT ticket_id FROM blockers WHERE blocker_id=? AND resolved_at IS NULL", (t["id"],))]
+        rows = db.execute("SELECT ticket_id, after FROM blockers WHERE blocker_id=? AND resolved_at IS NULL",
+                          (t["id"],)).fetchall()
+        waiters = [r["ticket_id"] for r in rows]
         for w in waiters:
             db.execute("UPDATE blockers SET resolved_at=?, outcome=? WHERE ticket_id=? AND blocker_id=?",
                        (now, status, w, t["id"]))
@@ -1778,6 +1804,14 @@ class Engine:
                     db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (w, h))
                 self._close(db, wt, "done", f"{t['id']} 결과:\n{result or ''}", "@engine")
         if status in ("dropped", "cancelled"):
+            # 앞 단계가 끝나지 못했으니 --after로 건 뒤 티켓은 돌리지 않는다 — 취소가 그 티켓을 기다리던
+            # 보낸 쪽 티켓을 깨운다(뒤 티켓의 뒤 티켓도 차례로 취소, issue #281)
+            for r in rows:
+                wt = self.store.ticket(r["ticket_id"])
+                if r["after"] and wt["status"] == "todo":  # 이미 돌고 있으면 주인이 blocker_resolved를 보고 정한다
+                    self._close(db, wt, "cancelled",
+                                f"앞 티켓 {t['id']}가 {status}로 끝나 시작하지 않음" + (f": {short}" if short else ""),
+                                "@engine")
             for r in db.execute("SELECT ticket_id FROM refs WHERE ref_id=?", (t["id"],)).fetchall():
                 rt = self.store.ticket(r["ticket_id"])
                 if rt and rt["status"] not in TERMINAL:

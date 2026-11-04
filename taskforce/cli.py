@@ -36,7 +36,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(스레드에도 쌓임)
   tf note <id> <여러 줄 가능>                                           # 티켓 진행 스레드에 이어 쓰기(주인·보낸 쪽)
   tf logs <R-…>                                                         # 실행 로그 전문(그 실행의 모듈·Leader·AU)
-  tf send <to> <kind> --title T (--body MD | --body-file F|-) [--data JSON] [--blocks ID] [--priority P1] [--fyi]
+  tf send <to> <kind> --title T (--body MD | --body-file F|-) [--data JSON] [--blocks ID] [--after ID]… [--priority P1] [--fyi]
           [--refs A,B] [--attach R] [--deadline EPOCH]                  # --refs·--attach는 반복해도 모두 쌓인다
                                                                         # title·body 없이 data만 주면 엔진이 data에서 채운다(옛 형식)
           [--close-on-done]                                             # --blocks와 함께: 이 티켓이 done이면 그 결과로 ID를 닫음
@@ -395,6 +395,9 @@ def tf_main(argv=None):
     p.add_argument("--fyi", action="store_true",
                    help="응답이 필요 없는 알림 — 받는 모듈을 깨우지 않고 다음 실행에 함께 넘긴다(issue #258). --blocks와 함께 못 씀")
     p.add_argument("--close-on-done", action="store_true", help=CLOSE_ON_DONE)
+    p.add_argument("--after", action="append", default=[],
+                   help="이 티켓이 done이 된 뒤에 시작한다(여러 번 주면 모두). 하나라도 dropped·cancelled면 새 티켓은 "
+                        "취소된다 — 기다리려면 --blocks로 자기 티켓도 걸어 두세요(issue #281)")
     for n in ("block", "unblock"):
         q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
     sub.choices["block"].add_argument("--close-on-done", action="store_true", help=CLOSE_ON_DONE)
@@ -488,7 +491,8 @@ def tf_main(argv=None):
             kw = dict(to=a.to, kind=a.kind, **f, blocks=a.blocks, priority=a.priority,
                       refs=lst(a.refs), deadline=a.deadline, attachments=attach_refs(a.attach),
                       **({"fyi": True} if a.fyi else {}),  # 줄 때만 — 옛 데몬이 모르는 인자로 거절하지 않게
-                      **({"close_on_done": True} if a.close_on_done else {}))
+                      **({"close_on_done": True} if a.close_on_done else {}),
+                      **({"after": a.after} if a.after else {}))
             try:  # 같은 근거로 이미 보낸 열린 티켓이 있으면 엔진이 새로 만들지 않는다(issue #180)
                 r = c.call("send", **kw, dedupe=not a.allow_duplicate)
             except APIError as e:
