@@ -164,6 +164,25 @@ class SDK(unittest.TestCase):
             agent_module.main()
         self.assertIn("done", FakeClient.calls)  # 종료 코드 0 — claude 없이 끝남
 
+    def test_gate_skipped_after_blocker(self):
+        """블로커가 풀려 다시 온 티켓은 사전 확인을 건너뛰고 claude가 잇는다(issue #274)."""
+        root = tempfile.mkdtemp()
+        with open(os.path.join(root, "agent.toml"), "w") as f:
+            f.write('[gates]\nreport = ["true"]\n')
+        FakeClient.ticket = {"id": "L-1", "kind": "report", "title": "t", "data": {},
+                             "log": [{"seq": 1, "type": "blocker_resolved", "data": {"blocker": "X-1"}}]}
+        FakeClient.fyi, FakeClient.calls = [], []
+        seen = []
+
+        def agent(prompt, **kw):
+            seen.append(prompt)
+            return AgentResult(ok=True, text="끝")
+        with mock.patch.dict(os.environ, {"TF_MODULE_ROOT": root}), \
+                mock.patch.object(agent_module, "Client", FakeClient), \
+                mock.patch.object(agent_module, "run_agent", agent), redirect_stdout(io.StringIO()):
+            agent_module.main()
+        self.assertEqual(len(seen), 1)  # 게이트("true", 종료 코드 0)로 끝나지 않고 claude까지 감
+
 
 if __name__ == "__main__":
     unittest.main()
