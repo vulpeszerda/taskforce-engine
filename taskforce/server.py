@@ -15,13 +15,13 @@ from .runner import Runner
 # 모듈이 부를 수 있는 연산 → (엔진 메서드, 허용 인자)
 OPS = {
     "send": ("send", {"to", "kind", "title", "body", "data", "priority", "blocks", "refs", "deadline", "attachments",
-                     "dedupe", "fyi"}),
+                     "dedupe", "fyi", "close_on_done"}),
     "take": ("take", {"id"}),
     "done": ("done", {"id", "result", "attachments"}),
     "drop": ("drop", {"id", "reason"}),
     "progress": ("progress", {"id", "text"}),
     "note": ("note", {"id", "text"}),
-    "block": ("block", {"id", "blocker"}),
+    "block": ("block", {"id", "blocker", "close_on_done"}),
     "unblock": ("unblock", {"id", "blocker"}),
     "amend": ("amend", {"id", "title", "body", "data", "priority", "deadline", "refs", "attachments"}),
     "cancel": ("cancel", {"id", "reason"}),

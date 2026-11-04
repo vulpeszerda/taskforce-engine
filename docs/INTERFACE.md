@@ -188,6 +188,7 @@ flowchart TD
 - **회신 티켓·재개 사건·`blocked` 상태가 따로 없다.** "막힘"은 상태가 아니라 "todo인데 블로커가 남음"이라는 사실이다.
 - **결과는 내 티켓에서 읽는다** — 남의 티켓을 들여다볼 필요 없이 A의 log에 R의 결과가 붙는다.
 - **실패도 해소로 친다** — R이 포기·취소로 끝나도 A의 블로커는 풀린다(영원히 막히지 않게). 어떻게 할지는 A를 다시 꺼낸 모듈이 log를 보고 정한다.
+- **결과로 닫기(선택, issue #280)** — 블로커를 걸 때 `close_on_done`(`tf send … --blocks A --close-on-done`, `tf block A R --close-on-done`)을 주면, R이 **done**으로 끝나고 A에 남은 블로커가 없을 때 엔진이 A를 깨우지 않고 바로 done으로 닫는다. A의 결과는 `R 결과:` 한 줄 + R의 결과, R의 첨부도 A에 붙는다(`by` = `@engine`). R이 `dropped`·`cancelled`이거나 다른 블로커가 남았으면 지금처럼 깨운다. 받은 일을 한 모듈에 그대로 넘기고 그 결과가 곧 답일 때 쓴다.
 - **R의 우선순위 기본값 = A의 우선순위** — 급한 정도가 그대로 전파된다(보낸 쪽이 바꿀 수 있음).
 - **블로커는 같은 층의 티켓이면 무엇이든** — 남에게 던진 티켓, 내 backlog의 다른 티켓, 사람에게 올린 결정 티켓. 층을 넘는 것(`@up`으로 올린 결정)은 연결부가 만든 **거울 티켓**으로 같은 층 안에 존재한다(8-1).
 - **"요청/전달" 구분이 필요 없어진다** — 결과를 기다리는 쪽이 있는지는 "누가 이 티켓을 블로커로 걸었나"로 드러난다. 오래 기다리는 문제는 고정 상한(브레이크)이 아니라 `deadline`으로 다룬다(4-1).
@@ -254,7 +255,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `note(id, text)` | 진행 스레드에 글 이어 쓰기 — 그 티켓의 주인·보낸 쪽만(사람은 어느 티켓이든), 여러 줄, 최대 4000자. 끝난 티켓에도 쓸 수 있다. 관찰 기록에 `ticket.note`(작성자·종류·첫 줄만)(`tf note <id> "<글>"`, issue #46) |
 | `logs(run)` | 실행 로그 전문(stdout·stderr, 아주 길면 끝부분) — 그 실행의 모듈·그 층 Leader·AU만(`tf logs <R-…>`, 사람은 `taskforce logs <project> <R-…>`) |
 | `done(id, result, attachments?)` · `drop(id, reason)` | 끝내기 · 포기 — result는 마크다운, 첫 줄은 한 문장 요약(`tf done <id> --result-file <파일>`도 된다) |
-| `block(id, ticket)` · `unblock(id, ticket)` | 이미 있는 티켓을 블로커로 걸기 · 풀기. 고리가 생기면 거절(issue #168). `ticket`이 블로커를 따라 건너서 사람 결정(@up)을 기다리면 걸되 결과에 `warning`(기다림 경로)을 붙이고 CLI가 stderr에 보인다(issue #176) |
+| `block(id, ticket, close_on_done?)` · `unblock(id, ticket)` | 이미 있는 티켓을 블로커로 걸기 · 풀기. `close_on_done`은 3-1 "결과로 닫기"(`send`의 `blocks`에도 같은 인자). 고리가 생기면 거절(issue #168). `ticket`이 블로커를 따라 건너서 사람 결정(@up)을 기다리면 걸되 결과에 `warning`(기다림 경로)을 붙이고 CLI가 stderr에 보인다(issue #176) |
 | `send(to, kind, title, body, data?, blocks?, priority?, attachments?, deadline?, dedupe?, fyi?)` | 보내기(`fyi=true` = `tf send --fyi`, 응답이 필요 없는 알림 — 7절)(`to`의 매니페스트로 kind 검사, data를 schema로 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에. CLI: `tf send /DV engine-fix --title "…" --body-file note.md --data '{"issue": 94}'`(`--body-file -`이면 표준 입력). `dedupe=true`면 같은 trace·받는 주소·kind이고 근거(`data.approval`이 같거나 refs가 겹침)도 같은 열린 티켓이 있을 때 새로 만들지 않고 `{"id": 그 티켓, "existing": true}`를 돌려준다(`blocks`는 그 티켓에 건다), 아니면 `{"id", "existing": false}` — CLI는 기본으로 켜고(`--allow-duplicate`로 끔) stdout에는 ID만, 기존 티켓이면 stderr에 알린다(issue #180). 새로 만들었으면 `similar`로 겹침을 물어 stderr에 경고한다(issue #174) |
 | `similar(id)` | 같은 trace·받는 주소·kind로 앞서 나가 아직 열려 있거나 30분 안에 끝난 티켓 목록(`id`·`status`·`from`·`same_basis` = `data.approval`이 같거나 refs가 겹침) — `get`과 같은 사람만 |
 | `escalate(title, body, data?, blocks?)` | `send(@up, decision, …)`의 줄임 — Leader만 |

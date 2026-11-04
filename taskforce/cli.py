@@ -39,7 +39,8 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf send <to> <kind> --title T (--body MD | --body-file F|-) [--data JSON] [--blocks ID] [--priority P1] [--fyi]
           [--refs A,B] [--attach R] [--deadline EPOCH]                  # --refs·--attach는 반복해도 모두 쌓인다
                                                                         # title·body 없이 data만 주면 엔진이 data에서 채운다(옛 형식)
-  tf block <id> <blocker> · tf unblock <id> <blocker>
+          [--close-on-done]                                             # --blocks와 함께: 이 티켓이 done이면 그 결과로 ID를 닫음
+  tf block <id> <blocker> [--close-on-done] · tf unblock <id> <blocker>
   tf amend <id> [--title T] [--body MD|--body-file F] [--data JSON] [--priority P1] [--refs A,B] [--attach R]
                                                                         # refs·첨부는 준 목록으로 통째로 바꿈
   tf cancel <id> [reason] · tf supersede <id> [--kind K] [--title T] [--body MD] [--data JSON] [--to ADDR]
@@ -324,6 +325,8 @@ def hub_main(a):
 MULTI = "여러 개는 반복(--refs A --refs B)하거나 쉼표(A,B)로"
 ATTACH = "파일 경로(실행 디렉터리 기준, 올려서 붙인다) 또는 tf attach가 준 sha256:<해시>. " + MULTI
 FILE = "글을 이 파일에서 읽는다('-'이면 표준 입력)"
+CLOSE_ON_DONE = ("이 블로커가 done이고 남은 블로커가 없으면 기다리던 티켓을 그 결과로 닫는다 — 다시 깨우지 않는다(issue #280). "
+                 "dropped·cancelled면 지금처럼 깨운다")
 # --approval 승인 티켓 조건(core._check_approval) — 명령마다 누가 답해야 하는지만 다르다(issue #133)
 APPROVAL = ("승인 티켓 ID. 조건: kind=decision · status=done · data.module=대상 모듈(여럿이면 쉼표 목록 또는 배열)"
             " · 답한 쪽 — ")
@@ -391,8 +394,10 @@ def tf_main(argv=None):
                    help="같은 trace·받는 쪽·kind·근거의 열린 티켓이 있어도 새로 만든다(issue #180)")
     p.add_argument("--fyi", action="store_true",
                    help="응답이 필요 없는 알림 — 받는 모듈을 깨우지 않고 다음 실행에 함께 넘긴다(issue #258). --blocks와 함께 못 씀")
+    p.add_argument("--close-on-done", action="store_true", help=CLOSE_ON_DONE)
     for n in ("block", "unblock"):
         q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
+    sub.choices["block"].add_argument("--close-on-done", action="store_true", help=CLOSE_ON_DONE)
     p = sub.add_parser("amend"); p.add_argument("id"); text_args(p); p.add_argument("--priority")
     p.add_argument("--refs", action="append", help=MULTI + " — 주면 refs 전체를 이 목록으로 바꾼다(--refs ''이면 비움)")
     p.add_argument("--attach", action="append", help=ATTACH + " — 주면 첨부 전체를 이 목록으로 바꾼다(--attach ''이면 비움)")
@@ -482,7 +487,8 @@ def tf_main(argv=None):
                       "사람이 읽을 글은 --title·--body(--body-file)로 쓰세요", file=sys.stderr)
             kw = dict(to=a.to, kind=a.kind, **f, blocks=a.blocks, priority=a.priority,
                       refs=lst(a.refs), deadline=a.deadline, attachments=attach_refs(a.attach),
-                      **({"fyi": True} if a.fyi else {}))  # 줄 때만 — 옛 데몬이 모르는 인자로 거절하지 않게
+                      **({"fyi": True} if a.fyi else {}),  # 줄 때만 — 옛 데몬이 모르는 인자로 거절하지 않게
+                      **({"close_on_done": True} if a.close_on_done else {}))
             try:  # 같은 근거로 이미 보낸 열린 티켓이 있으면 엔진이 새로 만들지 않는다(issue #180)
                 r = c.call("send", **kw, dedupe=not a.allow_duplicate)
             except APIError as e:
@@ -504,7 +510,8 @@ def tf_main(argv=None):
                 print(f"경고: 같은 trace·받는 쪽·kind 티켓이 이미 있어요 — {s['id']}({s['status']}, {s['from']})"
                       + (" · 같은 근거(approval·refs)" if s["same_basis"] else ""), file=sys.stderr)
         elif a.cmd in ("block", "unblock"):
-            r = c.call(a.cmd, id=a.id, blocker=a.blocker)
+            r = c.call(a.cmd, id=a.id, blocker=a.blocker,
+                       **({"close_on_done": True} if getattr(a, "close_on_done", False) else {}))
             if isinstance(r, dict) and r.get("warning"):  # 사람 결정 뒤의 블로커(issue #176)
                 print(r["warning"], file=sys.stderr)
         elif a.cmd == "amend":

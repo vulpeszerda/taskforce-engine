@@ -1465,12 +1465,13 @@ class Engine:
     # ------------------------------------------------------------------ 보내기
     def send(self, actor, to, kind, body=None, priority=None, blocks=None, refs=None,
              deadline=None, attachments=None, mirror_of=None, run=None, trace=None, _trusted=False,
-             title=None, data=None, dedupe=False, fyi=False):
+             title=None, data=None, dedupe=False, fyi=False, close_on_done=False):
         """dedupe=True(tf send 기본)면 같은 trace·받는 주소·kind·근거의 열린 티켓이 있을 때 새로 만들지 않고
         {"id": 그 티켓, "existing": True}를 돌려준다 — blocks는 그 티켓에 건다(issue #180). 아니면 {"id", "existing": False}.
         dedupe=False면 만든 티켓 ID(문자열).
         fyi=True면 응답이 필요 없는 알림 — 받는 모듈을 깨우지 않고 다음 실행에 함께 넘긴다(issue #258).
-        결과를 기다리는 티켓(blocks)은 알림이 아니므로 함께 쓸 수 없다."""
+        결과를 기다리는 티켓(blocks)은 알림이 아니므로 함께 쓸 수 없다.
+        close_on_done=True면 이 티켓이 done일 때 blocks를 그 결과로 닫는다(issue #280, _close)."""
         refs = list(refs or [])
         attachments = list(attachments or [])
         with self.lock:
@@ -1486,6 +1487,8 @@ class Engine:
                 bt = None
                 if fyi and blocks:
                     raise TFError("--fyi(응답이 필요 없는 알림)는 --blocks와 함께 쓸 수 없어요 — 결과를 기다리면 보통 티켓으로 보내세요")
+                if close_on_done and not blocks:
+                    raise TFError("--close-on-done은 --blocks와 함께 써야 해요 — 닫을 티켓이 없어요")
                 if blocks:
                     bt = self._need_ticket(blocks)
                     if self._owner(bt) != actor:
@@ -1517,7 +1520,7 @@ class Engine:
                         (trace, to_addr, kind)) if self._same_basis(r, data, refs)), None)
                 if dup:
                     if bt and dup != bt["id"] and dup not in self.store.open_blockers(bt["id"]):
-                        self._add_blocker(db, bt, dup)
+                        self._add_blocker(db, bt, dup, close_on_done)
                     else:
                         bt = None
             if dup:
@@ -1544,7 +1547,7 @@ class Engine:
                 for h in attachments:
                     db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (tid, h))
                 if bt:
-                    self._add_blocker(db, bt, tid)
+                    self._add_blocker(db, bt, tid, close_on_done)
             self.event("ticket.created", ticket=tid, **{"from": actor, "to": to_addr}, kind=kind,
                        priority=priority, trace=trace, **({"fyi": True} if fyi else {}))
             if bt:
@@ -1552,10 +1555,13 @@ class Engine:
         self._changed()
         return {"id": tid, "existing": False} if dedupe else tid
 
-    def _add_blocker(self, db, t, blocker_id):
-        """블로커를 건다. blocker_id가 건너서 사람 결정(@up)을 기다리면 그 경고 문구를 돌려준다(issue #176)."""
+    def _add_blocker(self, db, t, blocker_id, close_on_done=False):
+        """블로커를 건다. blocker_id가 건너서 사람 결정(@up)을 기다리면 그 경고 문구를 돌려준다(issue #176).
+        close_on_done이면 blocker_id가 done일 때 t를 그 결과로 닫는다(issue #280)."""
         already = self._human_wait_path(t["id"])  # 이미 사람 결정을 기다리던 티켓이면 위쪽은 앞서 알렸다
         db.execute("INSERT OR IGNORE INTO blockers(ticket_id,blocker_id) VALUES(?,?)", (t["id"], blocker_id))
+        if close_on_done:
+            db.execute("UPDATE blockers SET close_on_done=1 WHERE ticket_id=? AND blocker_id=?", (t["id"], blocker_id))
         hp = self._human_wait_path(blocker_id)
         # 블로커 자신이 사람 결정이면(Leader의 escalate 등) 일부러 기다리는 것 — 건너서 기다릴 때만 거는 쪽에 경고
         warning = (f"경고: {' → '.join(hp)} → @up 사람 결정 대기 — 끝남이 아니라 결과물만 필요하면 블로커로 걸지 마세요"
@@ -1761,6 +1767,16 @@ class Engine:
             db.execute("UPDATE tickets SET updated_at=? WHERE id=?", (now, w))
             self.system_note(w, f"블로커 {t['id']}가 끝남({status}) — 결과는 log의 blocker_resolved")
             self.event("blocker.resolved", ticket=w, blocker=t["id"], outcome=status)
+        if status == "done":  # 표시한 블로커가 done이고 남은 블로커가 없으면 깨우지 않고 그 결과로 닫는다(issue #280)
+            for w in waiters:
+                wt = self.store.ticket(w)
+                if (wt["status"] in TERMINAL or not db.execute(
+                        "SELECT 1 FROM blockers WHERE ticket_id=? AND blocker_id=? AND close_on_done=1", (w, t["id"])).fetchone()
+                        or db.execute("SELECT 1 FROM blockers WHERE ticket_id=? AND resolved_at IS NULL", (w,)).fetchone()):
+                    continue
+                for h in atts:
+                    db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (w, h))
+                self._close(db, wt, "done", f"{t['id']} 결과:\n{result or ''}", "@engine")
         if status in ("dropped", "cancelled"):
             for r in db.execute("SELECT ticket_id FROM refs WHERE ref_id=?", (t["id"],)).fetchall():
                 rt = self.store.ticket(r["ticket_id"])
@@ -1772,7 +1788,7 @@ class Engine:
                     self.event("ticket.changed", ticket=rt["id"], by="@engine", fields={"premise_changed": t["id"]})
 
     # ------------------------------------------------------------------ 블로커
-    def block(self, actor, tid, blocker):
+    def block(self, actor, tid, blocker, close_on_done=False):
         with self.lock:
             t = self._need_ticket(tid)
             self._check_owner(actor, t)
@@ -1784,7 +1800,7 @@ class Engine:
                     raise TFError(f"{blocker}는 이미 끝나서 블로커로 걸 수 없어요")
                 if path := self._blocker_path(blocker, tid):  # 잠금 안에서 검사 — 동시에 서로 걸어도 늦은 쪽이 거절된다
                     raise TFError(f"거절: 고리가 생김 {' → '.join([tid] + path)} — 서로 기다리면 둘 다 다시 돌지 않아요")
-                warning = self._add_blocker(db, t, blocker)
+                warning = self._add_blocker(db, t, blocker, close_on_done)
             self.event("ticket.changed", ticket=tid, by=actor, fields={"blocker_added": blocker})
         out = self.store.ticket_full(tid)
         if warning:  # 막지 않고 알린다 — 사람 결정을 정말 기다려야 할 때도 있다(issue #176)
