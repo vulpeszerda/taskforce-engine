@@ -763,19 +763,29 @@ class Engine:
                 return None
 
     def _upgrade_failed(self, actor, c, reason):
-        """이전 커밋으로 다시 설치하고 실패를 남긴다 — 관찰 기록 engine.upgrade_failed, Leader에 incident(issue #122)."""
+        """이전 커밋으로 다시 설치하고 실패를 남긴다 — 관찰 기록 engine.upgrade_failed, Leader에 incident(issue #122).
+        같은 from→to는 새 버전이 뜨기(upgrade_started) 전까지 incident 한 번 — 되돌리기까지 실패해 나빠졌을 때만
+        다시 보낸다(meta upgrade:install_failed, issue #278)."""
         frm, to = c["installed"], c["latest"]
         try:
             upgrade_mod.reinstall(c["url"], frm)
             rolled = (upgrade_mod.installed() or {}).get("commit") == frm
         except upgrade_mod.UpgradeError as ex:
             rolled, reason = False, f"{reason} / 되돌리기 실패: {ex}"
-        self.event("engine.upgrade_failed", by=actor, reason=reason, installed=frm, latest=to, rolled_back=rolled)
-        if self._mod(self.cfg["leader"]):
+        prev = self.store.meta_get("upgrade:install_failed")
+        same = bool(prev) and prev["from"] == frm and prev["to"] == to
+        send = not same or (prev["rolled"] and not rolled)
+        with self.store.tx():
+            self.store.meta_set("upgrade:install_failed",
+                                {"from": frm, "to": to, "rolled": rolled and (not same or prev["rolled"])})
+        self.event("engine.upgrade_failed", by=actor, reason=reason, installed=frm, latest=to, rolled_back=rolled,
+                   notified=send)
+        if send and self._mod(self.cfg["leader"]):
             title = f"tf 업그레이드 실패 {frm[:7]} → {to[:7]}" + (" — 이전 버전으로 되돌렸다" if rolled else " — 되돌리지 못함")
             body = (f"엔진이 tf를 `{frm[:7]}`에서 `{to[:7]}`로 올리다 실패했어요.\n\n{reason}\n\n"
                     + ("이전 버전으로 다시 설치했어요. 다음 주기에 다시 시도해요."
-                       if rolled else "**이전 버전으로 되돌리지 못했어요** — 설치본을 사람이 확인해야 해요."))
+                       if rolled else "**이전 버전으로 되돌리지 못했어요** — 설치본을 사람이 확인해야 해요.")
+                    + "\n\n같은 업그레이드의 실패는 새 버전이 뜨기 전까지 다시 알리지 않아요(되돌리기까지 실패하면 다시 알려요).")
             self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
                              {"module": "@engine", "reason": reason})
 
@@ -879,6 +889,8 @@ class Engine:
         if not m:
             return None
         self._upgrade_marker(remove=True)
+        with self.store.tx():
+            self.store.meta_set("upgrade:install_failed", None)  # 새 버전이 떴다 — 다음 실패는 다시 알린다(issue #278)
         if m.get("commits") is None and m.get("url"):  # 옛 버전이 쓴 마커·비교 실패 — 새 코드로 한 번 더(issue #213)
             m["base"] = m.get("base") or self.store.meta_get("upgrade:base") or m["from"]
             m.update(upgrade_mod.compare(m["url"], m["base"], m["to"]))
