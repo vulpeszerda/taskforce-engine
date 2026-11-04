@@ -162,6 +162,45 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(len(inc), 1)
         self.assertIn("되돌렸다", inc[0]["title"])
 
+    def test_same_install_failure_reports_once_until_worse_or_success(self):  # issue #278
+        self.e.install("Leader")
+        self.head = NEW
+        rollback_ok = [True]
+
+        def reinstall(url, ref):
+            if ref != OLD:
+                raise upgrade.UpgradeError("ssh 거절")
+            if not rollback_ok[0]:
+                raise upgrade.UpgradeError("되돌리기도 거절")
+            self.inst["commit"] = ref
+
+        def fail():
+            with mock.patch.object(upgrade, "reinstall", reinstall):
+                with self.assertRaises(TFError):
+                    self.e.upgrade("/DV")
+
+        def titles():
+            return [r["title"] for r in self.e.store.db.execute(
+                "SELECT title FROM tickets WHERE kind='incident' AND to_addr='/Leader' ORDER BY id")]
+        fail()
+        fail()  # 같은 from→to 재시도 — 알리지 않는다
+        self.assertEqual(len(titles()), 1)
+        self.assertEqual([ev["notified"] for ev in events(self.e, "engine.upgrade_failed")], [True, False])
+        rollback_ok[0] = False
+        fail()  # 되돌리기까지 실패 — 나빠졌으니 다시
+        self.assertEqual(len(titles()), 2)
+        self.assertIn("되돌리지 못함", titles()[-1])
+        rollback_ok[0] = True
+        self.inst["commit"] = OLD
+        fail()  # 되돌리기가 다시 되어도 나아진 것이니 알리지 않는다
+        self.assertEqual(len(titles()), 2)
+        self.head = "c" * 40
+        fail()  # 다른 to — 새 사건
+        self.assertEqual(len(titles()), 3)
+        self.e._upgrade_marker({"from": OLD, "to": NEW, "by": "/DV", "commits": [], "packs": {}, "migrations": []})
+        self.e.upgrade_started()  # 새 버전이 떴다 — 기록을 지운다
+        self.assertIsNone(self.e.store.meta_get("upgrade:install_failed"))
+
     def test_main_moving_during_install_still_installs_checked_commit(self):  # issue #162 결함 1
         self.head = NEW
 
