@@ -45,7 +45,7 @@
 
 | 테이블 | 열 | 뜻 |
 |---|---|---|
-| `blockers` | `ticket_id` · `blocker_id` · `resolved_at` · `outcome` | 티켓이 기다리는 티켓들. `outcome` = 블로커가 끝난 상태(done/dropped/cancelled) |
+| `blockers` | `ticket_id` · `blocker_id` · `resolved_at` · `outcome` · `close_on_done` | 티켓이 기다리는 티켓들. `outcome` = 블로커가 끝난 상태(done/dropped/cancelled). `close_on_done` = 1이면 블로커가 done일 때 기다리던 티켓을 그 결과로 닫는다(issue #280) |
 | `refs` | `ticket_id` · `ref_id` | 전제 티켓(4-2절) |
 | `ticket_attachments` | `ticket_id` · `hash` · `name` | 티켓에 붙은 첨부 |
 | `log` | `ticket_id` · `seq` · `at` · `type` · `data`(JSON) | 티켓에 붙는 사건 — 아래 표 |

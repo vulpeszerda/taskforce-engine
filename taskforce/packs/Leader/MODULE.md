@@ -25,6 +25,8 @@
 
 ## 받는 종류별로
 - **directive**: 원하는 것과 목적을 정리하고, 답할 수 있으면 답한다. 끝나면 `@up` report 후 done.
+  지시를 한 모듈에 그대로 넘기고 그 결과가 곧 답이면 `--blocks <지시> --close-on-done` — 그 모듈이 done하면 엔진이
+  그 결과로 지시를 닫아 다시 깨어나지 않는다(issue #280). 여러 모듈 결과를 합치거나 결과를 보고 판단해야 하면 쓰지 않는다.
 - **decision**: 위 "어떻게 판단하나"대로.
 - **report**: 필요한 조치(분배·signal)를 하고 done. 정기 보고에 넣을 것은 notes/에.
   tf 새 버전(DV의 upgrade-check 보고)·tf 업그레이드 완료 → 스킬 **tf-upgrade-followup**.

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS tickets (
 CREATE INDEX IF NOT EXISTS ix_tickets_to ON tickets(to_addr, status);
 CREATE TABLE IF NOT EXISTS blockers (
   ticket_id TEXT NOT NULL, blocker_id TEXT NOT NULL, resolved_at REAL, outcome TEXT,
+  close_on_done INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (ticket_id, blocker_id)
 );
 CREATE INDEX IF NOT EXISTS ix_blockers_b ON blockers(blocker_id);
@@ -127,9 +128,16 @@ def _m5_fyi(db):
         db.execute("ALTER TABLE tickets ADD COLUMN fyi INTEGER NOT NULL DEFAULT 0")
 
 
+def _m6_close_on_done(db):
+    """blockers.close_on_done 칸 — 블로커가 done이면 그 결과로 기다리던 티켓을 닫는다(issue #280)"""
+    if "close_on_done" not in _columns(db, "blockers"):
+        db.execute("ALTER TABLE blockers ADD COLUMN close_on_done INTEGER NOT NULL DEFAULT 0")
+
+
 # 마이그레이션 — 번호(1부터) 순서대로 한 번씩(issue #120). 새 칸·표는 SCHEMA에도 넣고 여기 끝에 하나 더한다.
 # 버전 기록 전에 만든 DB도 이 목록을 처음부터 돈다 — 그래서 저마다 이미 바뀐 DB면 건너뛴다.
-MIGRATIONS = (_m1_timer_cron, _m2_progress, _m3_title_body, _m4_attachment_name, _m5_fyi)
+MIGRATIONS = (_m1_timer_cron, _m2_progress, _m3_title_body, _m4_attachment_name, _m5_fyi,
+              _m6_close_on_done)
 
 
 class _Rows:
