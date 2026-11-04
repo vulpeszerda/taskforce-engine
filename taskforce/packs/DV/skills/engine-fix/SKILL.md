@@ -17,6 +17,12 @@ description: "(선택 절) 사람이 결정으로 DV에게 코드 수정·머지
    `git -C C worktree add --no-track -b B ../wt/issue-<번호> origin/main`(경로는 C 기준 상대 경로).
 2) `gh issue view <번호> -R R --comments`로 내용을 읽고, W 안에서 구현하고 테스트를 추가한다.
    판정 전에는 구현하지 않는다 — Leader 판정에서 진행된 범위만 가장 단순하게 만들고, PR 본문에 `왜 이 범위인지: …` 한 줄을 적는다.
+   **읽기는 좁게** — 한 번 읽은 글은 남은 모든 턴에서 다시 읽혀 비용이 된다:
+   - 1만 자 넘는 엔진 파일(`taskforce/core.py`·`cli.py`·`runner.py`·`dashboard.py`·`docs/INTERFACE.md` 등)은 통째로 Read 하지 않는다.
+     Grep(`-n`)으로 고칠 줄을 찾고, Read `offset`/`limit`로 그 주변(보통 80줄 이내)만 본다.
+   - 한 번 본 범위는 다시 읽지 않는다. 고친 뒤 확인은 Edit 성공과 테스트로 한다.
+   - Bash `sed -n`·`cat`·`git show`로 큰 범위를 찍지 않는다. diff는 `git -C W diff --stat` 먼저, 필요한 파일만 본다.
+   - 테스트 출력은 통과면 끝 몇 줄만, 실패면 `FAIL:`/`ERROR:`와 그 traceback만 본다.
 3) W에서 저장소의 **전체 테스트**를 돌린다 — 전부 통과해야 다음으로.
 4) 커밋(`git -C W …`) → `git -C W push -u origin B` → `gh pr create -R R`(본문에 `Closes #<번호>`).
 5) **머지 직전 다시 맞추기**(다른 PR이 먼저 머지됐을 수 있다): `git -C W fetch origin` → `git -C W rebase origin/main`
