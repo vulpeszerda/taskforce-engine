@@ -94,6 +94,7 @@ TF_GUIDE_MORE = """## 병렬로 할 때 — 공용 자원 점검(issue #152·#15
 - 인자 안의 `{packs}`는 설치된 tf의 코어 팩 경로로 바뀐다 — 코어 팩 스크립트는 홈에 복사하지 말고 이것으로 부른다(issue #263).
 - 종료 코드 0 → claude 없이 done. 결과는 "사전 확인(<명령>): 할 일 없음" + 출력(stdout+stderr) 끝 2000자.
 - 0이 아님(실행 실패·시간 초과 포함) → 평소처럼 claude가 처리하고, 티켓 보기에 `gate` = `{command, exit_code, output}`(출력 끝 8000자)이 붙는다.
+- 블로커가 풀려 다시 온 티켓(log에 `blocker_resolved`)에는 돌리지 않는다 — claude가 하던 일을 잇는다(issue #274).
 ```toml
 [gates]
 compact = ["python3", "gates/compact_check.py"]   # 바뀐 것이 없으면 exit 0
@@ -237,6 +238,8 @@ def main():
                                   "refs", "attachments")}
     view.update(thread_view(t, int(conf.get("thread_notes_max") or os.environ.get("TF_THREAD_NOTES_MAX", NOTES_MAX))))
     gate = gate_command((conf.get("gates") or {}).get(t["kind"]))
+    if any(l.get("type") == "blocker_resolved" for l in t.get("log") or []):
+        gate = None  # 블로커가 풀려 다시 온 티켓은 claude가 하던 일을 잇는다 — 사전 확인 대상이 아니다(issue #274)
     if gate:  # 사전 확인(issue #120) — 종료 코드 0이면 할 일 없음: claude 없이 그 출력으로 끝낸다
         try:  # 받은 티켓을 넘긴다(issue #197) — 환경 변수 TF_TICKET_ID, 표준 입력에 프롬프트와 같은 티켓 보기 JSON
             g = subprocess.run(gate, capture_output=True, text=True, timeout=300, cwd=root,
