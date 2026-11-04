@@ -12,9 +12,11 @@ import json
 import re
 import subprocess
 import sys
+import time
 from importlib import metadata
 
 PACKS = "taskforce/packs/"
+RETRY_WAIT = 5  # 원격 git을 다시 해 보기 전 기다리는 초
 
 
 class UpgradeError(Exception):
@@ -34,14 +36,19 @@ def installed():
     return {"url": d["url"], "ref": vcs.get("requested_revision") or "HEAD", "commit": vcs["commit_id"]}
 
 
-def _run(cmd, timeout):
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as ex:
-        raise UpgradeError(f"{cmd[0]} 실행 실패: {ex}")
-    if r.returncode:
-        raise UpgradeError(f"{' '.join(cmd[:3])} 실패(종료 코드 {r.returncode}): {(r.stderr or r.stdout).strip()[-500:]}")
-    return r.stdout
+def _run(cmd, timeout, tries=1):
+    """tries: 원격 git(ls-remote·pip의 git clone)은 GitHub SSH 인증이 가끔 거절돼, 실패 종료면 몇 번 다시 해 본다(issue #276).
+    실행 자체가 안 되거나 시간이 넘으면 다시 하지 않는다."""
+    for i in range(tries):
+        if i:
+            time.sleep(RETRY_WAIT)
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as ex:
+            raise UpgradeError(f"{cmd[0]} 실행 실패: {ex}")
+        if not r.returncode:
+            return r.stdout
+    raise UpgradeError(f"{' '.join(cmd[:3])} 실패(종료 코드 {r.returncode}): {(r.stderr or r.stdout).strip()[-500:]}")
 
 
 def is_commit(ref):
@@ -50,7 +57,7 @@ def is_commit(ref):
 
 
 def latest(url, ref):
-    out = _run(["git", "ls-remote", url, ref], 60).split()
+    out = _run(["git", "ls-remote", url, ref], 60, tries=3).split()
     if not out:
         raise UpgradeError(f"{url}에 {ref}가 없어요")
     return out[0]
@@ -86,7 +93,7 @@ def migrations(files):
 def reinstall(url, ref):
     """ref = 브랜치·태그·커밋. 올릴 때는 확인한 새 커밋, 되돌릴 때는 이전 설치본의 커밋을 준다(issue #122·#162)."""
     spec = f"git+{url}" + ("" if ref == "HEAD" else f"@{ref}")
-    _run([sys.executable, "-m", "pip", "install", "-q", "--force-reinstall", "--no-deps", spec], 600)
+    _run([sys.executable, "-m", "pip", "install", "-q", "--force-reinstall", "--no-deps", spec], 600, tries=3)
 
 
 def verify(project):
