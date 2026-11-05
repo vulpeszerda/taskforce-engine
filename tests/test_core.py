@@ -116,6 +116,20 @@ class Blockers(Base):
         self.assertIn(("blocker_resolved", r2, "dropped"), logs)
         self.assertEqual(n["log"][0]["data"]["result"], "팩 결과")
 
+    def test_resolved_ticket_waits_for_live_run(self):  # issue #289
+        a = self.e.send("@outer", "/Leader", "directive", {"text": "조사"})
+        with self.e.store.tx() as db:
+            db.execute("INSERT INTO runs(id,module,mode,token_hash,started_at,status) VALUES(?,?,?,?,?,?)",
+                       ("R-1", "Leader", "oneshot", "h", self.e.clock(), "running"))
+        self.e.take("/Leader", a, run_id="R-1")
+        r = self.e.send("/Leader", "/ST", "recall", {"query": "q"}, blocks=a)
+        self.e.take("/ST", r); self.e.done("/ST", r, "결과")  # 블로커를 건 실행 R-1이 아직 도는 중에 풀림
+        self.assertIsNone(self.e.next("/Leader"))
+        self.assertEqual(self.e.work_queue("Leader"), [])
+        with self.e.store.tx() as db:
+            db.execute("UPDATE runs SET status='ok' WHERE id='R-1'")
+        self.assertEqual(self.e.next("/Leader")["id"], a)  # 그 실행이 끝나면 다시 온다
+
     def test_block_only_own_ticket(self):
         a = self.e.send("/Leader", "/ST", "record", {})
         with self.assertRaisesRegex(TFError, "내 티켓"):

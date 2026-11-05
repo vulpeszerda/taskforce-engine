@@ -1592,7 +1592,8 @@ class Engine:
         warning = (f"경고: {' → '.join(hp)} → @up 사람 결정 대기 — 끝남이 아니라 결과물만 필요하면 블로커로 걸지 마세요"
                    if hp and len(hp) > 1 else None)
         if t["status"] == "doing":  # 블로커를 걸면 내려놓는다(INTERFACE 4절)
-            db.execute("UPDATE tickets SET status='todo', run_id=NULL, updated_at=? WHERE id=?", (self.clock(), t["id"]))
+            # run_id는 남긴다 — 그 실행이 아직 돌면 블로커가 곧 풀려도 새 실행에 넘기지 않는다(READY, issue #289)
+            db.execute("UPDATE tickets SET status='todo', updated_at=? WHERE id=?", (self.clock(), t["id"]))
             self.event("ticket.transition", ticket=t["id"], **{"from": "doing", "to": "todo"}, by="@engine",
                        reason="blocker")
             self.system_note(t["id"], f"블로커 {blocker_id}가 걸려 내려놓음(doing → todo) — 그 티켓이 끝나면 다시 와요"
@@ -2006,6 +2007,7 @@ class Engine:
     # 가장 오래된 알림이 fyi_wait를 넘겼을 때 그것 하나만 — 나머지 알림은 그 실행이 claim_fyi로 함께 가져간다(issue #258)
     READY = ("t.to_addr=? AND t.status='todo' AND "
              "(t.wake_once=1 OR NOT EXISTS (SELECT 1 FROM blockers b WHERE b.ticket_id=t.id AND b.resolved_at IS NULL)) "
+             "AND (t.run_id IS NULL OR NOT EXISTS (SELECT 1 FROM runs r WHERE r.id=t.run_id AND r.status='running')) "
              "AND (t.fyi=0 OR (t.created_at<=? AND t.id=(SELECT f.id FROM tickets f WHERE f.to_addr=t.to_addr "
              "AND f.status='todo' AND f.fyi=1 ORDER BY f.created_at, f.id LIMIT 1)))")
     READY_ORDER = " ORDER BY t.priority, (t.started_at IS NULL), (t.queue='backlog'), t.created_at"
