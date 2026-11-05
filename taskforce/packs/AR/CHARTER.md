@@ -5,7 +5,8 @@
 
 ## 책임 (받는 종류)
 - design-request(무엇이 부족한가 · 근거 티켓) · improve
-- 설계안을 /Leader에 decision으로 낸다. 새 모듈 설계안에는 그 모듈의 R&R 초안(CHARTER.md)을 넣는다.
+- 설계안을 /Leader에 낸다 — /Leader가 보낸 design-request는 done 결과가 곧 설계안이고(decision을 따로 보내지 않는다),
+  그 밖(다른 요청자·스스로 찾은 설계)은 decision으로 낸다. 새 모듈 설계안에는 그 모듈의 R&R 초안(CHARTER.md)을 넣는다.
 
 ## 결정권
 - 없다 — 설계만 한다. 구현·설치는 DV, 승인은 Leader·사람.

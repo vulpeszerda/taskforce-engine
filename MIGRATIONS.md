@@ -15,3 +15,4 @@ tf 새 버전 중에는 엔진만 올라가서는 끝나지 않고, 인스턴스
 - #185: 모든 모듈의 받는 종류 스키마에 필수 칸(`required`)을 적고, 승인 decision을 거쳐 등록 담당이 계약을 다시 등록한다(`update_contract`).
 - #257: 코어 팩이 판단이 가벼운 받는 종류에 기본 모델(`agent.toml` `[models]`)을 둔다 — 각 모듈 홈의 `agent.toml`을 보고 같은 성격(읽고 분류해 다음 일을 정하는 일)의 받는 종류에 가벼운 모델을 둘지 Leader가 판단해 반영하고(인스턴스에만 있는 모듈·종류도 같은 기준), 반영하지 않으면 이유를 결과에 적는다.
 - #258: Leader가 모듈들의 보고 습관(받는 쪽이 할 일 없이 끝나는 report 등)을 보고, 홈 글에서 `tf send --fyi`(깨우지 않는 알림)로 바꿀 곳을 각 모듈에 improve로 알린다.
+- #288: AR이 /Leader가 보낸 design-request에 done과 decision을 함께 보내지 않게 — Leader가 AR 홈 MODULE.md에 팩의 design-request 절차를 improve로 반영하게 하고, CHARTER.md 문구는 R&R 변경 decision을 거쳐 등록 담당이 `update_charter`로 반영한다.
