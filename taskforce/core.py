@@ -1580,6 +1580,13 @@ class Engine:
         self._changed()
         return {"id": tid, "existing": False} if dedupe else tid
 
+    def _unseen_request_note(self, db, t):
+        """주인이 마지막으로 꺼낸(todo → doing) 뒤 주인이 아닌 쪽이 쓴 note가 있나 — 그 실행은 그 지시를 못 봤다(issue #294)."""
+        took = db.execute("SELECT MAX(seq) FROM thread WHERE ticket_id=? AND author='@engine' AND type='system' "
+                          "AND text LIKE '%꺼냄(todo → doing)%'", (t["id"],)).fetchone()[0] or 0
+        return db.execute("SELECT 1 FROM thread WHERE ticket_id=? AND seq>? AND type='note' AND author<>?",
+                          (t["id"], took, self._owner(t))).fetchone() is not None
+
     def _add_blocker(self, db, t, blocker_id, close_on_done=False):
         """블로커를 건다. blocker_id가 건너서 사람 결정(@up)을 기다리면 그 경고 문구를 돌려준다(issue #176).
         close_on_done이면 blocker_id가 done일 때 t를 그 결과로 닫는다(issue #280)."""
@@ -1803,6 +1810,9 @@ class Engine:
                 if (wt["status"] in TERMINAL or not db.execute(
                         "SELECT 1 FROM blockers WHERE ticket_id=? AND blocker_id=? AND close_on_done=1", (w, t["id"])).fetchone()
                         or db.execute("SELECT 1 FROM blockers WHERE ticket_id=? AND resolved_at IS NULL", (w,)).fetchone()):
+                    continue
+                if self._unseen_request_note(db, wt):  # 지시가 바뀌었으니 결과를 그대로 답으로 쓰지 않는다(issue #294)
+                    self.system_note(w, "꺼낸 뒤 요청 쪽 note가 있어 close-on-done으로 닫지 않고 깨움")
                     continue
                 for h in atts:
                     db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (w, h))
