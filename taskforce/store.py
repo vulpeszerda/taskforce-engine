@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS thread (
   ticket_id TEXT NOT NULL, seq INTEGER NOT NULL, at REAL NOT NULL, author TEXT NOT NULL, type TEXT NOT NULL,
   text TEXT NOT NULL, PRIMARY KEY (ticket_id, seq)
 );
+CREATE TABLE IF NOT EXISTS thread_attachments (ticket_id TEXT NOT NULL, seq INTEGER NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (ticket_id, seq, hash));
 CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY, module TEXT NOT NULL, mode TEXT NOT NULL, token_hash TEXT NOT NULL,
   pid INTEGER, started_at REAL NOT NULL, last_alive_at REAL, ended_at REAL, exit_code INTEGER,
@@ -314,14 +315,26 @@ class Store:
         return t
 
     def thread(self, tid):
-        return [dict(r) for r in self.db.execute(
+        th = [dict(r) for r in self.db.execute(
             "SELECT seq, at, author, type, text FROM thread WHERE ticket_id=? ORDER BY seq", (tid,))]
+        atts = {}  # 글에 붙은 첨부는 그 항목에만 attachments로(issue #292)
+        for r in self.db.execute(
+                "SELECT a.seq, a.hash, f.name, f.size, f.mime FROM thread_attachments a "
+                "LEFT JOIN attachments f ON a.hash IN (f.hash, 'sha256:' || f.hash) WHERE a.ticket_id=? ORDER BY a.rowid",
+                (tid,)):
+            atts.setdefault(r["seq"], []).append({k: r[k] for k in ("hash", "name", "size", "mime")})
+        for x in th:
+            if x["seq"] in atts:
+                x["attachments"] = atts[x["seq"]]
+        return th
 
-    def add_thread(self, tid, author, type_, text):
+    def add_thread(self, tid, author, type_, text, attachments=()):
         """진행 스레드에 항목 하나를 덧붙인다(issue #46). 고치거나 지우는 길은 없다 — 이어 쓰기만."""
         seq = self.db.execute("SELECT COALESCE(MAX(seq),0)+1 FROM thread WHERE ticket_id=?", (tid,)).fetchone()[0]
         self.db.execute("INSERT INTO thread(ticket_id,seq,at,author,type,text) VALUES(?,?,?,?,?,?)",
                         (tid, seq, self.clock(), author, type_, text))
+        for h in attachments:
+            self.db.execute("INSERT OR IGNORE INTO thread_attachments(ticket_id,seq,hash) VALUES(?,?,?)", (tid, seq, h))
         return seq
 
     def open_blockers(self, tid):

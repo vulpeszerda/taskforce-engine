@@ -12,7 +12,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce human <project> answer <id> <result> [--drop] [--attach 파일]  # 결정·보고 처리 → 기다리던 블로커가 풀림
   taskforce human <project> show <id>
   taskforce human <project> attachment <sha256:…>                       # 첨부의 name·size·mime·path(읽기 전용 원본)
-  taskforce human <project> note <id> <text>                            # 티켓 진행 스레드에 글 이어 쓰기
+  taskforce human <project> note <id> <text> [--attach 파일]            # 티켓 진행 스레드에 글 이어 쓰기(첨부는 그 글에)
   taskforce human <project> apply [file]                                # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
   taskforce dashboard <project> [--port 8787] [--base-path /x] [--allow-host H]   # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
   taskforce hub [--config F] serve [--port 8700] [--host H] · add <이름> --url U · remove <이름> · list · passwd · cf-email add|remove <메일>
@@ -34,7 +34,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf subscribe [--since-seq N] [--on 접두어 …] [--timeout 20]           # Leader·AU — seq N 다음 사건(없으면 기다림)
   tf take <id> · tf done <id> [result] [--result-file F|-] · tf drop <id> [reason] · tf show <id>   # result = 마크다운, 첫 줄은 한 문장 요약
   tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(스레드에도 쌓임)
-  tf note <id> <여러 줄 가능>                                           # 티켓 진행 스레드에 이어 쓰기(주인·보낸 쪽)
+  tf note <id> <여러 줄 가능> [--attach R]                              # 티켓 진행 스레드에 이어 쓰기(주인·보낸 쪽, 첨부는 그 글에)
   tf logs <R-…>                                                         # 실행 로그 전문(그 실행의 모듈·Leader·AU)
   tf send <to> <kind> --title T (--body MD | --body-file F|-) [--data JSON] [--blocks ID] [--after ID]… [--priority P1] [--fyi]
           [--refs A,B] [--attach R] [--deadline EPOCH]                  # --refs·--attach는 반복해도 모두 쌓인다
@@ -133,6 +133,7 @@ def engine_main(argv=None):
     q = hs.add_parser("show"); q.add_argument("id")
     q = hs.add_parser("attachment"); q.add_argument("ref")  # 이름·크기·MIME·저장 경로(issue #143)
     q = hs.add_parser("note"); q.add_argument("id"); q.add_argument("text")
+    q.add_argument("--attach", action="append", default=[], help=ATTACH)  # issue #292
     q = hs.add_parser("apply"); q.add_argument("file", nargs="?", default="-")
     a = ap.parse_args(argv)
     try:
@@ -268,7 +269,7 @@ def human_main(a):
         elif a.hcmd == "attachment":
             r = e.attach_info("@outer", a.ref)
         elif a.hcmd == "note":
-            r = e.note("@outer", a.id, a.text)
+            r = e.note("@outer", a.id, a.text, attach_refs(a.attach))
             via("note", r)
         elif a.hcmd == "apply":
             from .humanboard import apply
@@ -384,6 +385,7 @@ def tf_main(argv=None):
     p = sub.add_parser("cancel"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("progress"); p.add_argument("id"); p.add_argument("text")
     p = sub.add_parser("note"); p.add_argument("id"); p.add_argument("text")
+    p.add_argument("--attach", action="append", default=[], help=ATTACH)  # issue #292
     sub.add_parser("logs").add_argument("run")
     p = sub.add_parser("send"); p.add_argument("to"); p.add_argument("kind")
     p.add_argument("legacy_data", nargs="?", metavar="data-json", help="옛 형식 — --data와 같다")
@@ -478,7 +480,7 @@ def tf_main(argv=None):
         elif a.cmd == "progress":
             r = c.call("progress", id=a.id, text=a.text)
         elif a.cmd == "note":
-            r = c.call("note", id=a.id, text=a.text)
+            r = c.call("note", id=a.id, text=a.text, attachments=attach_refs(a.attach))
         elif a.cmd == "logs":
             r = c.call("logs", run=a.run)
         elif a.cmd == "cancel":

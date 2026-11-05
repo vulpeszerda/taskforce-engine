@@ -1644,10 +1644,10 @@ class Engine:
         return out
 
     # ------------------------------------------------------------------ 진행 스레드 (issue #46)
-    def _thread(self, tid, author, type_, text, notify=False):
+    def _thread(self, tid, author, type_, text, notify=False, attachments=()):
         """스레드에 한 항목. notify면 ticket.note 사건(작성자·종류·첫 줄만 — 전문은 저장소에서 읽는다)."""
         text = text if len(text) <= NOTE_MAX else text[:NOTE_MAX - 1] + "…"
-        seq = self.store.add_thread(tid, author, type_, text)
+        seq = self.store.add_thread(tid, author, type_, text, attachments)
         if notify:
             first = next((x.strip() for x in text.splitlines() if x.strip()), "")
             self.event("ticket.note", ticket=tid, thread_seq=seq, author=author, note_type=type_,
@@ -1662,20 +1662,23 @@ class Engine:
         """엔진이 붙이는 실행 실패 기록 — 새 정보라 ticket.note로도 알린다."""
         return self._thread(tid, "@engine", "error", text, notify=True)
 
-    def note(self, actor, tid, text):
+    def note(self, actor, tid, text, attachments=None):
         """진행 스레드에 글을 이어 쓴다 — 그 티켓의 주인·보낸 쪽(사람은 어느 티켓이든). 여러 줄 가능, 최대 4000자.
-        끝난 티켓에도 쓸 수 있다(뒷정리·회고). 한 번 쓴 항목은 고치거나 지울 수 없다."""
+        끝난 티켓에도 쓸 수 있다(뒷정리·회고). 한 번 쓴 항목은 고치거나 지울 수 없다.
+        attachments(sha256: 참조)는 그 글에 붙는다 — 티켓 전체 첨부와는 따로(issue #292)."""
         text = (text or "").strip()
         if not text:
             raise TFError("note 내용이 비어 있어요")
         if len(text) > NOTE_MAX:
             raise TFError(f"note는 {NOTE_MAX}자까지예요({len(text)}자)")
+        attachments = list(attachments or [])
         with self.lock:
             t = self._need_ticket(tid)
             if actor != "@outer" and actor not in (self._owner(t), t["from_addr"]):
                 raise TFError(f"{tid}의 스레드는 주인({self._owner(t)})과 보낸 쪽({t['from_addr']})만 쓸 수 있어요")
+            self._check_attachments(attachments)
             with self.store.tx():
-                seq = self._thread(tid, actor, "note", text, notify=True)
+                seq = self._thread(tid, actor, "note", text, notify=True, attachments=attachments)
         return {"id": tid, "seq": seq}
 
     def run_logs(self, actor, rid):
@@ -2304,7 +2307,8 @@ class Engine:
         ok = actor in ("@outer", self.cfg["leader"])
         if not ok:
             ok = self.store.db.execute(
-                "SELECT 1 FROM ticket_attachments a JOIN tickets t ON t.id=a.ticket_id "
+                "SELECT 1 FROM (SELECT ticket_id, hash FROM ticket_attachments UNION ALL "
+                "SELECT ticket_id, hash FROM thread_attachments) a JOIN tickets t ON t.id=a.ticket_id "
                 "WHERE a.hash IN (?,?) AND (t.from_addr=? OR t.to_addr=?) LIMIT 1", (h, ref, actor, actor)).fetchone()
         if not ok:
             ok = self.store.db.execute(
@@ -2436,15 +2440,16 @@ class Engine:
 
     def _prune_attachments(self, cutoff):
         """첨부는 그것을 참조하는 티켓이 모두 닫히고 cutoff보다 오래됐을 때만 지운다.
-        참조 = 실린 티켓(ticket_attachments) 또는 결과가 복사된 로그. 아무 티켓에도 안 실린 첨부는 올린 시각으로 판단."""
+        참조 = 실린 티켓(ticket_attachments)·스레드 글(thread_attachments) 또는 결과가 복사된 로그. 아무 티켓에도 안 실린 첨부는 올린 시각으로 판단."""
         n = 0
         closed = ("done", "dropped", "cancelled")
         for a in self.store.db.execute("SELECT hash, created_at FROM attachments").fetchall():
             h = a["hash"]
             refs = self.store.db.execute(
                 "SELECT DISTINCT t.status, t.updated_at FROM tickets t WHERE t.id IN ("
-                "SELECT ticket_id FROM ticket_attachments WHERE hash IN (?,?) "
-                "UNION SELECT ticket_id FROM log WHERE data LIKE ?)", (h, "sha256:" + h, f"%{h}%")).fetchall()
+                "SELECT ticket_id FROM ticket_attachments WHERE hash IN (?1,?2) "
+                "UNION SELECT ticket_id FROM thread_attachments WHERE hash IN (?1,?2) "
+                "UNION SELECT ticket_id FROM log WHERE data LIKE ?3)", (h, "sha256:" + h, f"%{h}%")).fetchall()
             if refs:
                 if any(r["status"] not in closed or r["updated_at"] >= cutoff for r in refs):
                     continue

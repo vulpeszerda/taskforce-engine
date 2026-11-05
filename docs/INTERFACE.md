@@ -154,7 +154,7 @@ flowchart TD
 | `result` | 완료·포기 결과 — 마크다운 글, **첫 줄은 한 문장 요약**. 받는 쪽은 항상 적는다 — 모듈이 비워 done·drop 하면 엔진이 거절한다(issue #185) | 받는 쪽 |
 | `progress` · `progress_at` | doing 중 "지금 하는 일" 한 줄(최대 200자, 줄바꿈 없음)과 갱신 시각. 갱신할 때마다 log에 `progress`로 쌓여 이력이 되고, 끝나면(done·dropped·cancelled) 비운다(issue #37) | 받는 쪽(주인) |
 | `log` | 이 티켓에 붙는 사건 기록 — **블로커가 해소되면 그 티켓의 결과·첨부가 여기 복사된다** | 플랫폼 |
-| `thread` | **진행 스레드** — 사람·모듈이 읽는 글을 시간순으로 이어 쓴 기록(issue #46). 항목 = `seq`·`at`·`author`·`type`(`note`·`progress`·`error`·`system`)·`text`(여러 줄, 최대 4000자). 이어 쓰기만 되고 고치거나 지울 수 없다. 엔진이 실행 시작·끝, 상태 전이, 블로커, 기한, 실패와 그 에러를 자동으로 붙인다(DATA 2절). `get`·`tf show`·대시보드는 전체를 준다. claude SDK는 모듈 프롬프트에 골라 넣는다 — `comments`(주인이 아닌 쪽의 note 전부, 요청 쪽 지시) · `notes`(주인 note, 최근 것부터 길이 상한) · `errors`(앞선 실행 이후의 error), `system`·`progress`는 뺀다(issue #135) | 주인·보낸 쪽(`note`), 사람, 플랫폼 |
+| `thread` | **진행 스레드** — 사람·모듈이 읽는 글을 시간순으로 이어 쓴 기록(issue #46). 항목 = `seq`·`at`·`author`·`type`(`note`·`progress`·`error`·`system`)·`text`(여러 줄, 최대 4000자), 첨부가 붙은 글은 `attachments`(`hash`·`name`·`size`·`mime`, issue #292). 이어 쓰기만 되고 고치거나 지울 수 없다. 엔진이 실행 시작·끝, 상태 전이, 블로커, 기한, 실패와 그 에러를 자동으로 붙인다(DATA 2절). `get`·`tf show`·대시보드는 전체를 준다. claude SDK는 모듈 프롬프트에 골라 넣는다 — `comments`(주인이 아닌 쪽의 note 전부, 요청 쪽 지시) · `notes`(주인 note, 최근 것부터 길이 상한) · `errors`(앞선 실행 이후의 error), `system`·`progress`는 뺀다(issue #135) | 주인·보낸 쪽(`note`), 사람, 플랫폼 |
 | `trace` | 층을 넘나드는 추적 ID(올리기·블로커 해소에 그대로 이어짐) | 플랫폼 |
 | `run` | 이 티켓을 잡고 있는 실행 ID(doing일 때) | 플랫폼 |
 | `deadline` | (선택) 보낸 쪽의 희망 기한 — 넘겨도 멈추지 않는다(4-1) | 보낸 쪽 |
@@ -252,7 +252,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `claim_fyi()` | 쌓인 알림(`fyi`) 티켓을 모두 이번 실행으로 꺼낸다(블로커가 남은 것은 빼고, 오래된 순서) — SDK가 claim 뒤에 불러 "함께 온 알림"으로 넘긴다(issue #258) |
 | `alive()` | 생존 신호(daemon용, SDK가 자동 송신) |
 | `progress(id, text)` | 진행 상태 한 줄 갱신 — 주인만, doing일 때만. 이전 값들은 log와 스레드(`progress` 항목)에 남는다(`tf progress <id> "<한 줄>"`) |
-| `note(id, text)` | 진행 스레드에 글 이어 쓰기 — 그 티켓의 주인·보낸 쪽만(사람은 어느 티켓이든), 여러 줄, 최대 4000자. 끝난 티켓에도 쓸 수 있다. 관찰 기록에 `ticket.note`(작성자·종류·첫 줄만)(`tf note <id> "<글>"`, issue #46) |
+| `note(id, text, attachments?)` | 진행 스레드에 글 이어 쓰기 — 그 티켓의 주인·보낸 쪽만(사람은 어느 티켓이든), 여러 줄, 최대 4000자. 끝난 티켓에도 쓸 수 있다. `attachments`(`sha256:` 참조)는 그 글에만 붙고 티켓 `attachments`는 바뀌지 않는다 — 그 티켓의 양쪽이 `attachment`로 열 수 있다(issue #292). 관찰 기록에 `ticket.note`(작성자·종류·첫 줄만)(`tf note <id> "<글>" [--attach R]…`, issue #46) |
 | `logs(run)` | 실행 로그 전문(stdout·stderr, 아주 길면 끝부분) — 그 실행의 모듈·그 층 Leader·AU만(`tf logs <R-…>`, 사람은 `taskforce logs <project> <R-…>`) |
 | `done(id, result, attachments?)` · `drop(id, reason)` | 끝내기 · 포기 — result는 마크다운, 첫 줄은 한 문장 요약(`tf done <id> --result-file <파일>`도 된다) |
 | `block(id, ticket, close_on_done?)` · `unblock(id, ticket)` | 이미 있는 티켓을 블로커로 걸기 · 풀기. `close_on_done`은 3-1 "결과로 닫기"(`send`의 `blocks`에도 같은 인자). 고리가 생기면 거절(issue #168). `ticket`이 블로커를 따라 건너서 사람 결정(@up)을 기다리면 걸되 결과에 `warning`(기다림 경로)을 붙이고 CLI가 stderr에 보인다(issue #176) |
