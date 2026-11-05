@@ -157,7 +157,7 @@ def thread_view(t, notes_max=NOTES_MAX):
     comments = 주인이 아닌 쪽(사람·보낸 쪽)의 note 전부 · notes = 주인 note, 최근 것부터 상한까지
     · errors = 앞선 실행이 시작된 뒤의 error. system·progress는 log와 겹치므로 뺀다."""
     th = t.get("thread") or []
-    item = lambda x: {k: x[k] for k in ("seq", "author", "text")}  # noqa: E731
+    item = lambda x: {k: x[k] for k in ("seq", "author", "text", "attachments") if k in x}  # noqa: E731
     owner = t.get("to_addr") or os.environ.get("TF_ADDR")
     out = {}
     comments = [item(x) for x in th if x["type"] == "note" and x["author"] != owner]

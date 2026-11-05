@@ -20,7 +20,7 @@ OPS = {
     "done": ("done", {"id", "result", "attachments"}),
     "drop": ("drop", {"id", "reason"}),
     "progress": ("progress", {"id", "text"}),
-    "note": ("note", {"id", "text"}),
+    "note": ("note", {"id", "text", "attachments"}),
     "block": ("block", {"id", "blocker", "close_on_done"}),
     "unblock": ("unblock", {"id", "blocker"}),
     "amend": ("amend", {"id", "title", "body", "data", "priority", "deadline", "refs", "attachments"}),
