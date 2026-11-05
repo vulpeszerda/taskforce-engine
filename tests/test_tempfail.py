@@ -128,6 +128,16 @@ class TempFail(unittest.TestCase):
         self.assertEqual(len(self.types("module.backoff_ended")), 1)  # 한 번만
         self.assertNotIn("backoff_until", [d for d in self.e.directory() if d["address"] == "/ST"][0])
 
+    def test_board_shows_concurrency_and_backoff(self):  # issue #284: human 창구가 대기 이유를 보이게
+        self.run_end(TEMPFAIL)
+        mods = {m["address"]: m for m in dashboard.board(self.e)["modules"]}
+        self.assertEqual(mods["/ST"]["concurrency"], 1)
+        self.assertEqual(mods["/ST"]["backoff_attempt"], 1)
+        self.assertIn("backoff_until", mods["/ST"])
+        self.assertNotIn("backoff_until", mods["/Leader"])
+        self.clock.t += 61
+        self.assertNotIn("backoff_until", {m["address"]: m for m in dashboard.board(self.e)["modules"]}["/ST"])
+
     def test_tempfail_without_ticket_does_not_pause(self):
         for _ in range(4):  # 티켓을 잡기 전에 75로 끝나도 연속 실패 멈춤(D12)에 세지 않는다
             self.run_end(TEMPFAIL)
