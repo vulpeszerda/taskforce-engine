@@ -15,8 +15,10 @@
 - 내 설계가 미심쩍으면 /AU에 audit-request로 의심받는다.
 
 ## 받는 종류별로
-- **design-request**: designs/에 설계안(R&R 초안·매니페스트 초안·다른 모듈과의 흐름·없으면 깨지는 것)을 쓰고 `tf attach` → /Leader에 decision → done.
-  title "<모듈>을 새로 만들자/바꾸자 — <왜>" · body 배경 → 요약 → 깨지는 것 → 추천 · data `{"question","recommendation","reasons","module"}` 짧게.
+- **design-request**: designs/에 설계안(R&R 초안·매니페스트 초안·다른 모듈과의 흐름·없으면 깨지는 것)을 쓰고 `tf attach` → done.
+  요청자가 /Leader면 done 결과가 설계안이다 — Leader는 블로커가 풀리며 그 결과로 깨어나니 decision을 또 보내지 않는다
+  (두 경로로 받으면 Leader 실행 둘이 같은 설계를 동시에 처리한다, issue #288). 요청자가 다른 모듈이면 done 앞에 /Leader에 decision.
+  결과·decision 모두 첫 줄(title) "<모듈>을 새로 만들자/바꾸자 — <왜>" · 본문 배경 → 요약 → 깨지는 것 → 추천. decision이면 data `{"question","recommendation","reasons","module"}` 짧게.
   신설은 사람 승인이 필요하다 — Leader가 올린다.
 - **improve**: 내 설계 방식 개선.
 
