@@ -31,6 +31,19 @@ class VisibleTools(unittest.TestCase):
         self.assertEqual(visible_tools(DEFAULT_TOOLS, ["Bash", "Read", "Agent"]), "Bash,Read,Agent")
         self.assertEqual(visible_tools(DEFAULT_TOOLS, ["default"]), "default")
 
+    def test_pack_tools(self):  # DV만 Agent를 연다(issue #285). tools를 준 팩이 스킬을 쓰면 Skill도 있어야 스킬이 보인다
+        import tomllib
+        packs = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "taskforce", "packs")
+        for name in sorted(os.listdir(packs)):
+            p = os.path.join(packs, name, "agent.toml")
+            if not os.path.isfile(p):
+                continue
+            with open(p, "rb") as f:
+                tools = tomllib.load(f).get("tools") or []
+            self.assertEqual("Agent" in tools, name == "DV", name)
+            if tools and os.path.isdir(os.path.join(packs, name, "skills")):
+                self.assertIn("Skill", tools, name)
+
     def test_passed_to_cli(self):
         d = tempfile.mkdtemp(prefix="tf-tools-")
         out = os.path.join(d, "argv.json")

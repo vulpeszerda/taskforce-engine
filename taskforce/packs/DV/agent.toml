@@ -5,6 +5,10 @@ allowed_tools = [
   #   "Bash(python3 -m unittest:*)",   # 저장소의 테스트 명령에 맞게
 ]
 
+# 보이는 도구(issue #196·#285) — 큰 구현을 서브에이전트로 나누려고 Agent를 연다(MODULE.md "일이 클 때").
+# tools를 주면 이 목록만 보이니 쓰는 도구와 스킬용 Skill도 함께 적는다.
+tools = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Skill", "Agent"]
+
 # 받는 종류별 모델(issue #194·#257) — 읽고 분류해서 다음 일을 정하는 종류만 가벼운 모델로.
 # build·engine-fix(코드 수정)·improve는 무거운 판단이라 CLI 기본 모델 그대로.
 [models]
