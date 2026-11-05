@@ -153,6 +153,10 @@ def board(e):
     cols = ("todo", "doing", "blocked", "closed")
     mods = {"/" + m["id"]: {"address": "/" + m["id"], "summary": m["manifest"].get("summary", ""),
                             "paused": e.paused(m["id"]) or False, **{c: [] for c in cols}} for m in e.store.modules()}
+    # 대기 이유를 보이게 — 동시 실행 상한, 환경 실패로 쉬는 중이면 backoff(issue #284)
+    for d in e.directory():
+        if d["address"] in mods:
+            mods[d["address"]].update({k: d[k] for k in ("concurrency", "backoff_until", "backoff_attempt") if k in d})
     for r in db.execute("SELECT * FROM tickets WHERE status IN ('todo','doing') AND to_addr NOT IN ('@up','@up:AU') "
                         "ORDER BY priority, created_at"):
         t = _row(e, r)
