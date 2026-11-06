@@ -1476,7 +1476,7 @@ class Engine:
     def send(self, actor, to, kind, body=None, priority=None, blocks=None, refs=None,
              deadline=None, attachments=None, mirror_of=None, run=None, trace=None, _trusted=False,
              title=None, data=None, dedupe=False, fyi=False, close_on_done=False, after=None):
-        """dedupe=True(tf send 기본)면 같은 trace·받는 주소·kind·근거의 열린 티켓이 있을 때 새로 만들지 않고
+        """dedupe=True(tf send 기본)면 같은 trace·받는 주소·kind·근거·제목의 열린 티켓이 있을 때 새로 만들지 않고
         {"id": 그 티켓, "existing": True}를 돌려준다 — blocks는 그 티켓에 건다(issue #180). 아니면 {"id", "existing": False}.
         dedupe=False면 만든 티켓 ID(문자열).
         fyi=True면 응답이 필요 없는 알림 — 받는 모듈을 깨우지 않고 다음 실행에 함께 넘긴다(issue #258).
@@ -1535,10 +1535,13 @@ class Engine:
                     trace = cur[0]["trace"]  # 지금 하고 있는 일에서 나온 티켓은 그 trace를 잇는다
                 dup = None
                 if dedupe and trace:  # 새 trace면 겹칠 티켓이 없다
+                    # 같은 trace·근거로 다른 일을 보내는 일이 잦다 — 제목까지 같아야 같은 일로 본다(issue #304)
                     dup = next((r["id"] for r in db.execute(
-                        "SELECT id, data FROM tickets WHERE trace=? AND to_addr=? AND kind=? "
+                        "SELECT id, data, title FROM tickets WHERE trace=? AND to_addr=? AND kind=? "
                         "AND status NOT IN ('done','dropped','cancelled') ORDER BY created_at",
-                        (trace, to_addr, kind)) if self._same_basis(r, data, refs)), None)
+                        (trace, to_addr, kind))
+                        if " ".join((r["title"] or "").split()) == " ".join((title or "").split())
+                        and self._same_basis(r, data, refs)), None)
                 if dup:
                     if bt and dup != bt["id"] and dup not in self.store.open_blockers(bt["id"]):
                         self._add_blocker(db, bt, dup, close_on_done)

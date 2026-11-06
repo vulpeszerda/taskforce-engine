@@ -32,10 +32,20 @@ class Dedupe(unittest.TestCase):
             r = self.send(dedupe=True, **kw)  # 근거가 다르거나 없거나, kind가 다르면 새로
             self.assertFalse(r["existing"])
             self.assertNotEqual(r["id"], a)
-        self.assertEqual(self.send(refs=[x], dedupe=True), {"id": a, "existing": True})  # refs가 겹치면 같은 근거
+        self.assertFalse(self.send(refs=[x], dedupe=True)["existing"])  # refs가 겹쳐도 제목이 다르면 새로(issue #304)
         self.e.take("/DV", a)
         self.e.done("/DV", a, "끝")
         self.assertFalse(self.send(data={"approval": "T-1"}, dedupe=True)["existing"])  # 끝난 티켓은 막지 않는다
+
+    def test_same_basis_different_title_is_new(self):  # issue #304 — 같은 trace·refs라도 다른 일
+        x = self.e.send("/Leader", "/DV", "build", {})
+        def send(title, **kw):
+            return self.e.send("/Leader", "/DV", "ops", "본문", refs=[x], trace="L:LEADER-1", title=title, **kw)
+        a = send("LAN IP 조사")
+        r = send("대시보드 화면 고치기", dedupe=True)
+        self.assertFalse(r["existing"])
+        self.assertNotEqual(r["id"], a)
+        self.assertEqual(send("LAN  IP 조사 ", dedupe=True), {"id": a, "existing": True})  # 같은 제목·같은 refs면 같은 일
 
     def test_without_dedupe_still_creates(self):
         a = self.send(data={"approval": "T-1"})

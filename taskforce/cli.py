@@ -393,7 +393,7 @@ def tf_main(argv=None):
     p.add_argument("--blocks"); p.add_argument("--priority"); p.add_argument("--refs", action="append", default=[], help=MULTI)
     p.add_argument("--deadline", type=float); p.add_argument("--attach", action="append", default=[], help=ATTACH)
     p.add_argument("--allow-duplicate", action="store_true",
-                   help="같은 trace·받는 쪽·kind·근거의 열린 티켓이 있어도 새로 만든다(issue #180)")
+                   help="같은 trace·받는 쪽·kind·근거·제목의 열린 티켓이 있어도 새로 만든다(issue #180)")
     p.add_argument("--fyi", action="store_true",
                    help="응답이 필요 없는 알림 — 받는 모듈을 깨우지 않고 다음 실행에 함께 넘긴다(issue #258). --blocks와 함께 못 씀")
     p.add_argument("--close-on-done", action="store_true", help=CLOSE_ON_DONE)
@@ -505,7 +505,7 @@ def tf_main(argv=None):
             if isinstance(r, dict) and "existing" in r:
                 r = r["id"]  # stdout은 예전처럼 티켓 ID 하나(스크립트·bridge가 읽는다)
             if existing:
-                print(f"새로 만들지 않았어요: 같은 trace·받는 쪽·kind·근거(approval·refs)의 열린 티켓 {r}가 이미 있어요"
+                print(f"새로 만들지 않았어요: 같은 trace·받는 쪽·kind·근거(approval·refs)·제목의 열린 티켓 {r}가 이미 있어요"
                       + (f" — {a.blocks}의 블로커로 걸었어요" if a.blocks else "")
                       + ". 꼭 새로 만들려면 --allow-duplicate", file=sys.stderr)
             try:  # 같은 일을 이미 보냈을 수 있다 — 막지 않고 알린다(issue #174). 옛 데몬은 similar를 몰라 건너뛴다
