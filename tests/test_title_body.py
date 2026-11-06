@@ -50,6 +50,13 @@ class Envelope(unittest.TestCase):
         self.assertIn("자세히", t["body"])
         self.assertEqual(legacy_text("ping", {}), ("ping 티켓", "ping 티켓"))
 
+    def test_legacy_title_from_first_text(self):
+        """정해진 칸이 없으면 data의 첫 글자 값·목록의 첫 글자 항목으로 제목을 만든다(issue #297)."""
+        self.assertEqual(legacy_text("recall", {"query": "launchd 경로\n더"})[0], "launchd 경로")
+        self.assertEqual(legacy_text("record", {"facts": [{"x": 1}, "  ", "첫 사실"], "source": "ST-72"})[0], "첫 사실")
+        self.assertEqual(legacy_text("record", {"facts": [], "source": "ST-72"})[0], "ST-72")
+        self.assertEqual(legacy_text("ping", {"n": 3, "tags": []})[0], "ping 티켓")
+
     def test_amend_and_supersede(self):
         tid = self.e.send("/Leader", "/DV", "engine-fix", "옛 본문", title="옛 제목", data={"issue": 1})
         t = self.e.amend("/Leader", tid, title="새 제목", body="새 본문")
