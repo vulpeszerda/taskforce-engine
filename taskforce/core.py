@@ -37,6 +37,17 @@ USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache
               "turns")  # 흐름 지표가 합하는 실행 요약 usage 칸(issue #195)
 UP_KINDS = ("decision", "report")  # 바깥(사람)이 받는 종류(DATA 5절)
 UPGRADE_CRON = "*/5 * * * *"  # 자동 업그레이드 기본 주기 — 5분(확인은 git ls-remote 한 번, issue #122·#130)
+ISSUE_IN_TITLE = re.compile(r"issue #(\d+)")
+
+
+def _issue_numbers(data, title):
+    """티켓이 다루는 tf issue 번호 — data.issue와 title의 `issue #N`(issue #306). body의 번호는 배경 언급이 많아 보지 않는다."""
+    nums = {int(n) for n in ISSUE_IN_TITLE.findall(title or "")}
+    issue = data.get("issue") if isinstance(data, dict) else None
+    if isinstance(issue, int) or (isinstance(issue, str) and issue.lstrip("#").isdigit()):
+        nums.add(int(str(issue).lstrip("#")))
+    return nums
+
 
 DEFAULT_CONFIG = """# taskforce 층 설정 (OPERATIONS D12 기본값)
 layer = "/"
@@ -1769,7 +1780,7 @@ class Engine:
                            "updated_at=? WHERE id=?", (run_id, now, now, tid))
                 self.system_note(tid, f"{actor}가 꺼냄(todo → doing)" + (f" — 실행 {run_id} 시작" if run_id else ""))
             self.event("ticket.transition", ticket=tid, **{"from": "todo", "to": "doing"}, by=actor, run=run_id)
-        return self.store.ticket_full(tid)
+        return self._with_related(self.store.ticket_full(tid))
 
     def claim(self, actor, run_id=None):
         """next + take를 한 번에(issue #52) — 같은 모듈의 실행 여럿이 동시에 불러도 한 티켓은 한 실행만 쥔다.
@@ -2025,6 +2036,17 @@ class Engine:
         parties = {t["from_addr"], self._owner(t), self.cfg["leader"], self.cfg["auditor"]}
         if actor not in parties and actor != "@outer":
             raise TFError(f"{tid}를 볼 수 없어요(보낸 쪽·주인·Leader·AU만)")
+        return self._with_related(t)
+
+    def _with_related(self, t):
+        """같은 일로 이어진 열린 티켓(issue #306) — 같은 trace이거나 같은 tf issue 번호(data.issue 또는 title의 `issue #N`).
+        진행 중인 수정과 겹치는 일을 내지 않게 보여 준다. 볼 권한이 없는 티켓도 있으니 내용(body)은 넣지 않는다."""
+        mine = _issue_numbers(t["data"], t["title"])
+        rows = self.store.db.execute(
+            "SELECT id, from_addr, to_addr, kind, title, status, trace, data FROM tickets "
+            "WHERE status NOT IN ('done','dropped','cancelled') AND id<>? ORDER BY created_at", (t["id"],)).fetchall()
+        t["related"] = [{k: r[k] for k in ("id", "from_addr", "to_addr", "kind", "title", "status")} for r in rows
+                        if (t["trace"] and r["trace"] == t["trace"]) or mine & _issue_numbers(json.loads(r["data"]), r["title"])]
         return t
 
     def similar(self, actor, tid):
