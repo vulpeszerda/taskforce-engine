@@ -27,6 +27,7 @@ from .writing import DEFAULT_RULES
 
 PRIORITIES = ("P0", "P1", "P2", "P3")
 TERMINAL = ("done", "dropped", "cancelled")
+SHOWN_NOTE = "요청 쪽 note를 주인에게 보여 줌"  # 이 system note 앞의 요청 쪽 note는 본 것으로 친다(issue #302)
 PROGRESS_MAX = 200  # progress 한 줄 최대 길이(issue #37)
 NOTE_MAX = 4000  # 진행 스레드 항목 하나의 최대 길이(issue #46)
 SIMILAR_WINDOW = 1800  # tf send 겹침 경고: 이만큼(초) 안에 끝난 티켓도 본다(issue #174)
@@ -1507,6 +1508,7 @@ class Engine:
                         raise TFError(f"블로커는 내 티켓에만 걸 수 있어요 ({blocks}의 주인은 {self._owner(bt)})")
                     if bt["status"] in TERMINAL:
                         raise TFError(f"{blocks}는 이미 끝났어요")
+                    self._hold_for_request_note(actor, bt, "블로커 걸기")
                 if fyi and after:
                     raise TFError("--fyi(응답이 필요 없는 알림)는 --after와 함께 쓸 수 없어요 — 앞 티켓이 끝나야 시작하는 일은 보통 티켓으로 보내세요")
                 for a in after:
@@ -1590,11 +1592,26 @@ class Engine:
         return {"id": tid, "existing": False} if dedupe else tid
 
     def _unseen_request_note(self, db, t):
-        """주인이 마지막으로 꺼낸(todo → doing) 뒤 주인이 아닌 쪽이 쓴 note가 있나 — 그 실행은 그 지시를 못 봤다(issue #294)."""
-        took = db.execute("SELECT MAX(seq) FROM thread WHERE ticket_id=? AND author='@engine' AND type='system' "
-                          "AND text LIKE '%꺼냄(todo → doing)%'", (t["id"],)).fetchone()[0] or 0
-        return db.execute("SELECT 1 FROM thread WHERE ticket_id=? AND seq>? AND type='note' AND author<>?",
-                          (t["id"], took, self._owner(t))).fetchone() is not None
+        """주인이 마지막으로 꺼낸(todo → doing) 뒤 주인이 아닌 쪽이 쓴 note들 — 그 실행은 그 지시를 못 봤다(issue #294).
+        끝내기를 막으며 보여 준 note는 본 것으로 친다(issue #302)."""
+        seen = db.execute("SELECT MAX(seq) FROM thread WHERE ticket_id=? AND author='@engine' AND type='system' "
+                          "AND (text LIKE '%꺼냄(todo → doing)%' OR text LIKE ?)",
+                          (t["id"], SHOWN_NOTE + "%")).fetchone()[0] or 0
+        return db.execute("SELECT seq, author, text FROM thread WHERE ticket_id=? AND seq>? AND type='note' AND author<>? "
+                          "ORDER BY seq", (t["id"], seen, self._owner(t))).fetchall()
+
+    def _hold_for_request_note(self, actor, t, what):
+        """doing인 티켓을 주인이 끝내거나 블로커를 걸 때, 이번 실행이 못 본 요청 쪽 note가 있으면 한 번 막고
+        그 전문을 오류로 돌려준다 — 살아 있는 실행이 바로 반영한다(issue #302)."""
+        if actor == "@outer" or t["status"] != "doing":
+            return
+        rows = self._unseen_request_note(self.store.db, t)
+        if not rows:
+            return
+        with self.store.tx():
+            self.system_note(t["id"], f"{SHOWN_NOTE}(seq {rows[-1]['seq']}까지) — {what} 전에 한 번 막음")
+        notes = "\n\n".join(f"--- seq {r['seq']} · {r['author']} ---\n{r['text']}" for r in rows)
+        raise TFError(f"{t['id']}를 꺼낸 뒤 요청 쪽 note가 왔어요 — 읽고 반영한 뒤 다시 {what} 하세요(한 번만 막아요):\n\n{notes}")
 
     def _add_blocker(self, db, t, blocker_id, close_on_done=False):
         """블로커를 건다. blocker_id가 건너서 사람 결정(@up)을 기다리면 그 경고 문구를 돌려준다(issue #176).
@@ -1681,6 +1698,7 @@ class Engine:
     def note(self, actor, tid, text, attachments=None):
         """진행 스레드에 글을 이어 쓴다 — 그 티켓의 주인·보낸 쪽(사람은 어느 티켓이든). 여러 줄 가능, 최대 4000자.
         끝난 티켓에도 쓸 수 있다(뒷정리·회고). 한 번 쓴 항목은 고치거나 지울 수 없다.
+        주인이 아닌 쪽이 쓰면 done·dropped는 todo로 다시 열고, 블로커를 기다리는 todo는 한 번 깨운다(issue #302).
         attachments(sha256: 참조)는 그 글에 붙는다 — 티켓 전체 첨부와는 따로(issue #292)."""
         text = (text or "").strip()
         if not text:
@@ -1693,8 +1711,22 @@ class Engine:
             if actor != "@outer" and actor not in (self._owner(t), t["from_addr"]):
                 raise TFError(f"{tid}의 스레드는 주인({self._owner(t)})과 보낸 쪽({t['from_addr']})만 쓸 수 있어요")
             self._check_attachments(attachments)
-            with self.store.tx():
+            wake = actor != self._owner(t) and self._owner(t) != "@outer"  # 요청 쪽 note는 주인이 놓치지 않게(issue #302)
+            with self.store.tx() as db:
                 seq = self._thread(tid, actor, "note", text, notify=True, attachments=attachments)
+                if wake and t["status"] in ("done", "dropped") and not t["superseded_by"]:
+                    db.execute("UPDATE tickets SET status='todo', run_id=NULL, updated_at=? WHERE id=?", (self.clock(), tid))
+                    self.store.add_log(tid, "reopened_by_note", {"seq": seq, "by": actor, "from": t["status"]})
+                    self.system_note(tid, f"{actor}의 note(seq {seq})로 다시 엶({t['status']} → todo)")
+                    self.event("ticket.transition", ticket=tid, **{"from": t["status"], "to": "todo"}, by=actor,
+                               reason="note")
+                elif wake and t["status"] == "todo" and self.store.open_blockers(tid) and not t["wake_once"]:
+                    db.execute("UPDATE tickets SET wake_once=1 WHERE id=?", (tid,))
+                    self.system_note(tid, f"{actor}의 note(seq {seq})로 한 번 깨워요 — 블로커는 그대로")
+                else:
+                    wake = False
+        if wake:
+            self._changed()
         return {"id": tid, "seq": seq}
 
     def run_logs(self, actor, rid):
@@ -1785,6 +1817,7 @@ class Engine:
                 raise TFError("결과가 비어 있어요 — 첫 줄에 한 문장 요약을 적어 주세요"
                               if status == "done" else "drop 이유가 비어 있어요 — 왜 못 하는지 적어 주세요")
             self._check_attachments(attachments or [])
+            self._hold_for_request_note(actor, t, "done" if status == "done" else "drop")
             with self.store.tx() as db:
                 for h in attachments or []:
                     db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (tid, h))
@@ -1852,11 +1885,12 @@ class Engine:
             b = self._need_ticket(blocker)
             if t["status"] in TERMINAL:
                 raise TFError(f"{tid}는 이미 끝났어요")
+            if b["status"] in TERMINAL:
+                raise TFError(f"{blocker}는 이미 끝나서 블로커로 걸 수 없어요")
+            if path := self._blocker_path(blocker, tid):  # 잠금 안에서 검사 — 동시에 서로 걸어도 늦은 쪽이 거절된다
+                raise TFError(f"거절: 고리가 생김 {' → '.join([tid] + path)} — 서로 기다리면 둘 다 다시 돌지 않아요")
+            self._hold_for_request_note(actor, t, "블로커 걸기")
             with self.store.tx() as db:
-                if b["status"] in TERMINAL:
-                    raise TFError(f"{blocker}는 이미 끝나서 블로커로 걸 수 없어요")
-                if path := self._blocker_path(blocker, tid):  # 잠금 안에서 검사 — 동시에 서로 걸어도 늦은 쪽이 거절된다
-                    raise TFError(f"거절: 고리가 생김 {' → '.join([tid] + path)} — 서로 기다리면 둘 다 다시 돌지 않아요")
                 warning = self._add_blocker(db, t, blocker, close_on_done)
             self.event("ticket.changed", ticket=tid, by=actor, fields={"blocker_added": blocker})
         out = self.store.ticket_full(tid)

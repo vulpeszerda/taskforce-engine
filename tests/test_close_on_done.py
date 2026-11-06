@@ -47,20 +47,25 @@ class CloseOnDone(unittest.TestCase):
         self.assertEqual(self.e.store.ticket(self.a)["status"], "done")
 
     def test_request_note_after_take_wakes(self):  # issue #294 — 꺼낸 뒤 덧붙인 지시는 묻지 않는다
-        for before_block in (True, False):
-            with self.subTest(before_block=before_block):
-                a = self.e.send("@outer", "/Leader", "directive", {"text": "탭바 옮겨 줘"})
-                self.e.note("@outer", a, "먼저 읽은 지시")
-                self.e.take("/Leader", a)
-                self.e.note("/Leader", a, "DV에 넘김")  # 주인 note는 상관없다
-                if before_block:
-                    self.e.note("@outer", a, "스낵바도 같이")
-                r = self.e.send("/Leader", "/DV", "build", {}, blocks=a, close_on_done=True)
-                if not before_block:
-                    self.e.note("@outer", a, "스낵바도 같이")
-                self.e.take("/DV", r); self.e.done("/DV", r, "탭바만 옮겼다")
-                self.assertEqual(self.e.store.ticket(a)["status"], "todo")
-                self.assertEqual(self.e.take("/Leader", a)["status"], "doing")
+        a = self.e.send("@outer", "/Leader", "directive", {"text": "탭바 옮겨 줘"})
+        self.e.note("@outer", a, "먼저 읽은 지시")
+        self.e.take("/Leader", a)
+        self.e.note("/Leader", a, "DV에 넘김")  # 주인 note는 상관없다
+        r = self.e.send("/Leader", "/DV", "build", {}, blocks=a, close_on_done=True)
+        self.e.note("@outer", a, "스낵바도 같이")
+        self.e.take("/DV", r); self.e.done("/DV", r, "탭바만 옮겼다")
+        self.assertEqual(self.e.store.ticket(a)["status"], "todo")
+        self.assertEqual(self.e.take("/Leader", a)["status"], "doing")
+
+    def test_request_note_shown_before_block_closes(self):  # issue #302 — 블로커 걸기 전에 보여 준 note는 본 것으로 친다
+        a = self.e.send("@outer", "/Leader", "directive", {"text": "탭바 옮겨 줘"})
+        self.e.take("/Leader", a)
+        self.e.note("@outer", a, "스낵바도 같이")
+        with self.assertRaisesRegex(TFError, "스낵바도 같이"):
+            self.e.send("/Leader", "/DV", "build", {}, blocks=a, close_on_done=True)
+        r = self.e.send("/Leader", "/DV", "build", {"text": "탭바·스낵바"}, blocks=a, close_on_done=True)
+        self.e.take("/DV", r); self.e.done("/DV", r, "둘 다 옮겼다")
+        self.assertEqual(self.e.store.ticket(a)["status"], "done")
 
     def test_request_note_before_take_still_closes(self):
         a = self.e.send("@outer", "/Leader", "directive", {"text": "탭바 옮겨 줘"})
