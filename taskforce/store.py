@@ -56,15 +56,12 @@ TITLE_KEYS = ("title", "summary", "question", "text", "reason", "problem", "acti
 
 def legacy_text(kind, data):
     """옛 형식(data만 있는 티켓)의 title·body(마크다운)를 data에서 채운다(issue #105) — 옛 티켓 옮기기와
-    title·body 없이 보낸 옛 호출이 같은 규칙을 쓴다. title = 사람이 읽을 만한 칸의 첫 줄, 없으면 kind."""
+    title·body 없이 보낸 옛 호출이 같은 규칙을 쓴다. title = 사람이 읽을 만한 칸의 첫 줄, 없으면 data의 첫 글자 값
+    (목록이면 첫 글자 항목 — recall의 query·record의 facts[0], issue #297), 그것도 없으면 kind."""
     d = data if isinstance(data, dict) else {"value": data}
-    title = ""
-    for k in TITLE_KEYS:
-        v = d.get(k)
-        if isinstance(v, str) and v.strip():
-            title = " ".join(next(x for x in v.splitlines() if x.strip()).split())
-            break
-    title = title or f"{kind} 티켓"
+    first = lambda v: next((x for x in (v if isinstance(v, list) else [v]) if isinstance(x, str) and x.strip()), "")
+    v = next((s for s in map(first, [d.get(k) for k in TITLE_KEYS] + list(d.values())) if s), "")
+    title = " ".join(next(x for x in v.splitlines() if x.strip()).split()) if v else f"{kind} 티켓"
     title = title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
     parts, bullets = [], []
     for k, v in d.items():
