@@ -518,9 +518,18 @@ class Engine:
         self._changed()
         return {"module": mid, "first": not c["registered"], "hash": (c["home_hash"] or "")[:12] or None}
 
-    def _approval_open(self, mid, action):
+    def _approval_open(self, mid, action, text=None):
         """그 모듈의 승인 흐름이 열려 있나 — data.module이 그 모듈인 열린 decision, 또는 등록을 기다리는 열린
-        등록 담당 ops(action, target = 그 모듈). 열려 있으면 drift incident는 헛알림이다(issue #191)."""
+        등록 담당 ops(action, target = 그 모듈). 열려 있으면 drift incident는 헛알림이다(issue #191).
+        R&R(text = 홈 CHARTER.md)은 지금 홈 내용을 승인한 done decision도 열림으로 본다 — 승인 뒤 등록 전 틈(issue #296)."""
+        if text is not None:
+            for r in self.store.db.execute("SELECT id FROM tickets WHERE kind='decision' AND status='done' "
+                                           "AND data LIKE '%\"charter\"%'").fetchall():
+                try:
+                    self._check_charter_approval(r["id"], mid, text)
+                    return True
+                except TFError:
+                    pass
         for r in self.store.db.execute("SELECT kind, to_addr, data FROM tickets WHERE kind IN ('decision','ops') "
                                        "AND status NOT IN ('done','dropped','cancelled')").fetchall():
             b = json.loads(r["data"] or "{}")
@@ -531,17 +540,17 @@ class Engine:
                 return True
         return False
 
-    def _drift_sig(self, mid, sig, action):
+    def _drift_sig(self, mid, sig, action, text=None):
         """drift 알림 표시 값 — 승인 흐름이 열려 있으면 'pending:'을 붙여 incident 없이 사건만 한 번 남기고,
         흐름이 거절·취소되면 표시가 달라 다음 깨어남 때 incident가 나온다(issue #191)."""
-        return f"pending:{sig}" if self._approval_open(mid, action) else sig
+        return f"pending:{sig}" if self._approval_open(mid, action, text) else sig
 
     def _watch_home_docs(self, mid, root):
         """깨울 때마다: R&R이 등록본과 다르면 Leader에 incident(내용마다 한 번), 규칙·목표가 바뀌면 사건을 남긴다."""
         reg = (self.store.meta_get(f"charter:{mid}") or {}).get("text", "")
         home = self._read(os.path.join(root, self.CHARTER))
         if home != reg:
-            sig = self._drift_sig(mid, self._hash(home) or "-", "update_charter")
+            sig = self._drift_sig(mid, self._hash(home) or "-", "update_charter", home)
             if self.store.meta_get(f"charter_warned:{mid}") != sig:
                 with self.store.tx():
                     self.store.meta_set(f"charter_warned:{mid}", sig)

@@ -160,6 +160,20 @@ class Guard(Base):
         self.e.refresh("ST")
         self.assertEqual(len(self.drift_incidents()), 1)
 
+    def test_done_approval_matching_home_skips_charter_incident(self):
+        """승인(done) 뒤 등록 전 틈 — 승인한 해시가 지금 홈과 같으면 헛알림이 아니다. 홈이 또 바뀌면 알린다(issue #296)."""
+        new = "미션: 기록과 회상을 맡는다."
+        write(self.home, "CHARTER.md", new)
+        self.decision(charter=h12("다른 내용"))
+        self.decision(mid="DV", charter=h12(new))
+        self.decision(charter=h12(new))
+        self.e.refresh("ST")
+        self.assertEqual(self.drift_incidents(), [])
+        self.assertEqual(len(self.events("module.charter_drift")), 1)
+        write(self.home, "CHARTER.md", new + "\n승인 뒤에 더 고침")
+        self.e.refresh("ST")
+        self.assertEqual(len(self.drift_incidents()), 1)
+
     def test_open_decision_skips_contract_incident(self):
         with open(os.path.join(self.home, "module.toml"), "a", encoding="utf-8") as f:
             f.write('\n[[accepts]]\nkind = "recall"\n')
