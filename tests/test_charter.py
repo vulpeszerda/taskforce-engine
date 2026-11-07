@@ -440,6 +440,12 @@ class SDKPrompt(unittest.TestCase):
         self.assertIn("`[gates]`", p)
         self.assertIn("한 번뿐인 일은 만들지 않는다", p)
 
+    def test_background_guide(self):  # issue #308 — 실행이 끝나면 백그라운드 작업도 죽는다
+        from taskforce.sdk.agent_module import system_prompt
+        p = system_prompt("너는 DV다.", "")
+        self.assertIn("`run_in_background` 작업도 죽고 알림도 없다", p)
+        self.assertIn("포그라운드로 기다리거나 떨어진 프로세스로", p)
+
 
 if __name__ == "__main__":
     unittest.main()
