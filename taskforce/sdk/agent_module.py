@@ -50,6 +50,7 @@ TF_GUIDE = """
   tf send <주소> <종류> --title "<한 줄 요약>" --body-file <파일> [--data '<JSON>'] --blocks <티켓ID> (짧으면 --body)
   걸면 todo로 내려가 progress를 못 쓰니 기다리는 이유는 먼저 progress로 남기고, 실행을 끝낸다.
   결과가 오면 같은 티켓이 다시 오고, log의 blocker_resolved에 결과가 있다.
+- 실행이 끝나면 `run_in_background` 작업도 죽고 알림도 없다: 포그라운드로 기다리거나 떨어진 프로세스로 띄운다.
 - 받는 쪽이 할 일이 없을 수도 있는 알림·보고는 `tf send … --fyi`로 보낸다 — 받는 쪽을 따로 깨우지 않고 다음 실행에 함께 간다.
 - 병렬로 할 수 있으면 병렬로: 다른 모듈의 도움이 여럿 필요하면 한 번에 보내 모두 블로커로 건다.
   서로 상관없는 조사·명령은 한꺼번에 한다. 같은 종류 티켓이 자주 줄 서면 module.toml `[run] concurrency`를 올릴지 본다.
