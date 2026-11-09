@@ -675,11 +675,13 @@ class Engine:
         return self.store.meta_get("restart_request")
 
     RESTART_HOLD_AFTER = 30 * 60  # 자동 업그레이드 재시작은 이만큼 새 실행을 계속 띄우며 층이 빌 때를 기다린다(issue #227)
+    RESTART_DRAIN_MAX = 10 * 60   # 그다음 새 실행을 멈추고 층을 비우는 시간 상한 — 넘으면 다시 띄운다(issue #312)
 
     def restart_holding(self):
         """새 실행을 멈출 재시작 예약이 있나. 사람·Leader·등록 담당의 재시작은 바로 멈춘다(issue #33).
         자동 업그레이드(@engine)는 RESTART_HOLD_AFTER 동안 새 실행을 계속 띄우고, 그사이 oneshot 실행이 모두 끝나면
-        그때 다시 뜬다 — 오래 도는 실행 하나 때문에 층 전체가 멈추지 않게. 넘으면 멈추고 도는 실행이 끝나기를 기다린다."""
+        그때 다시 뜬다 — 오래 도는 실행 하나 때문에 층 전체가 멈추지 않게. 넘으면 RESTART_DRAIN_MAX 동안 멈추고
+        도는 실행이 끝나기를 기다린다. 그래도 안 끝나면 다시 띄우는 구간으로 돌아가 이를 되풀이한다(issue #312)."""
         req = self.restart_request()
         if not req:
             return False
@@ -689,7 +691,7 @@ class Engine:
             at = datetime.datetime.strptime(req["at"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
         except (KeyError, TypeError, ValueError):
             return True
-        return self.clock() - at >= self.RESTART_HOLD_AFTER
+        return (self.clock() - at) % (self.RESTART_HOLD_AFTER + self.RESTART_DRAIN_MAX) >= self.RESTART_HOLD_AFTER
 
     def clear_restart(self):
         with self.lock, self.store.tx():

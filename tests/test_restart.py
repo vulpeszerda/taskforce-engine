@@ -108,6 +108,11 @@ class RestartRequest(unittest.TestCase):
         _wait(lambda: (r.poll() or True) and not r.procs)
         now[0] += e.RESTART_HOLD_AFTER
         self.assertTrue(e.restart_holding())
+        now[0] += e.RESTART_DRAIN_MAX  # 비우기 상한을 넘기면 다시 띄운다 — 긴 실행 하나가 층을 막지 않게(issue #312)
+        self.assertFalse(e.restart_holding())
+        now[0] += e.RESTART_HOLD_AFTER  # 그리고 다음 비우기 구간
+        self.assertTrue(e.restart_holding())
+        now[0] -= 2 * e.RESTART_HOLD_AFTER + e.RESTART_DRAIN_MAX
         e.request_restart("/DV", "PR 반영")  # 사람·등록 담당의 재시작은 바로 멈춘다
         now[0] -= e.RESTART_HOLD_AFTER
         self.assertTrue(e.restart_holding())
