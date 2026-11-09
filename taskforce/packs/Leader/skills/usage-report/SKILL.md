@@ -15,6 +15,12 @@ description: "매일 usage-report 티켓을 처리할 때 쓴다 — 전날 토�
 | 티켓 순위(비용 큰 순)·전체 합·도구별 합·가장 큰 도구 결과 | `tf observe --usage --since <어제> --until <오늘> --limit 15` |
 | 모듈·종류별 합 | `tf observe --stats --since <어제> --until <오늘>`의 `groups[].usage` |
 
+두 출력은 1만 자가 넘는다 — 화면으로 받거나 통째로 Read 하지 말고 `work/` 파일(`usage.json`·`stats.json`)로 받아 jq로 필요한 칸만 본다
+(통째로 받으면 그 뒤 모든 턴이 다시 읽는다, issue #313):
+`jq -c '.total|del(.tools,.largest_results)' usage.json` · `jq -c '.total.tools|to_entries[:8]|map({k:.key,c:.value.calls,t:.value.added_tokens})' usage.json` ·
+`jq -c '.total.largest_results[:6][]|{tool,ticket,chars,target:.target[:60]}' usage.json` · `jq -c '.tickets[]|{ticket,kind,title:.title[:40],runs,turns,cost_usd}' usage.json` ·
+`jq -c '.groups[]|select(.usage.cost_usd>0)|{to,kind,runs:.usage.runs,turns:.usage.turns,cost:.usage.cost_usd}' stats.json`.
+
 ## 읽는 법
 - 토큰은 대부분 `cache_read_input_tokens`(쌓인 대화를 매 턴 다시 읽는 몫)다. 비용은 대략 **턴 수 × 대화 길이**를 따라간다.
 - `tools[이름].added_tokens` = 그 도구 결과가 대화를 늘린 토큰. 크면 그 뒤 모든 턴이 그만큼 더 읽는다.
