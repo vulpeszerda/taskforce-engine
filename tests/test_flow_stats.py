@@ -158,7 +158,7 @@ class FlowStats(unittest.TestCase):
         self.run_end("AU", 0, {"handled": [b], "usage": dict(u, cost_usd=2.0, tools={"Bash git": {"calls": 1, "added_tokens": 50}})},
                      ticket=b)
         self.run_end("AU", 1, {"handled": [b], "usage": dict(u, cost_usd=0.5, largest_results=[])})
-        self.run_end("ST", 0, {"usage": {"cost_usd": 0.1}})                    # 티켓 없음 → 모듈로
+        self.run_end("ST", 0, {"backend": "kimi", "usage": {"agent": "kimi", "cost_usd": 0.1}})  # 티켓 없음 → 모듈로
         self.at(120)
         self.run_end("ST", 0, {"handled": [a], "usage": u})                    # 기간 밖
         until = self.e.observe("/Leader")[-1]["at"]
@@ -173,6 +173,8 @@ class FlowStats(unittest.TestCase):
         self.assertEqual((r["total"]["runs"], r["total"]["tickets"], r["total"]["cost_usd"]), (4, 3, 3.6))
         self.assertEqual(r["total"]["tools"]["Read"], {"calls": 4, "added_tokens": 1000})
         self.assertEqual(r["total"]["largest_results"][0], {"tool": "Read", "target": "/a", "chars": 900, "ticket": a})
+        bk = r["total"]["backends"]  # CLI별 합(issue #320) — backend가 없는 옛 요약은 claude
+        self.assertEqual({k: (v["runs"], v["cost_usd"]) for k, v in bk.items()}, {"claude": (3, 3.5), "kimi": (1, 0.1)})
         self.assertEqual(len(self.e.usage_report("/AU", since=since, until=until, limit=1)["tickets"]), 1)
         with self.assertRaisesRegex(TFError, "Leader·AU만"):
             self.e.usage_report("/ST")

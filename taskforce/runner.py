@@ -335,13 +335,14 @@ class Runner:
                 free -= 1
 
     def uses_claude(self, mid, run):
-        """claude를 띄우는 모듈인가 — 에이전트 모듈 템플릿이고 agent.toml backend가 claude(기본)이면(issue #247).
-        스크립트 모듈·다른 백엔드는 기기 전체 Claude 세션 상한에 들지 않는다."""
+        """claude를 띄우는 모듈인가 — 에이전트 모듈 템플릿이고 agent.toml backend가 claude(기본)이거나
+        [backends]에 claude가 있으면(issue #247·#320). 스크립트 모듈·다른 백엔드만 쓰는 모듈은 기기 전체 Claude 세션 상한에 들지 않는다."""
         if "taskforce.sdk.agent_module" not in run["command"]:
             return False
         try:
             with open(os.path.join(self.e.home(mid), "agent.toml"), "rb") as f:
-                return tomllib.load(f).get("backend", "claude") == "claude"
+                conf = tomllib.load(f)
+            return "claude" in (conf.get("backend", "claude"), *(conf.get("backends") or {}).values())
         except (OSError, tomllib.TOMLDecodeError):
             return True
 

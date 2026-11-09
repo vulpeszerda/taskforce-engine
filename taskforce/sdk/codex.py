@@ -6,7 +6,8 @@
 - 시스템 프롬프트 옵션이 없어 `시스템 프롬프트 + "\\n\\n---\\n\\n" + 프롬프트`를 한 메시지로 넘긴다.
 - 격리: `project_doc_max_bytes=0`으로 위 폴더·전역의 AGENTS.md를 읽지 않게 한다. 샌드박스는 홈 쓰기만 열고,
   `tf`가 엔진 API(로컬 HTTP)에 닿도록 네트워크를 연다. 셸을 `tf`로만 묶는지는 실측 issue에서 본다.
-- 기본 도구 묶음만 지원한다. allowed_tools·tools·skills/는 agent_module이 시작 전에 막는다.
+- 명령 허용 목록을 줄 수 없어 allowed_tools는 agent_module이 시작 전에 막는다. `tools`는 쓰지 않고,
+  홈 skills/ 목록은 agent_module이 시스템 프롬프트에 붙인다(issue #320).
 - 한도에 걸리면 retry_after만 돌려준다. claude 공용 한도·사용량 파일에는 쓰지 않는다.
 """
 import json

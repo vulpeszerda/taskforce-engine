@@ -2,12 +2,14 @@
 
 모듈 루트의 MODULE.md = 플레이북(일하는 절차). R&R·규칙·목표는 엔진이 쌓아서(rules API) 그 앞에 넣는다(issue #54).
 선택으로 agent.toml:
-  backend = "grok"                                # 에이전트 CLI(issue #236·#237) — claude(기본)·grok·codex·opencode. claude 밖은 아래 도구 설정·skills/ 없이만
-  allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write"]   # 기본은 tf + 파일 도구
-  tools = ["Bash", "Read", "Write", "Agent"]      # 보이는 도구(issue #196) — 없으면 allowed_tools의 도구 + Read·Glob·Grep, "default"면 전부
-  model = "sonnet"
+  backend = "grok"                                # 에이전트 CLI(issue #236·#237·#320) — claude(기본)·grok·codex·opencode·kimi
+  allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write"]   # 기본은 tf + 파일 도구. claude 밖은 opencode만 옮긴다
+  tools = ["Bash", "Read", "Write", "Agent"]      # 보이는 도구(issue #196) — 없으면 allowed_tools의 도구 + Read·Glob·Grep, "default"면 전부. claude만
+  model = "sonnet"                                # 위 backend의 모델
   [models]                                        # 받는 종류별 모델(issue #194) — 없는 종류는 위 model(없으면 CLI 기본)
   report = "haiku"
+  [backends]                                      # 받는 종류별 backend(issue #320) — 다른 backend인 종류는 위 model 대신 [models] 또는 CLI 기본
+  report = "kimi"
   stall = "10m"
   thread_notes_max = 8000                         # 프롬프트에 넣는 내 note 전체 길이 상한(issue #135)
   [gates]                                         # 받는 종류별 사전 확인(issue #120) — 종료 코드 0이면 claude 없이
@@ -28,7 +30,7 @@ import tomllib
 
 from ..client import APIError, Client
 from ..writing import WRITING_GUIDE
-from . import codex, grok, opencode, resume
+from . import codex, grok, kimi, opencode, resume
 from .claude import SKILLS_DIR, TEMPFAIL_KINDS, AgentResult, run_agent
 
 TEMPFAIL = 75  # EX_TEMPFAIL — 엔진 runner.TEMPFAIL과 같은 값(INTERFACE 7절)
@@ -193,18 +195,49 @@ def gate_command(cmd):
     return [a.replace("{packs}", PACKS_DIR) for a in cmd] if cmd else cmd
 
 
-BACKENDS = ("claude", "grok", "codex", "opencode")
+BACKENDS = ("claude", "grok", "codex", "opencode", "kimi")
+TOOL_BACKENDS = ("claude", "opencode")  # allowed_tools(명령 허용 목록)를 옮길 수 있는 backend(issue #320)
+
+
+def backend_for(conf, kind):
+    """이 종류의 티켓을 맡을 backend — agent.toml [backends]에 없으면 backend(기본 claude)(issue #320)."""
+    return (conf.get("backends") or {}).get(kind) or conf.get("backend", "claude")
 
 
 def backend_error(conf, home):
-    """agent.toml의 backend로 돌 수 없으면 그 이유, 되면 None — 티켓을 꺼내기 전에 본다(issue #236)."""
-    backend = conf.get("backend", "claude")
-    if backend not in BACKENDS:
-        return f"agent.toml backend = {backend!r}는 모르는 값이에요. 고를 수 있는 값: {', '.join(BACKENDS)}"
-    if backend != "claude" and (conf.get("allowed_tools") or conf.get("tools")
-                                or os.path.isdir(os.path.join(home, SKILLS_DIR))):
-        return f"{backend} 백엔드는 기본 도구만 지원해요 — agent.toml의 allowed_tools·tools와 홈의 {SKILLS_DIR}/를 빼 주세요"
+    """agent.toml의 backend로 돌 수 없으면 그 이유, 되면 None — 티켓을 꺼내기 전에 본다(issue #236).
+    [backends]에 적힌 것까지 모두 본다 — 종류를 보기 전이라 하나라도 못 돌면 실패로 끝낸다."""
+    for backend in dict.fromkeys([conf.get("backend", "claude"), *(conf.get("backends") or {}).values()]):
+        if backend not in BACKENDS:
+            return f"agent.toml backend = {backend!r}는 모르는 값이에요. 고를 수 있는 값: {', '.join(BACKENDS)}"
+        if backend not in TOOL_BACKENDS and conf.get("allowed_tools"):
+            return (f"{backend} 백엔드는 allowed_tools(명령 허용 목록)를 옮길 수 없어요 — agent.toml의 allowed_tools를 빼거나 "
+                    f"{'·'.join(TOOL_BACKENDS)}를 써 주세요")
     return None
+
+
+def skills_prompt(home):
+    """홈 skills/의 목록(이름·description·경로) — 스킬 기능이 없는 backend의 시스템 프롬프트 끝에 붙인다(issue #320).
+    claude처럼 매 실행엔 목록만 보이고 본문은 쓸 때 읽는다."""
+    d = os.path.join(home, SKILLS_DIR)
+    rows = []
+    for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        p = os.path.join(d, name, "SKILL.md")
+        if not os.path.isfile(p):
+            continue
+        meta = {}
+        with open(p, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        if lines and lines[0].strip() == "---":
+            for line in lines[1:]:
+                if line.strip() == "---":
+                    break
+                k, _, v = line.partition(":")
+                meta[k.strip()] = v.strip()
+        rows.append(f"- {meta.get('name') or name}: {meta.get('description', '')} (`{SKILLS_DIR}/{name}/SKILL.md`)")
+    if not rows:
+        return ""
+    return ("\n\n## 스킬\n아래 일을 할 때는 그 SKILL.md를 먼저 읽고 그 절차를 따른다.\n" + "\n".join(rows))
 
 
 def main():
@@ -222,7 +255,6 @@ def main():
     if err := backend_error(conf, os.environ.get("TF_HOME") or root):  # 티켓을 꺼내지 않고 실패로 끝낸다
         print(json.dumps({"handled": [], "note": err[:200], "failure": "other", "error": err}, ensure_ascii=False))
         return exit_code(AgentResult(error=err, failure="other"))
-    backend = conf.get("backend", "claude")
     from ..manifest import parse_duration
     c = Client()
     try:  # next + take를 한 번에 — 같은 모듈의 실행이 동시에 떠도 한 티켓은 한 실행만(issue #52)
@@ -279,18 +311,26 @@ def main():
         rules = c.call("rules")["text"]
     except Exception:  # noqa: BLE001 — 규칙을 못 읽어도 일은 한다(옛 엔진 호환)
         rules = ""
-    model = (conf.get("models") or {}).get(t["kind"]) or conf.get("model") \
+    backend = backend_for(conf, t["kind"])
+    model = (conf.get("models") or {}).get(t["kind"]) \
+        or (conf.get("model") if backend == conf.get("backend", "claude") else None) \
         or (os.environ.get("TF_AGENT_MODEL") if backend == "claude" else None)  # 인스턴스 기본값은 claude 모델 이름
     sp = system_prompt(role, rules)
-    kw = dict(system_prompt=sp, cwd=os.environ.get("TF_HOME"), allowed_tools=conf.get("allowed_tools"),
+    home = os.environ.get("TF_HOME")
+    kw = dict(system_prompt=sp, cwd=home, allowed_tools=conf.get("allowed_tools"),
               tools=conf.get("tools"), model=model, stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")
               else float(os.environ.get("TF_AGENT_STALL", 600)))
     if backend == "claude":
         res, resumed = run_claude(c, t, view, prompt, extra, sp, kw)
+    elif backend == "kimi":  # 스킬은 CLI가 직접 읽는다
+        skills = os.path.join(home or os.getcwd(), SKILLS_DIR)
+        res, resumed = kimi.run_agent(prompt, skills_dir=skills if os.path.isdir(skills) else None, **kw), None
     else:  # 다른 backend는 늘 냉시작(issue #259)
+        kw["system_prompt"] = sp + skills_prompt(home or os.getcwd())
         res, resumed = {"grok": grok.run_agent, "codex": codex.run_agent, "opencode": opencode.run_agent}[backend](
             prompt, **kw), None
     summary = {"handled": [t["id"]] + [x["id"] for x in fyi], "note": (res.text or res.error)[:200], "usage": res.usage, "stalled": res.stalled,
+               "backend": backend,  # 어느 CLI가 돌았나 — 사용량 보고가 CLI별로 나눈다(issue #320)
                "model": model,  # 실제로 쓴 모델(None = CLI 기본) — 엔진이 run.ended에 그대로 남긴다(issue #194)
                "prompt_chars": len(sp)}  # 매 턴 다시 읽는 시스템 프롬프트 크기 — 흐름 지표가 모듈별로 보인다(issue #205)
     if resumed:  # 이어 붙였나와 냉시작 이유(issue #259) — 기준값은 이 기록을 보고 사람이 정한다

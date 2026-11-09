@@ -3,7 +3,8 @@
 실측 전: 실제 CLI로 아직 확인하지 않았다. 아래 명령 모양(`--prompt`·`--directory`·`--model`)과 출력 모양
 (JSON 줄 — `role: assistant`의 `content`가 답, `usage`가 있으면 사용량)은 실측 issue에서 맞춘다.
 - 시스템 프롬프트 옵션이 없어 `시스템 프롬프트 + "\\n\\n---\\n\\n" + 프롬프트`를 한 메시지로 넘긴다.
-- 기본 도구 묶음만 지원한다. allowed_tools·tools·skills/는 agent_module이 시작 전에 막는다.
+- 명령 허용 목록을 줄 수 없어 allowed_tools는 agent_module이 시작 전에 막는다. `tools`는 쓰지 않고,
+  홈 skills/ 목록은 agent_module이 시스템 프롬프트에 붙인다(issue #320).
 - API 키는 모듈의 `[run] secrets`로 엔진이 환경 변수에 넣어 준다 — 여기서는 하는 일이 없다.
 - 한도에 걸리면 retry_after만 돌려준다. claude 공용 한도·사용량 파일에는 쓰지 않는다(grok 한도로 claude 모듈이 쉬지 않게).
 """
