@@ -22,6 +22,7 @@
     `- <날짜> <subject> — <제안 요약> · 다시 볼 조건: <조건>` 한 줄로 적는다.
   - 어떤 signal이든 보류함 조건과 대조한다. 채워졌으면 /Leader에 decision(다시 판정, 근거 = 채운 신호)을 보내고 보류함에서 지운다.
 - **learn** (12시간마다): 쌓인 신호를 돌아보고 보류함 조건도 다시 대조한다.
+  장부(signals.md·on-hold.md)가 지난 learn 뒤 그대로면 사전 확인 `tools/learn-gate.py`가 claude 없이 끝낸다(issue #310).
 - **improve**: 내 학습 방식 개선.
 
 ## 보낼 때

@@ -1,0 +1,4 @@
+# 사전 확인 — 장부가 지난 learn 뒤 그대로면 claude 없이 끝낸다(issue #310)
+[gates]
+# {packs} = 설치된 tf의 코어 팩 경로(issue #263)
+learn = ["python3", "{packs}/LN/tools/learn-gate.py"]
