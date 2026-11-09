@@ -16,6 +16,7 @@ import time
 from importlib import metadata
 
 PACKS = "taskforce/packs/"
+SETTINGS = ("agent.toml", "module.toml")  # 설치 때 홈에 복사되고 엔진·SDK는 홈 것만 읽는 팩 설정 — 바뀌면 반영할지 묻는다(issue #314)
 RETRY_WAIT = 5  # 원격 git을 다시 해 보기 전 기다리는 초
 
 
@@ -64,21 +65,25 @@ def latest(url, ref):
 
 
 def compare(url, base, head):
-    """base..head의 커밋([{sha, title}])과 바뀐 코어 팩 파일({모듈: [파일]}). GitHub 레포가 아니거나 gh가 안 되면 error."""
+    """base..head의 커밋([{sha, title}])과 바뀐 코어 팩 파일({모듈: [파일]}), 그 가운데 설정 파일의 차이
+    (settings = {모듈: [{file, patch}]}, issue #314). GitHub 레포가 아니거나 gh가 안 되면 error."""
     m = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$", url)
     if not m:
-        return {"commits": None, "packs": None, "migrations": None, "error": "GitHub 레포가 아니라 바뀐 것을 비교하지 못해요"}
+        return {"commits": None, "packs": None, "migrations": None, "settings": None,
+                "error": "GitHub 레포가 아니라 바뀐 것을 비교하지 못해요"}
     try:
         d = json.loads(_run(["gh", "api", f"repos/{m[1]}/{m[2]}/compare/{base}...{head}"], 60))
     except (UpgradeError, ValueError) as ex:
-        return {"commits": None, "packs": None, "migrations": None, "error": str(ex)}
-    packs = {}
+        return {"commits": None, "packs": None, "migrations": None, "settings": None, "error": str(ex)}
+    packs, settings = {}, {}
     for f in d.get("files") or []:
         if f["filename"].startswith(PACKS):
             mod, _, rest = f["filename"][len(PACKS):].partition("/")
             packs.setdefault(mod, []).append(rest)
+            if rest in SETTINGS:
+                settings.setdefault(mod, []).append({"file": rest, "patch": f.get("patch") or ""})
     commits = [{"sha": c["sha"][:7], "title": c["commit"]["message"].splitlines()[0]} for c in d.get("commits") or []]
-    return {"commits": commits, "packs": packs, "migrations": migrations(d.get("files") or [])}
+    return {"commits": commits, "packs": packs, "migrations": migrations(d.get("files") or []), "settings": settings}
 
 
 MIGRATIONS = "MIGRATIONS.md"

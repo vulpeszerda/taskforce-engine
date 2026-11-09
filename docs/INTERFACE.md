@@ -95,6 +95,11 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
   팩의 스키마 파일을 홈에 복사하고 등록본도 맞춘 뒤, Leader에 incident(`data.kind = "pack_contract"`) 하나로 알린다.
   받는 종류 추가·빼기·secrets와 모듈이 다르게 둔 종류는 위 표의 승인 절차를 그대로 따른다. 처음 시작할 때는 지금 팩을 기록만 한다.
 
+  **코어 팩의 설정 파일(`agent.toml`·`module.toml`) 변경은 묻기만 한다**(issue #314). 엔진·SDK는 홈의 파일만 읽어서 팩에 새로 생긴
+  `[gates]`·모델·도구는 저절로 들어가지 않는다. `tf engine-upgrade`(주기 업그레이드 포함)가 base를 옮길 때, base 뒤로 설정 파일이 바뀐
+  설치 모듈마다 Leader에 마이그레이션 incident(`data.kind = "pack_settings"`, 차이 포함) 하나를 보낸다. 엔진은 홈을 합치거나 덮어쓰지 않는다
+  — 반영할지는 Leader·모듈이 정하고 기존 절차로 고친다.
+
   거절 메시지는 어느 조건이 모자란지와 그 티켓의 실제 값을 적는다(예: `UP-9는 report — 승인 티켓은 decision이어야 해요`). 같은 조건은 `tf <명령> --help`에도 있다.
 
 ### 2-2. 모듈 홈의 규칙 문서 — R&R · 규칙 · 목표 · 플레이북 (issue #54)

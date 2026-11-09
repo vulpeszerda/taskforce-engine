@@ -753,20 +753,21 @@ class Engine:
                 raise TFError(err + " — 재시작하지 않았어요")
             self._upgrade_marker({"from": c["installed"], "to": c["latest"], "url": c["url"], "by": actor,
                                   "base": c["base"], "commits": c["commits"], "packs": c["packs"],
-                                  "migrations": c.get("migrations")})
+                                  "migrations": c.get("migrations"), "settings": c.get("settings")})
         with self.lock, self.store.tx():
             if c["new_version"]:
                 self.store.meta_set("upgrade:previous", c["installed"])  # 되돌릴 때 쓸 이전 설치본
             if not auto:
                 self.store.meta_set("upgrade:base", c["latest"])
-        restart = None
+        restart, settings = None, []
         if c["new_version"]:  # engine.upgraded는 새 버전이 뜬 뒤에 남긴다(upgrade_started)
             restart = self.request_restart(actor, reason or f"tf {c['installed'][:7]} → {c['latest'][:7]}")
-        else:
+        else:  # base만 옮긴다 — 팩 설정 변경은 지금 묻는다(issue #314)
+            settings = self._pack_settings_tickets(c["base"], c["latest"], c.get("settings"))
             self.event("engine.upgraded", by=actor, **{k: c[k] for k in ("installed", "latest", "base", "packs")},
-                       reinstalled=False)
+                       reinstalled=False, settings_tickets=settings)
         return {"from": c["installed"], "to": c["latest"], "reinstalled": c["new_version"], "restart": restart,
-                "commits": c["commits"], "packs": c["packs"]}
+                "commits": c["commits"], "packs": c["packs"], "settings_tickets": settings}
 
     # 재시작을 넘어 이어지는 업그레이드 기록 — DB가 아니라 파일(되돌릴 때 DB를 사본으로 바꾸므로)
     def _upgrade_marker(self, m=None, remove=False):
@@ -920,12 +921,41 @@ class Engine:
         commits = m.get("commits")
         notify = commits is None or m.get("packs") != {} or m.get("migrations") != []
         ticket = self._upgraded_ticket(m) if notify and self._mod(self.cfg["leader"]) else None
+        settings = self._pack_settings_tickets(m.get("base") or m["from"], m["to"], m.get("settings")) if ticket else []
         if commits and (ticket or not notify):  # 비교하지 못했으면 base를 두어 upgrade-check가 다시 알리게 한다
             with self.store.tx():
                 self.store.meta_set("upgrade:base", m["to"])
         self.event("engine.upgraded", by=m["by"], installed=m["from"], latest=m["to"], packs=m.get("packs"),
-                   commits=commits, backup=m.get("backup"), reinstalled=True, notified=bool(ticket), ticket=ticket)
+                   commits=commits, backup=m.get("backup"), reinstalled=True, notified=bool(ticket), ticket=ticket,
+                   settings_tickets=settings)
         return m
+
+    PATCH_MAX = 3000  # 티켓 본문에 싣는 파일 하나의 차이 글자 수
+
+    def _pack_settings_tickets(self, base, to, settings):
+        """base..to 사이 코어 팩의 설정 파일(agent.toml·module.toml)이 바뀐 설치 모듈마다 Leader에 반영 여부를 묻는
+        마이그레이션 incident(data.kind = "pack_settings") 하나(issue #314). 홈은 팩과 따로 간다 — 엔진은 값을 합치거나 덮어쓰지 않는다.
+        보낸 티켓 ID 목록."""
+        if not self._mod(self.cfg["leader"]):
+            return []
+        frm, to, sent = base[:7], to[:7], []
+        for mid, files in (settings or {}).items():
+            if not self._mod(f"/{mid}"):
+                continue
+            title = f"/{mid} 코어 팩 설정({', '.join(f['file'] for f in files)})이 바뀜 — 홈에 반영할지 판단"
+            title = title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
+            diffs = "".join(f"### {f['file']}\n```diff\n" + f["patch"][:self.PATCH_MAX]
+                            + ("\n… (줄임)" if len(f["patch"]) > self.PATCH_MAX else "") + "\n```\n\n" for f in files)
+            body = (f"tf를 `{frm}`에서 `{to}`로 따라가는 사이 코어 팩 `{mid}`의 설정 파일이 바뀌었어요. /{mid}의 홈은 설치할 때 "
+                    "팩을 복사한 것이고 엔진은 홈 것만 읽어서, 이 변경은 저절로 들어가지 않아요 — 엔진은 홈을 고치지 않았어요.\n\n"
+                    f"## 할 일\n- 아래 차이를 /{mid} 홈의 같은 파일과 견주어 반영할지 정해요.\n"
+                    "- 반영하면 기존 절차로: 모듈이 홈에서 고치고(`[run]`·`[gates]`·도구 등), 계약(받는 종류·secrets)이면 승인 뒤 `update-contract`.\n"
+                    "- 홈이 일부러 다르게 둔 값이면 그대로 두고 이유를 남겨요.\n\n"
+                    f"## 바뀐 것(base `{frm}` → `{to}`)\n" + diffs)
+            sent.append(self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
+                                         {"module": mid, "reason": title, "kind": "pack_settings",
+                                          "files": [f["file"] for f in files]}))
+        return sent
 
     def _upgraded_ticket(self, m):
         commits, packs, todo = m.get("commits"), m.get("packs"), m.get("migrations")

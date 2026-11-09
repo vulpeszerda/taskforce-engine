@@ -114,6 +114,20 @@ class Upgrade(unittest.TestCase):
         self.assertEqual((u["reinstalled"], u["restart"], self.reinstalled), (False, None, []))
         self.assertFalse(self.e.upgrade_check("/DV")["pending"])  # 넘겼으니 다음엔 조용하다
 
+    def test_base_only_upgrade_asks_about_changed_settings(self):  # issue #314 — 다시 설치 없이 base만 옮길 때도
+        self.e.install("Leader")
+        self.e.install("DV")
+        self.e.upgrade_check("/DV")
+        self.inst["commit"] = self.head = NEW
+        cmp = {"commits": [], "packs": {"DV": ["agent.toml"]}, "migrations": [],
+               "settings": {"DV": [{"file": "agent.toml", "patch": "+" + "x" * 5000}]}}
+        with mock.patch.object(upgrade, "compare", lambda url, base, head: dict(cmp)):
+            u = self.e.upgrade("/DV")
+        self.assertEqual(len(u["settings_tickets"]), 1)
+        t = self.e.store.ticket(u["settings_tickets"][0])
+        self.assertEqual((t["to_addr"], json.loads(t["data"])["kind"]), ("/Leader", "pack_settings"))
+        self.assertIn("… (줄임)", t["body"])
+
     def test_upgrade_reinstalls_verifies_and_restarts(self):
         self.head = NEW
         self.e.upgrade_check("/DV")
@@ -413,6 +427,34 @@ class AutoUpgrade(unittest.TestCase):
         self.assertTrue(ev["ticket"])
         e2.upgrade_started()  # 마커가 없어졌으니 다시 보내지 않는다
         self.assertEqual(len(self.upgraded_tickets(e2)), 1)
+
+    def settings_tickets(self, e):
+        return [dict(r) for r in e.store.db.execute("SELECT id, title, body, data FROM tickets WHERE kind='incident' "
+                                                    "AND to_addr='/Leader'").fetchall()
+                if json.loads(r["data"]).get("kind") == "pack_settings"]
+
+    def test_started_asks_leader_per_module_with_changed_settings(self):  # issue #314 — 묻기만, 홈은 그대로
+        self.e.install("Leader")
+        self.e.install("DV")
+        agent = os.path.join(self.e.store.module("DV")["root"], "agent.toml")
+        with open(agent, encoding="utf-8") as f:
+            before = f.read()
+        patch = '@@ -1,2 +1,4 @@\n+[gates]\n+ops = "tools/x.py"'
+        cmp = {"commits": [{"sha": "bbbbbbb", "title": "gate (#300)"}],
+               "packs": {"DV": ["agent.toml", "MODULE.md"], "ST": ["agent.toml"]}, "migrations": [],
+               "settings": {"DV": [{"file": "agent.toml", "patch": patch}], "ST": [{"file": "agent.toml", "patch": "+x"}]}}
+        with mock.patch.object(upgrade, "compare", lambda url, base, head: dict(cmp)):
+            self.prepare_switch()
+        e2 = Engine(self.dir)
+        e2.upgrade_started()
+        t = self.settings_tickets(e2)
+        self.assertEqual(len(t), 1)  # ST는 설치되지 않았다
+        self.assertIn("/DV 코어 팩 설정(agent.toml)", t[0]["title"])
+        self.assertIn(patch, t[0]["body"])
+        self.assertEqual(json.loads(t[0]["data"])["module"], "DV")
+        with open(agent, encoding="utf-8") as f:
+            self.assertEqual(f.read(), before)  # 엔진은 홈을 고치지 않는다
+        self.assertEqual(events(e2, "engine.upgraded")[-1]["settings_tickets"], [t[0]["id"]])
 
     def test_started_without_packs_or_migrations_only_records(self):  # issue #231 — 할 일 없는 업그레이드
         self.e.install("Leader")
