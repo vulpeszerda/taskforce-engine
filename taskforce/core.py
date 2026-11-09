@@ -904,13 +904,15 @@ class Engine:
                              + (f" — DB를 사본 {os.path.basename(backup)}으로 되돌림" if restored else ""))
         return {"ok": False, "reason": err, "db_restored": restored}
 
-    def upgrade_started(self):
+    def upgrade_started(self, synced=None):
         """다시 뜬 엔진이 engine.started 뒤에 부른다 — 시험을 통과한 업그레이드면 engine.upgraded(from → to)와
         Leader에 incident(data.kind = "upgraded") 하나: 바뀐 것·이행할 일(issue #209). 팩 변경을 넘겼으니 base도 옮긴다
         — 비교하지 못했으면(옛 마커·gh 실패) 새 코드로 한 번 다시 비교하고, 그래도 못 하면 base를 두어 다시 알리게 한다(issue #213).
-        바뀐 코어 팩 파일도 이행할 일도 없으면 티켓 없이 기록(commits, notified=False)만 남긴다(issue #231)."""
+        바뀐 코어 팩 파일도 이행할 일도 없으면 티켓 없이 기록(commits, notified=False)만 남긴다(issue #231).
+        synced = sync_pack_files가 홈에 반영한 파일 — 업그레이드 티켓에 표시하고, 티켓이 없으면 따로 알린다(issue #317)."""
         m = self._upgrade_marker()
         if not m:
+            self._pack_files_ticket(synced)
             return None
         self._upgrade_marker(remove=True)
         with self.store.tx():
@@ -920,8 +922,10 @@ class Engine:
             m.update(upgrade_mod.compare(m["url"], m["base"], m["to"]))
         commits = m.get("commits")
         notify = commits is None or m.get("packs") != {} or m.get("migrations") != []
-        ticket = self._upgraded_ticket(m) if notify and self._mod(self.cfg["leader"]) else None
+        ticket = self._upgraded_ticket(m, synced or {}) if notify and self._mod(self.cfg["leader"]) else None
         settings = self._pack_settings_tickets(m.get("base") or m["from"], m["to"], m.get("settings")) if ticket else []
+        if not ticket:
+            self._pack_files_ticket(synced)
         if commits and (ticket or not notify):  # 비교하지 못했으면 base를 두어 upgrade-check가 다시 알리게 한다
             with self.store.tx():
                 self.store.meta_set("upgrade:base", m["to"])
@@ -957,16 +961,25 @@ class Engine:
                                           "files": [f["file"] for f in files]}))
         return sent
 
-    def _upgraded_ticket(self, m):
+    def _upgraded_ticket(self, m, synced=None):
         commits, packs, todo = m.get("commits"), m.get("packs"), m.get("migrations")
         frm, to = m["from"][:7], m["to"][:7]
         title = f"tf 업그레이드 {frm} → {to}" + (f"(커밋 {len(commits)}개)" if commits else "") + " — 바뀐 것·이행할 일"
         unknown = "(비교하지 못했어요 — 레포에서 직접 확인해요)\n"
+        synced = synced or {}
+
+        def pack_line(k, v):
+            done = [f for f in v if f in synced.get(k, [])]
+            rest = [f for f in v if f not in done]
+            return (f"- /{k}: " + " · ".join(([", ".join(rest)] if rest else [])
+                                             + ([f"엔진이 홈에 반영함 — {', '.join(done)}"] if done else [])) + "\n")
+        extra = [f"- /{k}: 엔진이 홈에 반영함 — {', '.join(fs)}\n" for k, fs in synced.items() if k not in (packs or {})]
         body = (f"엔진이 tf를 `{frm}`에서 `{to}`로 올리고 다시 떴어요. 이 인스턴스가 이행할 일이 있으면 기존 절차로 이행해요"
-                " — 엔진은 홈·계약을 고치지 않아요.\n\n## 이행할 일(MIGRATIONS.md 새 항목)\n"
+                " — 엔진은 팩 그대로인 홈 파일(\"엔진이 홈에 반영함\")만 고쳤어요(issue #317).\n\n## 이행할 일(MIGRATIONS.md 새 항목)\n"
                 + (unknown if todo is None else "".join(f"- {t}\n" for t in todo) or "없음\n")
                 + "\n## 바뀐 코어 팩 파일\n"
-                + (unknown if packs is None else "".join(f"- /{k}: {', '.join(v)}\n" for k, v in packs.items()) or "없음\n")
+                + ((unknown + "".join(extra)) if packs is None
+                   else "".join(pack_line(k, v) for k, v in packs.items()) + "".join(extra) or "없음\n")
                 + "\n## 커밋\n"
                 + (unknown if commits is None else "".join(f"- `{c['sha']}` {c['title']}\n" for c in commits))
                 + ("" if commits is not None else "\n비교 시작점(base)은 옮기지 않았어요 — 다음 업그레이드 확인이 다시 비교해요.\n")
@@ -1081,6 +1094,68 @@ class Engine:
                                  {"module": ", ".join(applied), "reason": title, "kind": "pack_contract"},
                                  fyi=True)  # 이미 반영했다는 알림(issue #258)
         return applied
+
+    # R&R은 승인 절차, 계약은 sync_pack_contracts, 설정(agent.toml·module.toml)은 pack_settings incident(issue #314)
+    PACK_FILES_SKIP = {"CHARTER.md", "schemas", *upgrade_mod.SETTINGS}
+
+    def sync_pack_files(self):
+        """엔진 시작 때 — 코어 팩에서 바뀐 계약 밖 파일(MODULE.md·skills·스크립트 등)을 팩 그대로 쓰던 홈에 복사한다(issue #317).
+        모듈마다 지난번에 본 팩 파일의 해시(meta pack_files:<ID>)와 지금 팩을 비교해, 팩이 바꾼 파일 가운데 홈 파일이
+        지난 팩과 같은 것(모듈이 고치지 않음)만 덮어쓴다. CHARTER.md·schemas/·agent.toml·module.toml, 새로 생기거나 빠진 파일,
+        모듈이 고친 파일은 건드리지 않는다(기존 절차). 처음에는 지금 팩을 기록만 한다. {모듈: [파일]}을 돌려준다."""
+        applied = {}
+        for m in self.store.modules():
+            mid, src = m["id"], os.path.join(self.PACKS_DIR, m["id"])
+            if not os.path.isdir(src):
+                continue
+            now = self._file_hashes(src)
+            base = self.store.meta_get(f"pack_files:{mid}")
+            if base == now:
+                continue
+            with self.store.tx():
+                self.store.meta_set(f"pack_files:{mid}", now)
+            if base is None:
+                continue
+            files = sorted(f for f, h in now.items() if base.get(f) not in (None, h)
+                           and self._file_hash(os.path.join(m["root"], f)) == base[f])
+            for f in files:
+                shutil.copy2(os.path.join(src, f), os.path.join(m["root"], f))
+            if files:
+                self.event("module.pack_files_updated", module=mid, by="@engine", files=files)
+                applied[mid] = files
+        return applied
+
+    @classmethod
+    def _file_hashes(cls, root):
+        out = {}
+        for d, dirs, names in os.walk(root):
+            rel = os.path.relpath(d, root)
+            dirs[:] = [x for x in dirs if x not in ("__pycache__", ".git") and not (rel == "." and x in cls.PACK_FILES_SKIP)]
+            for n in names:
+                f = os.path.normpath(os.path.join(rel, n))
+                if f not in cls.PACK_FILES_SKIP and not n.endswith(".pyc"):
+                    out[f] = cls._file_hash(os.path.join(d, n))
+        return out
+
+    @staticmethod
+    def _file_hash(path):
+        try:
+            with open(path, "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()
+        except OSError:
+            return None
+
+    def _pack_files_ticket(self, synced):
+        """업그레이드 티켓이 없을 때 자동 반영한 팩 파일을 Leader에 알린다(issue #317, 알림)."""
+        if not synced or not self._mod(self.cfg["leader"]):
+            return None
+        title = f"코어 팩에서 바뀐 파일을 모듈 {len(synced)}개 홈에 반영했다"
+        body = ("tf의 코어 팩이 아래 파일을 바꿨고, 모듈 홈의 그 파일은 지난 팩 그대로였어요(모듈이 고치지 않음). "
+                "엔진이 새 팩 내용으로 덮어썼어요 — 홈에 반영하라는 improve는 필요 없어요(issue #317).\n\n"
+                + "".join(f"- /{mid}: {', '.join(fs)}\n" for mid, fs in synced.items())
+                + "\n모듈이 고친 파일, 새로 생긴 파일, CHARTER.md·schemas/·agent.toml·module.toml은 반영하지 않았어요 — 필요하면 기존 절차로 해요.\n")
+        return self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
+                                {"module": ", ".join(synced), "reason": title, "kind": "pack_files"}, fyi=True)
 
     @staticmethod
     def _schema_paths(root):

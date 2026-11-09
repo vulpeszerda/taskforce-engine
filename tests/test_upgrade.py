@@ -456,6 +456,33 @@ class AutoUpgrade(unittest.TestCase):
             self.assertEqual(f.read(), before)  # 엔진은 홈을 고치지 않는다
         self.assertEqual(events(e2, "engine.upgraded")[-1]["settings_tickets"], [t[0]["id"]])
 
+    def test_started_marks_pack_files_engine_applied(self):  # issue #317
+        self.e.install("Leader")
+        cmp = {"commits": [{"sha": "bbbbbbb", "title": "고침"}], "packs": {"DV": ["MODULE.md", "tools/x.py"]},
+               "migrations": []}
+        with mock.patch.object(upgrade, "compare", lambda url, base, head: dict(cmp)):
+            self.prepare_switch()
+        with mock.patch.object(upgrade, "verify", lambda project: None):
+            self.e.upgrade_switch()
+        e2 = Engine(self.dir)
+        e2.upgrade_started({"DV": ["MODULE.md"], "AU": ["skills/a/SKILL.md"]})
+        t, = self.upgraded_tickets(e2)
+        self.assertIn("/DV: tools/x.py · 엔진이 홈에 반영함 — MODULE.md", t["body"])
+        self.assertIn("/AU: 엔진이 홈에 반영함 — skills/a/SKILL.md", t["body"])
+        kinds = [json.loads(r["data"]).get("kind") for r in e2.store.db.execute(
+            "SELECT data FROM tickets WHERE kind='incident'").fetchall()]
+        self.assertNotIn("pack_files", kinds)  # 업그레이드 티켓에 적었으니 따로 알리지 않는다
+
+    def test_started_without_upgrade_notifies_pack_files(self):  # issue #317 — 업그레이드 티켓이 없을 때
+        self.e.install("Leader")
+        self.e.upgrade_started({"LN": ["MODULE.md"]})
+        t, = [r for r in self.e.store.db.execute("SELECT id, data FROM tickets WHERE kind='incident'").fetchall()
+              if json.loads(r["data"]).get("kind") == "pack_files"]
+        self.assertIn("/LN: MODULE.md", self.e.store.ticket_full(t["id"])["body"])
+        self.e.upgrade_started({})
+        self.assertEqual(len([r for r in self.e.store.db.execute("SELECT data FROM tickets WHERE kind='incident'")
+                              if json.loads(r["data"]).get("kind") == "pack_files"]), 1)
+
     def test_started_without_packs_or_migrations_only_records(self):  # issue #231 — 할 일 없는 업그레이드
         self.e.install("Leader")
         commits = [{"sha": "bbbbbbb", "title": "고침 (#229)"}]

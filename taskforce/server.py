@@ -202,7 +202,8 @@ class Service:
             self.e.clear_restart()
         self.e.event("engine.started", layer=self.e.cfg["layer"], hooks=len(self.e.hooks.specs) if self.e.hooks else 0,
                      **({"by": prev["by"], "reason": prev["reason"]} if prev else {}))
-        self.e.upgrade_started()  # 업그레이드 재시작이었으면 engine.upgraded(issue #122)
+        synced = self.e.sync_pack_files()  # 코어 팩이 바꾼 파일을 팩 그대로인 홈에 반영(issue #317)
+        self.e.upgrade_started(synced)  # 업그레이드 재시작이었으면 engine.upgraded(issue #122)
         self.e.revive_quota_drops()  # 사용량 한도를 실패로 세어 포기한 티켓을 한 번 되돌린다(issue #238)
         self.e.sync_pack_contracts()  # 코어 팩이 바꾼 받는 형식을 팩 그대로 쓰던 모듈에 반영(issue #221)
         self.e.check_schemas()  # 받는 형식 안 적힌 모듈이 있으면 Leader에 incident(issue #206)

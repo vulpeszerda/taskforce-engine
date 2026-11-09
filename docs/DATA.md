@@ -113,6 +113,7 @@
 | `module.registered` · `module.installed` · `module.deactivated` | module · version (pack · replaced · schema_warnings) |
 | `module.paused` · `module.resumed` | module · by · reason |
 | `module.refreshed` · `module.contract_drift` · `module.contract_updated` · `module.upgraded` | module · (fields · by · reason · approval · schema_warnings) |
+| `module.pack_files_updated` | module · files · by — 코어 팩이 바꾼 파일을 팩 그대로인 홈에 덮어씀(issue #317) |
 | `attachment.stored` | ref · size · by · new (내용은 싣지 않음) |
 | `rules.inherited` | chars |
 | `engine.started` · `engine.stopped` · `engine.restart_requested` · `engine.restarting` | (layer · hooks · by · reason · signal) |
