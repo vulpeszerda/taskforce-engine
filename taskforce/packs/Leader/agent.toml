@@ -4,3 +4,9 @@
 report = "sonnet"     # 보고를 읽고 할 일이 있나 판단해 다음 티켓을 보낸다
 incident = "sonnet"   # 사건을 읽고 분류해 맡긴다
 decision = "sonnet"   # 위임 범위 안 결정 요청을 읽고 판정한다
+
+# 사전 확인 — 할 일 없는 날엔 정기 일정을 claude 없이 끝낸다(issue #310). {packs} = 설치된 tf의 코어 팩 경로(issue #263)
+[gates]
+sweep = ["python3", "{packs}/Leader/tools/timer-gate.py"]
+daily-report = ["python3", "{packs}/Leader/tools/timer-gate.py"]
+usage-report = ["python3", "{packs}/Leader/tools/timer-gate.py"]
