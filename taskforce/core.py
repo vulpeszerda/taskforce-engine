@@ -2355,7 +2355,7 @@ class Engine:
     def usage_report(self, actor, since=None, until=None, limit=200):
         """티켓별 사용량(issue #255) — 기간(since ≤ at < until) 안에 끝난 실행(run.ended)의 usage를 처리한 첫 티켓
         (summary.handled)별로 합한다. 티켓이 없는 실행은 (모듈, ticket = null)로. 권한은 observe와 같다.
-        tickets는 비용이 큰 순서로 limit개, total은 전체 합과 도구별 합(usage.tools)·가장 큰 도구 결과."""
+        tickets는 비용이 큰 순서로 limit개, total은 전체 합과 도구별 합(usage.tools)·가장 큰 도구 결과·backend(에이전트 CLI)별 합."""
         if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
             raise TFError("관찰 기록은 그 층의 Leader·AU만 볼 수 있어요")
 
@@ -2376,7 +2376,7 @@ class Engine:
                     s["calls"] += num(t.get("calls"))
                     s["added_tokens"] += num(t.get("added_tokens"))
 
-        groups, total, largest = {}, zero(), []
+        groups, total, largest, backends = {}, zero(), [], {}
         end = _iso_ts(until, "--until") if until else None
         for ev in self.observe(actor, since, limit=10 ** 9, type_prefix="run.ended"):
             if end is not None and _ev_ts(ev) >= end:
@@ -2395,6 +2395,8 @@ class Engine:
             failed = ev.get("exit_code") != 0
             add(g, u, failed)
             add(total, u, failed)
+            b = s.get("backend") or u.get("agent") or "claude"  # 어느 에이전트 CLI가 썼나(issue #320) — 옛 요약은 claude
+            add(backends.setdefault(str(b), zero()), u, failed)
             for r in u.get("largest_results") if isinstance(u.get("largest_results"), list) else []:
                 if isinstance(r, dict):
                     largest.append({**r, "ticket": tid})
@@ -2406,7 +2408,8 @@ class Engine:
 
         out = sorted((tidy(g) for g in groups.values()), key=lambda g: (-g["cost_usd"], -g["turns"], str(g["ticket"])))
         largest.sort(key=lambda r: -num(r.get("chars")))
-        return {"since": since, "until": until, "total": {**tidy(total), "tickets": len(out), "largest_results": largest[:10]},
+        return {"since": since, "until": until, "total": {**tidy(total), "tickets": len(out), "largest_results": largest[:10],
+                                                          "backends": {k: tidy(v) for k, v in sorted(backends.items())}},
                 "tickets": out[:int(limit)]}
 
     def has_work(self, mid):

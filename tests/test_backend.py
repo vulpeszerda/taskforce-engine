@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from taskforce.sdk import agent_module, codex, grok, opencode
+from taskforce.sdk import agent_module, codex, grok, kimi, opencode
 from taskforce.sdk.claude import AgentResult
 
 from helpers import script
@@ -188,21 +188,54 @@ class Opencode(Cli, unittest.TestCase):
         self.assertEqual(os.listdir(self.dir).count("opencode.json"), 0)
         self.assertEqual(self.env["OPENCODE_DISABLE_CLAUDE_CODE"], "1")
 
+    def test_allowed_tools_become_permission(self):  # issue #320
+        self.run_cli([json.dumps({"type": "text", "part": {"text": "네"}})],
+                     allowed_tools=["Bash(tf:*)", "Bash(gh issue:*)", "Bash(/x/pip install -q y)", "Read", "Agent"])
+        conf = json.loads(self.env["OPENCODE_CONFIG_CONTENT"])["permission"]
+        self.assertEqual(conf["bash"], {"*": "deny", "tf *": "allow", "gh issue *": "allow", "/x/pip install -q y": "allow"})
+        self.assertEqual((conf["edit"], conf["webfetch"]), ("deny", "deny"))  # Write·Edit·WebFetch가 없다
+        self.assertEqual(opencode.permission(["Bash", "Edit", "WebFetch"]),
+                         {"bash": {"*": "allow"}, "edit": "allow", "webfetch": "allow"})
+
+
+class Kimi(Cli, unittest.TestCase):
+    mod, name = kimi, "kimi"
+
+    def test_args_and_result(self):
+        lines = [json.dumps({"role": "user", "content": "일해"}), "로그 줄",
+                 json.dumps({"role": "assistant", "content": [{"type": "text", "text": "끝냈"}, {"type": "text", "text": "어요"}]}),
+                 json.dumps({"usage": {"prompt_tokens": 10, "completion_tokens": 3}})]
+        res, args = self.run_cli(lines, system_prompt="역할", model="kimi-k2", skills_dir="/h/skills")
+        self.assertEqual(args, ["-p", "역할\n\n---\n\n일해", "--auto", "--output-format", "stream-json", "-m", "kimi-k2",
+                                "--skills-dir", "/h/skills"])
+        self.assertTrue(res.ok)
+        self.assertEqual(res.text, "끝냈어요")
+        self.assertEqual(res.usage, {"agent": "kimi", "input_tokens": 10, "output_tokens": 3, "cost_usd": None, "turns": 1})
+
+    def test_no_model_no_skills(self):
+        res, args = self.run_cli([json.dumps({"role": "assistant", "content": "네"})])
+        self.assertEqual(args, ["-p", "일해", "--auto", "--output-format", "stream-json"])
+        self.assertEqual((res.text, res.usage), ("네", {"agent": "kimi"}))
+
 
 class Choose(unittest.TestCase):
-    def run_main(self, toml, skills=False, env=None):
+    def run_main(self, toml, skills=False, env=None, kind="build"):
         root = tempfile.mkdtemp()
         with open(os.path.join(root, "agent.toml"), "w") as f:
             f.write(toml)
         if skills:
-            os.makedirs(os.path.join(root, "skills"))
-        FakeClient.ticket = {"id": "B-1", "kind": "build", "title": "t", "data": {}}
+            os.makedirs(os.path.join(root, "skills", "deploy"))
+            with open(os.path.join(root, "skills", "deploy", "SKILL.md"), "w") as f:
+                f.write("---\nname: deploy\ndescription: 배포할 때 쓴다\n---\n\n# 배포\n스킬본문XYZ\n")
+        FakeClient.ticket = {"id": "B-1", "kind": kind, "title": "t", "data": {}}
         FakeClient.calls = []
         seen = []
+        self.kw = {}
 
         def agent(name):
             def run(prompt, **kw):
                 seen.append((name, kw["model"]))
+                self.kw = kw
                 return AgentResult(ok=True, text="끝")
             return run
         out = io.StringIO()
@@ -211,8 +244,10 @@ class Choose(unittest.TestCase):
                 mock.patch.object(agent_module, "run_agent", agent("claude")), \
                 mock.patch.object(grok, "run_agent", agent("grok")), \
                 mock.patch.object(codex, "run_agent", agent("codex")), \
+                mock.patch.object(kimi, "run_agent", agent("kimi")), \
                 mock.patch.object(opencode, "run_agent", agent("opencode")), redirect_stdout(out):
             code = agent_module.main()
+        self.root = root
         return code, seen, json.loads(out.getvalue().splitlines()[-1])
 
     def test_default_is_claude(self):
@@ -233,18 +268,47 @@ class Choose(unittest.TestCase):
         self.assertIn(words, summary["error"])
 
     def test_unknown_backend(self):
-        self.assert_fails_before_claim('backend = "gpt"\n', "고를 수 있는 값: claude, grok, codex, opencode")
+        self.assert_fails_before_claim('backend = "gpt"\n', "고를 수 있는 값: claude, grok, codex, opencode, kimi")
+        self.assert_fails_before_claim('[backends]\nreport = "gpt"\n', "'gpt'는 모르는 값")
 
-    def test_grok_only_default_tools(self):
+    def test_allowed_tools_only_where_they_map(self):  # issue #320 — opencode는 permission으로 옮긴다
+        for b in ("grok", "codex", "kimi"):
+            self.assert_fails_before_claim(f'backend = "{b}"\nallowed_tools = ["Read"]\n', "allowed_tools(명령 허용 목록)")
+        self.assert_fails_before_claim('allowed_tools = ["Read"]\n[backends]\nreport = "codex"\n', "codex 백엔드는")
+        code, seen, _ = self.run_main('backend = "opencode"\nallowed_tools = ["Read"]\ntools = ["Read"]\n')
+        self.assertEqual((code, seen), (0, [("opencode", None)]))
+        self.assertEqual(self.kw["allowed_tools"], ["Read"])
+        for b in ("grok", "codex", "kimi"):  # tools(claude에 보일 도구)는 막지 않고 쓰지 않는다
+            self.assertEqual(self.run_main(f'backend = "{b}"\ntools = ["Read"]\n')[0], 0)
+
+    def test_skills(self):  # issue #320 — kimi는 --skills-dir, 나머지는 시스템 프롬프트 끝 목록
         for b in ("grok", "codex", "opencode"):
-            self.assert_fails_before_claim(f'backend = "{b}"\nallowed_tools = ["Read"]\n', "기본 도구만")
-            self.assert_fails_before_claim(f'backend = "{b}"\ntools = ["Read"]\n', "기본 도구만")
-            self.assert_fails_before_claim(f'backend = "{b}"\n', "기본 도구만", skills=True)
+            code, _, _ = self.run_main(f'backend = "{b}"\n', skills=True)
+            self.assertEqual(code, 0)
+            self.assertIn("## 스킬", self.kw["system_prompt"])
+            self.assertIn("- deploy: 배포할 때 쓴다 (`skills/deploy/SKILL.md`)", self.kw["system_prompt"])
+            self.assertNotIn("스킬본문XYZ", self.kw["system_prompt"])  # 본문은 쓸 때 읽는다
+        self.run_main('backend = "kimi"\n', skills=True)
+        self.assertEqual(self.kw["skills_dir"], os.path.join(self.root, "skills"))
+        self.assertNotIn("## 스킬", self.kw["system_prompt"])
+        self.run_main('backend = "kimi"\n')
+        self.assertIsNone(self.kw["skills_dir"])
+        self.run_main('backend = "codex"\n')
+        self.assertNotIn("## 스킬", self.kw["system_prompt"])
 
-    def test_codex_opencode_chosen(self):
-        for b in ("codex", "opencode"):
-            code, seen, _ = self.run_main(f'backend = "{b}"\n', env={"TF_AGENT_MODEL": "sonnet"})
-            self.assertEqual((code, seen), (0, [(b, None)]))
+    def test_backends_per_kind(self):  # issue #320 — 종류별 backend, model은 기본 backend의 것
+        toml = 'model = "opus"\n[backends]\nreport = "kimi"\n[models]\naudit = "gpt-5"\n'
+        code, seen, summary = self.run_main(toml, kind="report", env={"TF_AGENT_MODEL": "sonnet"})
+        self.assertEqual((code, seen, summary["backend"]), (0, [("kimi", None)], "kimi"))
+        _, seen, summary = self.run_main(toml, kind="build")
+        self.assertEqual((seen, summary["backend"]), ([("claude", "opus")], "claude"))
+        _, seen, _ = self.run_main(toml.replace('audit = "gpt-5"', 'report = "k2"'), kind="report")
+        self.assertEqual(seen, [("kimi", "k2")])
+
+    def test_codex_opencode_kimi_chosen(self):
+        for b in ("codex", "opencode", "kimi"):
+            code, seen, summary = self.run_main(f'backend = "{b}"\n', env={"TF_AGENT_MODEL": "sonnet"})
+            self.assertEqual((code, seen, summary["backend"]), (0, [(b, None)], b))
 
 
 if __name__ == "__main__":
