@@ -250,6 +250,31 @@ class Contract(unittest.TestCase):
         self.assertEqual(self.e.sync_pack_contracts(), {})        # 모듈의 고침을 덮지 않는다
         self.assertEqual(self.e.store.module("SG")["manifest"]["accepts"]["gone"], old)
 
+    def test_start_applies_unmodified_pack_files(self):  # issue #317
+        import shutil
+        import tempfile
+        packs = tempfile.mkdtemp(prefix="tf-packs-")
+        self.e.PACKS_DIR = packs
+        pack, _ = module(packs, "SG", ["sig"])
+        for f in ("MODULE.md", "skills/a/SKILL.md", "tools/own.py", "CHARTER.md", "notes/x.md"):
+            self._write(pack, f, "old\n")
+        self.e.install(pack)
+        shutil.move(pack, os.path.join(packs, "SG"))
+        pack, home = os.path.join(packs, "SG"), self.e.home("SG")
+        self.assertEqual(self.e.sync_pack_files(), {})              # 처음에는 지금 팩을 기록만 한다
+        self._write(home, "tools/own.py", "mine\n")                  # 모듈이 고친 파일
+        os.remove(os.path.join(home, "notes/x.md"))                  # 모듈이 지운 파일
+        for f in ("MODULE.md", "skills/a/SKILL.md", "tools/own.py", "CHARTER.md", "notes/x.md", "tools/new.py"):
+            self._write(pack, f, "new\n")
+        with open(os.path.join(pack, "agent.toml"), "a") as f:   # 설정은 pack_settings가 묻는다(issue #314)
+            f.write("\n# new\n")
+        self.assertEqual(self.e.sync_pack_files(), {"SG": ["MODULE.md", "skills/a/SKILL.md"]})
+        read = lambda f: open(os.path.join(home, f)).read()  # noqa: E731
+        self.assertEqual([read(f) for f in ("MODULE.md", "skills/a/SKILL.md", "tools/own.py", "CHARTER.md")],
+                         ["new\n", "new\n", "mine\n", "old\n"])
+        self.assertFalse(os.path.exists(os.path.join(home, "notes/x.md")) or os.path.exists(os.path.join(home, "tools/new.py")))
+        self.assertEqual(self.e.sync_pack_files(), {})              # 같은 팩이면 다시 하지 않는다
+
     # --- 설치된 모듈의 코드 갱신(issue #26) ---
     def _write(self, base, rel, text):
         p = os.path.join(base, rel)
