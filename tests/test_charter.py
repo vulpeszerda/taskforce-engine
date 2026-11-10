@@ -174,6 +174,29 @@ class Guard(Base):
         self.e.refresh("ST")
         self.assertEqual(len(self.drift_incidents()), 1)
 
+    def test_open_upgrade_incident_skips_charter_incident_when_home_matches_pack(self):
+        """업그레이드로 코어 팩 R&R이 바뀌어 홈을 팩대로 맞춘 경우 — 업그레이드 incident가 열려 있으면 따로 묻지 않는다.
+        홈이 팩과도 다르면 그대로 알리고, 업그레이드 incident가 닫히면 다음 깨어남 때 알린다(issue #334)."""
+        packs = os.path.join(self.dir, "core-packs")
+        new = "미션: 기록과 회상을 맡는다."
+        write(packs, "ST/CHARTER.md", new)
+        self.e.PACKS_DIR = packs
+        up = self.e.engine_send("@engine", "/Leader", "incident", "tf 업그레이드 — 바뀐 것·이행할 일", "본문",
+                                {"module": "@engine", "reason": "tf 업그레이드", "kind": "upgraded"})
+        write(self.home, "CHARTER.md", new)
+        self.e.refresh("ST")
+        self.assertEqual([x["id"] for x in self.drift_incidents()], [up])
+        self.assertEqual(len(self.events("module.charter_drift")), 1)
+        write(self.home, "CHARTER.md", new + "\n모듈이 따로 고침")
+        self.e.refresh("ST")
+        self.assertEqual(len(self.drift_incidents()), 2)
+
+    def test_upgraded_ticket_keeps_hashes_out_of_title(self):
+        tid = self.e._upgraded_ticket({"from": "a" * 40, "to": "b" * 40, "commits": [], "packs": {}, "migrations": []})
+        t = self.e.get("/Leader", tid)
+        self.assertNotIn("aaaaaaa", t["title"] + t["body"].split("## 확인")[0])
+        self.assertIn("`aaaaaaa`", t["body"].split("## 확인")[1])
+
     def test_open_decision_skips_contract_incident(self):
         with open(os.path.join(self.home, "module.toml"), "a", encoding="utf-8") as f:
             f.write('\n[[accepts]]\nkind = "recall"\n')

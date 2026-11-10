@@ -561,8 +561,14 @@ class Engine:
     def _approval_open(self, mid, action, text=None):
         """그 모듈의 승인 흐름이 열려 있나 — data.module이 그 모듈인 열린 decision, 또는 등록을 기다리는 열린
         등록 담당 ops(action, target = 그 모듈). 열려 있으면 drift incident는 헛알림이다(issue #191).
-        R&R(text = 홈 CHARTER.md)은 지금 홈 내용을 승인한 done decision도 열림으로 본다 — 승인 뒤 등록 전 틈(issue #296)."""
+        R&R(text = 홈 CHARTER.md)은 지금 홈 내용을 승인한 done decision도 열림으로 본다 — 승인 뒤 등록 전 틈(issue #296).
+        홈이 코어 팩의 CHARTER.md와 같고 업그레이드 incident가 열려 있어도 열림 — 그 incident가 이미 알렸다(issue #334)."""
         if text is not None:
+            if text and text == self._read(os.path.join(self.PACKS_DIR, mid, self.CHARTER)) and any(
+                    json.loads(r["data"] or "{}").get("kind") == "upgraded"
+                    for r in self.store.db.execute("SELECT data FROM tickets WHERE from_addr='@engine' AND kind='incident' "
+                                                   "AND status NOT IN ('done','dropped','cancelled')").fetchall()):
+                return True
             for r in self.store.db.execute("SELECT id FROM tickets WHERE kind='decision' AND status='done' "
                                            "AND data LIKE '%\"charter\"%'").fetchall():
                 try:
@@ -992,7 +998,8 @@ class Engine:
     def _upgraded_ticket(self, m, synced=None):
         commits, packs, todo = m.get("commits"), m.get("packs"), m.get("migrations")
         frm, to = m["from"][:7], m["to"][:7]
-        title = f"tf 업그레이드 {frm} → {to}" + (f"(커밋 {len(commits)}개)" if commits else "") + " — 바뀐 것·이행할 일"
+        # 해시는 `## 확인`에만 — 요약 문장을 그대로 옮겨도 글쓰기 기준을 지키게(issue #334)
+        title = "tf 업그레이드" + (f"(커밋 {len(commits)}개)" if commits else "") + " — 바뀐 것·이행할 일"
         unknown = "(비교하지 못했어요 — 레포에서 직접 확인해요)\n"
         synced = synced or {}
 
@@ -1002,7 +1009,7 @@ class Engine:
             return (f"- /{k}: " + " · ".join(([", ".join(rest)] if rest else [])
                                              + ([f"엔진이 홈에 반영함 — {', '.join(done)}"] if done else [])) + "\n")
         extra = [f"- /{k}: 엔진이 홈에 반영함 — {', '.join(fs)}\n" for k, fs in synced.items() if k not in (packs or {})]
-        body = (f"엔진이 tf를 `{frm}`에서 `{to}`로 올리고 다시 떴어요. 이 인스턴스가 이행할 일이 있으면 기존 절차로 이행해요"
+        body = ("엔진이 tf를 새 버전으로 올리고 다시 떴어요. 이 인스턴스가 이행할 일이 있으면 기존 절차로 이행해요"
                 " — 엔진은 팩 그대로인 홈 파일(\"엔진이 홈에 반영함\")만 고쳤어요(issue #317).\n\n## 이행할 일(MIGRATIONS.md 새 항목)\n"
                 + (unknown if todo is None else "".join(f"- {t}\n" for t in todo) or "없음\n")
                 + "\n## 바뀐 코어 팩 파일\n"
