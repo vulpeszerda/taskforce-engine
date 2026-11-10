@@ -33,11 +33,14 @@ sleep 600
 class Daemon(unittest.TestCase):
     def setUp(self):
         self.dir, _ = project()
-        cfg = os.path.join(self.dir, ".taskforce", "config.toml")
-        with open(cfg) as f:
-            text = f.read().replace('alive_interval = "60s"', 'alive_interval = "1s"').replace("alive_misses = 3", "alive_misses = 1")
-        with open(cfg, "w") as f:
-            f.write(text)
+        # 생존 확인 창을 1초로 줄이는 건 끊김을 보는 시험에서만 — W는 wait(timeout=1)마다 신호를 보내 간격이 1초를 넘을 수 있어
+        # 부하 때 산 daemon도 잃은 것으로 보고 다시 띄운다(issue #323)
+        if self._testMethodName == "test_silent_daemon_is_lost_then_paused":
+            cfg = os.path.join(self.dir, ".taskforce", "config.toml")
+            with open(cfg) as f:
+                text = f.read().replace('alive_interval = "60s"', 'alive_interval = "1s"').replace("alive_misses = 3", "alive_misses = 1")
+            with open(cfg, "w") as f:
+                f.write(text)
         self.e = Engine(self.dir)
         md, mp = module(self.dir, "W", ["job"], mode="daemon")
         script(md, "run", WORKER)
