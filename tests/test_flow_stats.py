@@ -98,6 +98,22 @@ class FlowStats(unittest.TestCase):
         # 모듈별 시스템 프롬프트 크기의 기간 첫 값·마지막 값 — 값이 없는 실행은 건너뛴다(issue #205)
         self.assertEqual(r["prompt_chars"], {"/ST": {"first": 100, "last": 150}})
 
+    def test_text_sizes(self):
+        """지금의 층 규칙·모듈 홈 글 크기와 tf 코드 줄 수 — 다른 홈을 못 읽는 AU·Leader가 기준선과 견준다(issue #342)."""
+        with open(os.path.join(self.e.dir, "rules.md"), "w", encoding="utf-8") as f:
+            f.write("규칙 다섯\n")
+        st = self.e.store.module("ST")["root"]
+        os.makedirs(os.path.join(st, "skills", "a"))
+        for rel, text in (("RULES.md", "abc"), ("MODULE.md", "12345"), ("skills/a/SKILL.md", "xy")):
+            with open(os.path.join(st, rel), "w", encoding="utf-8") as f:
+                f.write(text)
+        s = self.e.flow_stats("/Leader")["sizes"]
+        self.assertEqual(s["rules"], {"inherited": 0, "local": 5})
+        self.assertEqual(s["modules"]["/ST"], {"CHARTER.md": 0, "RULES.md": 3, "GOALS.md": 0, "MODULE.md": 5,
+                                               "prompt": 8, "skills": 2})
+        self.assertNotIn("/AU", s["modules"])  # 홈 글이 없는 모듈은 뺀다
+        self.assertGreater(s["code_lines"], 1000)
+
     def test_claude_usage_fields(self):
         """claude CLI 결과에서 cache_creation과 모델별 몫(modelUsage)을 옮긴다(issue #195)."""
         res = AgentResult()

@@ -6,7 +6,7 @@ description: "정기 audit 티켓(@timer)을 처리할 때 쓴다 — gate.outpu
 # 정기 audit
 
 최근 티켓 흐름과 모듈 목록(`tf dir`), 지난 감사 뒤의 규칙 체계 사건을 보고 감사한다(묻는 질문 1~7 — 6·7번은 스킬 rules-and-prompt-check,
-7번의 `prompt_chars`는 감사 기록에 남겨 다음과 견준다). 요청자가 없으므로 결과는 /Leader에 report로 보낸다.
+7번의 `sizes`·줄임:더함 비율은 감사 기록에 남기고, 크기는 고정 기준선 `notes/prompt-baseline.json`과 견준다). 요청자가 없으므로 결과는 /Leader에 report로 보낸다.
 
 ## 1. 먼저 새 근거 확인
 지난 감사 뒤 사건 티켓(`@timer`와 AU 자신이 보낸 것 빼고)·`module.*` 사건(`module.backoff`·`backoff_ended` 빼고)·실패한 실행(`run.ended`의 `exit_code`가 0도 75(일시 실패)도 아님)이

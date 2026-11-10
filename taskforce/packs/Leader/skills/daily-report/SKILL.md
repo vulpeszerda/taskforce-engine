@@ -17,8 +17,9 @@ description: "매일 daily-report 티켓을 처리할 때 쓴다 — 모을 항�
 | tf 버전이 바뀌었거나 업그레이드가 실패했으면 한 줄 — "tf 버전 a → b" 또는 "tf a → b 실패: 이유(되돌림 여부)", 앞 7자 | `tf observe --type engine.upgrade --since <since>`의 `engine.upgraded`·`engine.upgrade_failed` |
 | DV가 done 한 머지 — 한 줄씩(DV는 할 일이 없는 머지를 report하지 않는다) | `tf observe --type ticket.transition --since <since>`에서 by=/DV인 done |
 | 팩 형식 자동 반영(`pack_contract` incident)·notes/에 "정기 보고에 넣기"로 적어 둔 것 | notes/ |
+| **순 복잡도 추세** — 층 규칙 글자 수 · 모듈별 `prompt`(홈 글 합) · tf 코드 줄 수: 오늘 값과 첫 기록·7일 전 대비 증감. 매일 `{at, sizes}` 한 줄을 `notes/complexity.jsonl`에 더하고 거기서 견준다(issue #342) | `tf observe --stats`를 파일로 받아 `jq -c '.sizes'` |
 
 ## 쓰는 모양
 - title 예: "오늘 12건 처리, 사람 결정 1건 대기 — tf issue 판정 기준 변경"
-- body: `## 처리한 일` · `## 막힌 일` · `## 결정 대기` · `## 내가 내린 결정` · `## R&R·규칙 변경` · 맨 끝 `## 확인`
+- body: `## 처리한 일` · `## 막힌 일` · `## 결정 대기` · `## 내가 내린 결정` · `## R&R·규칙 변경` · `## 순 복잡도` · 맨 끝 `## 확인`
 - HTML 보고서·공유 링크는 층 규칙의 "사람(@up)에게 가는 보고 형식"을 따른다.

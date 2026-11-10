@@ -141,6 +141,9 @@
   `groups`는 `run_min`이 큰 순서, `total`은 받은 수·run_min·거절·usage 합계.
   `prompt_chars`는 모듈별(`/ID`) 시스템 프롬프트 글자 수의 기간 첫 값·마지막 값(`{"first","last"}`) — 실행 요약에 `prompt_chars`를 남긴 실행만 센다.
   모듈 규칙·플레이북이 한 줄 더하기로 자라는지 AU가 정기 감사에서 본다(issue #205).
+  `sizes`는 기간과 상관없이 지금의 글 크기(issue #342) — `rules`(층 규칙 글자 수: `inherited`·`local`), `modules`(모듈별 홈 글 글자 수:
+  `CHARTER.md` 등록본·`RULES.md`·`GOALS.md`·`MODULE.md`, 그 합 `prompt`, `skills/*/SKILL.md` 합 `skills` — 글이 없는 모듈은 뺀다),
+  `code_lines`(설치된 tf 패키지의 `.py` 줄 수). 모듈은 서로의 홈을 못 읽으니 AU·Leader는 이 값을 고정 기준선·절대 상한과 견준다.
 - **티켓별 사용량**(issue #255): `tf observe --usage [--since ISO] [--until ISO] [--limit N]`(Leader·AU, API `usage(since?, until?, limit?)`)는
   기간 안에 끝난 실행(`run.ended`)의 `usage`를 처리한 첫 티켓(`summary.handled`)별로 합한다(티켓 없는 실행은 모듈별, `ticket` = `null`).
   `tickets[]`는 `cost_usd`가 큰 순서로 N개(기본 200) — `ticket`·`to`·`kind`·`title`·`trace`·`runs`·`failed_runs`·토큰 칸·`cost_usd`·`turns`·`tools`.
