@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import threading
 import time
+from collections import deque
 import tomllib
 
 from . import cron
@@ -32,6 +33,11 @@ SHOWN_NOTE = "요청 쪽 note를 주인에게 보여 줌"  # 이 system note 앞
 PROGRESS_MAX = 200  # progress 한 줄 최대 길이(issue #37)
 NOTE_MAX = 4000  # 진행 스레드 항목 하나의 최대 길이(issue #46)
 SIMILAR_WINDOW = 1800  # tf send 겹침 경고: 이만큼(초) 안에 끝난 티켓도 본다(issue #174)
+# 엔진 사건 경보(issue #341): 이 창(초) 안에서 기준을 넘으면 /LN에 signal을 한 번 보낸다
+ALARM_WINDOW = 900
+ALARM_INCIDENTS = 5  # 같은 (module, reason) incident
+ALARM_DROPPED = 10  # 포기 처리(dropped)
+ALARM_RUNS = 20  # 실패율을 볼 최소 실행 수 — 실패가 절반을 넘으면
 ERROR_MAX = 2000  # 실행 실패 때 스레드에 싣는 에러 메시지 최대 길이
 LOG_MAX = 200_000  # 실행 로그 열람(run_logs) 때 stdout·stderr를 끝에서 이만큼(바이트)까지
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cost_usd",
@@ -172,6 +178,8 @@ class Engine:
         os.makedirs(self.attach_dir, exist_ok=True)
         self._ev_lock = threading.Lock()  # 관찰 기록 추가와 보존 정리(파일 다시 쓰기)가 겹치지 않게
         self._ev_cond = threading.Condition()  # 새 사건이 생기면 기다리던 구독(subscribe)을 깨운다
+        self._alarm_seen = {}  # 경보 기준별 창 안 사건 (시각, 티켓, 실패 여부)(issue #341)
+        self._alarm_on = set()  # 지금 기준을 넘어 이미 알린 기준 — 벗어나면 빠진다
         self.on_change = None  # 실행기가 깨울 모듈을 알도록(선택)
         self.hooks = None
         try:
@@ -236,6 +244,7 @@ class Engine:
                 f.close()
         with self._ev_cond:
             self._ev_cond.notify_all()
+        self._alarm_note(type_, fields)
         if self.hooks and self.hooks.wants(type_):
             # 지금 스레드에서 읽어야 아직 커밋 전인 같은 트랜잭션의 변경까지 보인다.
             self._summarize(rec)
@@ -2674,8 +2683,49 @@ class Engine:
                     self.event("ticket.changed", ticket=t["id"], by="@engine", fields={"aging": newp})
         self.upgrade_tick(now)
         self.housekeep(now)
+        self.alarm_tick(now)
         if changed:
             self._changed()
+
+    # ------------------------------------------------------------------ 엔진 사건 경보 (issue #341)
+    def _alarm_note(self, type_, fields):
+        if type_ == "incident":
+            key = ("incident", fields.get("module"), " ".join(str(fields.get("reason") or "").split()))
+        elif type_ == "ticket.transition" and fields.get("to") == "dropped":
+            key = ("dropped",)
+        elif type_ == "run.ended":
+            key = ("runs",)
+        else:
+            return
+        self._alarm_seen.setdefault(key, deque()).append(
+            (self.clock(), fields.get("ticket"), fields.get("exit_code") not in (None, 0)))
+
+    def alarm_tick(self, now):
+        """창 안의 사건이 기준을 넘으면 /LN(설치돼 있을 때만)에 signal — 넘는 동안은 한 번만, 벗어났다 다시 넘으면 새로."""
+        hits, mins = {}, ALARM_WINDOW // 60
+        for key, q in list(self._alarm_seen.items()):
+            while q and q[0][0] < now - ALARM_WINDOW:
+                q.popleft()
+            n = len(q)
+            if not n:
+                self._alarm_seen.pop(key, None)
+            elif key[0] == "incident" and n >= ALARM_INCIDENTS:
+                hits[key] = (f"/{key[1]} 같은 incident 반복: {key[2]}", f"{mins}분 동안 같은 incident {n}회")
+            elif key[0] == "dropped" and n >= ALARM_DROPPED:
+                hits[key] = ("포기 처리(dropped) 급증", f"{mins}분 동안 dropped {n}건")
+            elif key[0] == "runs" and n >= ALARM_RUNS and (f := sum(x[2] for x in q)) * 2 > n:
+                hits[key] = ("실행 실패율 급증", f"{mins}분 동안 실행 {n}회 중 {f}회 실패({f * 100 // n}%)")
+        for key, (subject, note) in hits.items():
+            if key in self._alarm_on or not self._mod("/LN"):
+                continue
+            refs = [t for t in dict.fromkeys(t for _, t, _ in self._alarm_seen[key] if t) if self.store.ticket(t)][-10:]
+            title = subject if len(subject) <= TITLE_MAX else subject[:TITLE_MAX - 1] + "…"
+            body = f"엔진 사건이 기준을 넘었어요(issue #341).\n\n- {note}" + (
+                f"\n- 관련 티켓: {', '.join(refs)}" if refs else "")
+            self.send("@engine", "/LN", "signal", body, title=title, refs=refs, _trusted=True,
+                      data={"type": "result", "subject": subject, "note": note})
+            self.event("alarm.sent", key=list(key), note=note)
+        self._alarm_on = set(hits)
 
     # ------------------------------------------------------------------ 보존·백업 (OPERATIONS D12)
     def housekeep(self, now=None, force=False):
