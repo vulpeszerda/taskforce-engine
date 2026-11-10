@@ -49,7 +49,7 @@ python3 -m venv <인스턴스>/.venv
 ## 쓰기
 
 ```bash
-taskforce init <project>                          # <project>/.taskforce/ 생성
+taskforce init <project> [--profile full|worker]  # <project>/.taskforce/ 생성 — worker는 역할(Leader·AU·DV)을 비운 층(ENGINE 9-1절)
 taskforce install <project> Leader                # 코어 팩은 이름만으로(Leader·AU·AR·DV·ST·LN), 다른 팩은 경로로
 taskforce register <project> modules/Leader/module.toml
 taskforce run <project>                           # 엔진 시작(한 층 = 프로세스 하나)

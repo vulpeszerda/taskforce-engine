@@ -140,7 +140,8 @@ def main():
     outer = Client()
     inner_dir = os.path.join(home, "inner")
     layer = os.environ.get("TF_LAYER", "/").rstrip("/") + os.environ.get("TF_ADDR", "/inner")
-    e = Engine.init(inner_dir, layer=layer) if not os.path.exists(os.path.join(inner_dir, ".taskforce", "config.toml")) \
+    # 안쪽 층은 바깥 티켓을 안쪽 Leader가 받는 구성이라 역할을 그대로 둔다(full, issue #331)
+    e = Engine.init(inner_dir, layer=layer, profile="full") if not os.path.exists(os.path.join(inner_dir, ".taskforce", "config.toml")) \
         else Engine(inner_dir)
     for m in cfg.get("modules", []):
         e.register(os.path.join(root, m))
