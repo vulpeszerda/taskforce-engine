@@ -15,6 +15,25 @@ from .sdk import claude as claude_sdk
 
 TEMPFAIL = 75  # EX_TEMPFAIL — 일시적인 환경 실패(사용량 한도·인증·네트워크). 실패로 세지 않고 쉬었다 다시(issue #48)
 BACKOFF_BASE = 60  # 첫 쉼(초) — 75로 끝날 때마다 두 배, 층 설정 tempfail_backoff_max까지
+STOP_GRACE = 5.0  # 끊을 때 SIGTERM 뒤 기다리는 초 — SDK가 claude 그룹을 정리하는 시간(_kill_group 3초)보다 길게
+
+
+def _stop_group(proc, grace=STOP_GRACE):
+    """모듈 그룹에 SIGTERM → grace초 뒤 SIGKILL. 바로 SIGKILL 하면 모듈이 따로 세션으로 띄운 claude가
+    정리되지 않고 살아남아, 같은 티켓을 다시 받은 새 실행과 함께 일한다(issue #337)."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)  # 리더가 끝났어도 그룹에 남은 손자까지
+    except (ProcessLookupError, PermissionError):
+        pass
+    return proc.wait()
 
 
 class Runner:
@@ -109,20 +128,12 @@ class Runner:
                 r = self.e.store.db.execute("SELECT last_alive_at FROM runs WHERE id=?", (rid,)).fetchone()
                 if self.e.clock() - (r["last_alive_at"] or p["started"]) > \
                         self.e.cfg["alive_interval"] * self.e.cfg["alive_misses"]:
-                    try:
-                        os.killpg(p["proc"].pid, signal.SIGKILL)
-                    except (ProcessLookupError, PermissionError):
-                        pass
-                    p["proc"].wait()
+                    _stop_group(p["proc"])
                     code = -9
                     p["reason"] = "생존 신호가 끊겨 끊었어요"
                     self.e.event("run.lost", run=rid, module=p["module"], reason="생존 신호 끊김")
             if code is None and p["timeout"] and self.e.clock() - p["started"] > p["timeout"]:
-                try:
-                    os.killpg(p["proc"].pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
-                code = p["proc"].wait()
+                code = _stop_group(p["proc"])
                 p["reason"] = "실행 시간 제한을 넘겨 끊었어요"
                 self.e.event("run.timeout", run=rid, module=p["module"], timeout=p["timeout"], reason=p["reason"])
             if code is None:
