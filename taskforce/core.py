@@ -449,6 +449,34 @@ class Engine:
         return {"inherited": inherited, "local": local, "items": items, "text": join(items),
                 "inheritable": join([x for x in items if x["kind"] != "goals"]), "goals": goals}
 
+    def text_sizes(self):
+        """지금의 글 크기(issue #342) — 순 복잡도를 고정 기준선·절대 상한과 견주는 데 쓴다(AU 감사·Leader 매일 보고).
+        모듈은 서로의 홈을 못 읽으니 엔진이 잰다. rules = 층 규칙 글자 수(이어받은 것·rules.md) · modules = 모듈별 홈 글 글자 수
+        (CHARTER.md 등록본·RULES.md·GOALS.md·MODULE.md, prompt = 그 합, skills = skills/*/SKILL.md 합 — 글이 없는 모듈은 뺀다)
+        · code_lines = 설치된 tf 패키지의 .py 줄 수."""
+        n = lambda p: len(self._read(p))
+        mods = {}
+        for m in self.store.modules():
+            root = m["root"]
+            f = {"CHARTER.md": len((self.store.meta_get(f"charter:{m['id']}") or {}).get("text", "")),
+                 self.MOD_RULES: n(os.path.join(root, self.MOD_RULES)), self.GOALS: n(os.path.join(root, self.GOALS)),
+                 "MODULE.md": n(os.path.join(root, "MODULE.md"))}
+            f["prompt"] = sum(f.values())
+            sk = os.path.join(root, "skills")
+            f["skills"] = sum(n(os.path.join(sk, d, "SKILL.md")) for d in (os.listdir(sk) if os.path.isdir(sk) else ()))
+            if f["prompt"] or f["skills"]:
+                mods["/" + m["id"]] = f
+        lines = 0
+        for root, dirs, names in os.walk(os.path.dirname(os.path.abspath(__file__))):
+            dirs[:] = [x for x in dirs if x != "__pycache__"]
+            for x in names:
+                if x.endswith(".py"):
+                    with open(os.path.join(root, x), encoding="utf-8") as fh:
+                        lines += sum(1 for _ in fh)
+        return {"rules": {"inherited": n(os.path.join(self.dir, self.INHERITED_RULES)),
+                          "local": n(os.path.join(self.dir, "rules.md"))},
+                "modules": mods, "code_lines": lines}
+
     def rules_for(self, actor, module=None):
         """API용 — 기본은 부른 모듈 기준. 다른 모듈 기준(module)은 그 층 Leader·AU만(감사·R&R 승인에 쓴다)."""
         if module and "/" + module.lstrip("/") != actor:
@@ -2359,7 +2387,8 @@ class Engine:
         · outcomes = 끝난 상태와 실패한 실행 수 · rejected = 보내기 거절(ticket.rejected)의 이유별 수
         · usage = 기간 안에 끝난 실행(run.ended)의 토큰·비용·턴 합, 실패한 실행 몫은 usage.failed(issue #195).
           실행은 처리한 첫 티켓(summary.handled)의 받는 쪽·종류로, 티켓이 없으면 (모듈, None)으로 묶는다.
-        · prompt_chars = 모듈별 시스템 프롬프트 글자 수(summary.prompt_chars)의 기간 첫 값·마지막 값 — 홈 글이 자라는지 AU가 본다(issue #205)."""
+        · prompt_chars = 모듈별 시스템 프롬프트 글자 수(summary.prompt_chars)의 기간 첫 값·마지막 값 — 홈 글이 자라는지 AU가 본다(issue #205).
+        · sizes = 기간과 상관없이 지금의 글 크기(text_sizes, issue #342)."""
         if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
             raise TFError("관찰 기록은 그 층의 Leader·AU만 볼 수 있어요")
         groups, tickets, prompts = {}, {}, {}
@@ -2461,7 +2490,7 @@ class Engine:
                           "usage": {**total, "cost_usd": round(total["cost_usd"], 4),
                                     "failed": {"runs": total["failed"]["runs"],
                                                "cost_usd": round(total["failed"]["cost_usd"], 4)}}},
-                "prompt_chars": dict(sorted(prompts.items())), "groups": out}
+                "prompt_chars": dict(sorted(prompts.items())), "sizes": self.text_sizes(), "groups": out}
 
     def usage_report(self, actor, since=None, until=None, limit=200):
         """티켓별 사용량(issue #255) — 기간(since ≤ at < until) 안에 끝난 실행(run.ended)의 usage를 처리한 첫 티켓
