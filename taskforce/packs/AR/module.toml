@@ -14,5 +14,9 @@ kind = "design-request"
 schema = "schemas/design-request.json"
 
 [[accepts]]
+kind = "growth-check"
+schema = "schemas/growth-check.json"
+
+[[accepts]]
 kind = "improve"
 schema = "schemas/improve.json"

@@ -58,9 +58,9 @@ class LeaderTimerGate(Base):
     def test_gates_cover_all_timers(self):
         with open(os.path.join(Engine.PACKS_DIR, "Leader", "module.toml"), "rb") as f:
             timers = {t["name"] for t in tomllib.load(f)["timers"]}
-        self.assertEqual(timers, {"sweep", "daily-report", "usage-report"})
-        for kind in timers:
-            self.assertIn("timer-gate.py", gate_cmd("Leader", kind)[-1])
+        self.assertEqual(timers, {"sweep", "daily-report", "usage-report", "growth-check"})
+        for kind in timers:  # growth-check는 test_pack_growth_gate.py
+            self.assertIn("growth-gate.py" if kind == "growth-check" else "timer-gate.py", gate_cmd("Leader", kind)[-1])
 
     def test_quiet_since_last_exits_0(self):
         for kind in ("sweep", "daily-report"):

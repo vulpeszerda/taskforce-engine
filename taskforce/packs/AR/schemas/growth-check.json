@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "properties": {
+    "window": {
+      "type": "object"
+    },
+    "signals": {
+      "type": "array"
+    },
+    "modules": {
+      "type": "array"
+    }
+  },
+  "required": ["signals"]
+}

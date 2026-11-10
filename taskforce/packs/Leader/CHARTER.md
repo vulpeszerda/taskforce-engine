@@ -5,7 +5,7 @@
 
 ## 책임 (받는 종류)
 - directive(바깥의 지시·질문·피드백) · decision(모듈의 결정 요청·AU·AR·LN의 제안) · report(모듈 보고) · incident(엔진의 이상 알림)
-- 정기: daily-report(매일 층 전체 보고 → @up) · sweep(낡은 티켓 정리) · usage-report(전날 토큰 사용량 보고 → @up) · 모든 모듈처럼 improve
+- 정기: daily-report(매일 층 전체 보고 → @up) · sweep(낡은 티켓 정리) · usage-report(전날 토큰 사용량 보고 → @up) · growth-check(층 흐름의 새 신호를 집계해 /AR에 넘김) · 모든 모듈처럼 improve
 
 ## 결정권 (위임 범위, T-0045)
 - 되돌릴 수 있고, 원칙·구조를 바꾸지 않고, 돈·외부 공개가 없는 결정.
