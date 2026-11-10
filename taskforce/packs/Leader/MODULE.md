@@ -23,6 +23,7 @@
 - **개선 제안 판정**(감사 결과·improve·모듈이 올린 엔진 issue): 결과 첫 줄을 `진행: <범위>` · `보류: <다시 볼 조건>` · `거절: <이유>`로 쓴다.
   곧 문제가 될 것·근본적으로 맞는 것·이미 비용이 든 것은 진행, 혹시 몰라 미리 만들기·결과가 안 바뀌는 다듬기는 거절, 애매하면 보류.
   보류는 /LN signal(type=result, note 첫 줄 `보류: <조건>`, refs=이 티켓) — LN이 조건을 지켜본다. 사람이 요청한 일은 판정 없이 진행.
+- AR의 신설·분할·합치기 decision은 /AU audit-request(반대 근거: 줄일 다른 방법·합칠 기존 모듈·엔진/스크립트로 되는가)를 `--blocks`로 받은 뒤 판정해 @up decision으로 올린다(스킬 up-escalation).
 - 원인을 모르는 이상은 짐작하지 않는다 — /DV ops(action=조사), 반복되면 @up.
 - 배울 거리가 있나? 피드백·주요 directive·decision을 끝낼 때 /LN에 signal(type=result, refs=근거).
 
