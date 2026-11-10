@@ -37,6 +37,8 @@ LOG_MAX = 200_000  # 실행 로그 열람(run_logs) 때 stdout·stderr를 끝에
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cost_usd",
               "turns")  # 흐름 지표가 합하는 실행 요약 usage 칸(issue #195)
 UP_KINDS = ("decision", "report")  # 바깥(사람)이 받는 종류(DATA 5절)
+AWAIT_ADDR = "@await"  # tf await의 명령을 돌리는 엔진 내장 스크립트 워커(issue #330)
+AWAIT_TIMEOUT = "30m"  # tf await 제한 시간 기본값
 UPGRADE_CRON = "*/5 * * * *"  # 자동 업그레이드 기본 주기 — 5분(확인은 git ls-remote 한 번, issue #122·#130)
 ISSUE_IN_TITLE = re.compile(r"issue #(\d+)")
 
@@ -74,6 +76,11 @@ backup_keep = 7           # 남길 사본 수
 # 자동 업그레이드(issue #122) — 이 주기로 새 tf를 확인해 올리고, 새 버전이 안 뜨면 되돌린다. 없으면 5분마다.
 # [upgrade]
 # cron = "*/5 * * * *"
+
+# tf await 그룹별 동시 실행 수(issue #330) — 같은 그룹은 이 층의 모든 모듈이 함께 센다. 없는 그룹은 1.
+# [await.groups]
+# gradle = 2
+# emulator = 1
 
 # 훅 — 관찰 기록 사건을 바깥 프로그램에 전달(docs/ENGINE.md 5-1절). 사람만 바꾼다.
 # [[hooks]]
@@ -134,7 +141,11 @@ class Engine:
             "backup_keep": int(c.get("backup_keep", 7)),
             "share": c.get("share") or None,  # issue #102
             "upgrade_cron": (c.get("upgrade") or {}).get("cron", UPGRADE_CRON),  # issue #122
+            "await_groups": (c.get("await") or {}).get("groups") or {},  # issue #330
         }
+        g = self.cfg["await_groups"]
+        if not (isinstance(g, dict) and all(isinstance(v, int) and not isinstance(v, bool) and v >= 1 for v in g.values())):
+            raise TFError("config.toml [await.groups]는 그룹 이름 = 1 이상의 정수여야 해요")
         if self.cfg["share"] is not None and not (isinstance(self.cfg["share"], list) and
                                                   all(isinstance(x, str) and x for x in self.cfg["share"])):
             raise TFError("config.toml share는 문자열 목록(명령과 인자)이어야 해요")
@@ -1506,6 +1517,8 @@ class Engine:
         모듈은 매니페스트 prefix(없으면 ID 대문자), 사람에게 올라가는 것은 UP."""
         if to_addr in ("@up", "@up:AU"):
             prefix = "UP"
+        elif to_addr == AWAIT_ADDR:
+            prefix = "AW"
         else:
             m = self._mod(to_addr)
             prefix = (m["manifest"].get("prefix") or mf.default_prefix(m["id"])) if m else "T"
@@ -2043,6 +2056,40 @@ class Engine:
         if warning:  # 막지 않고 알린다 — 사람 결정을 정말 기다려야 할 때도 있다(issue #176)
             out["warning"] = warning
         return out
+
+    def await_(self, actor, tid, command, group=None, timeout=None, then=None, cwd=None):
+        """tf await(issue #330) — 긴 비LLM 명령을 내장 스크립트 워커(@await)에게 맡기고 tid를 그 블로커로 쉬게 한다.
+        새 장치가 아니라 "@await에게 가는 티켓 + 블로커"의 줄임이다 — 시간 제한·재시작 뒤 lost → todo·runs/ 로그를 그대로 쓴다.
+        명령은 모듈 홈 안(cwd)에서 돈다. 엔진은 실행만 하고, 해석·판단은 깨어난 모듈이 한다."""
+        if not actor.startswith("/"):
+            raise TFError("tf await는 모듈만 쓸 수 있어요")
+        if not (isinstance(command, list) and command and all(isinstance(x, str) and x for x in command)):
+            raise TFError("tf await에 돌릴 명령이 없어요 — `tf await <티켓> -- <명령…>`")
+        if group is not None and not (isinstance(group, str) and group.strip()):
+            raise TFError("--group 이름이 비어 있어요")
+        try:
+            secs = mf.parse_duration(timeout if timeout is not None else AWAIT_TIMEOUT)
+        except mf.ManifestError as ex:
+            raise TFError(f"--timeout: {ex}") from None
+        if secs <= 0:
+            raise TFError("--timeout은 0보다 커야 해요")
+        t = self._need_ticket(tid)
+        self._check_owner(actor, t)
+        if t["status"] != "doing":
+            raise TFError(f"{t['id']}는 {t['status']} 상태예요 — 지금 하고 있는(doing) 티켓만 await로 쉴 수 있어요")
+        home = os.path.realpath(self.home(actor[1:]))
+        cwd = os.path.realpath(cwd or home)
+        if os.path.commonpath([home, cwd]) != home or not os.path.isdir(cwd):
+            raise TFError(f"tf await는 모듈 홈 안에서만 돌려요(받은 작업 폴더: {cwd})")
+        shown = " ".join(command)
+        data = {"command": command, "cwd": cwd, "module": actor[1:], "group": group, "timeout": secs,
+                "then": (then or "").strip() or None}
+        body = (f"{actor}가 {t['id']}를 쉬게 하고 맡긴 명령이에요. 끝나면 결과를 {t['id']}에 돌려주고 깨워요.\n\n"
+                f"```\n{shown}\n```\n\n- 작업 폴더: `{cwd}`\n- 그룹: {group or '(없음)'} · 제한 시간: {secs:g}초")
+        title = f"await: {shown}"
+        if len(title) > TITLE_MAX:
+            title = title[:TITLE_MAX - 1] + "…"
+        return self.send(actor, AWAIT_ADDR, "await", title=title, body=body, data=data, blocks=t["id"], _trusted=True)
 
     def _blocker_path(self, start, goal):
         """start가 풀리지 않은 블로커를 따라(직접이든 건너서든) goal을 기다리면 그 경로 [start, …, goal](issue #168)."""

@@ -16,6 +16,9 @@ description: "모듈 계약(받는 종류·스키마)·설치·빼기, 또는 R&
 | 팩이 이미 있는 설치·코드 갱신 | Leader | ops(action=install, target=모듈) |
 | 모듈 빼기(이름 바꾼 옛 모듈 등) | 사람(@up decision, data.module=대상) | ops(action=uninstall, target=모듈, approval=그 decision ID) |
 
+긴 비LLM 작업(빌드·전체 테스트 등)을 맡을 새 층 모듈을 올리기 전에 묻는다: 층의 여러 모듈이 같은 흐름을 같이 쓰나?
+아니면 한 모듈의 내부 일이니 올리지 않고 그 모듈에 improve로 돌려보낸다 — 그 모듈 안에서 `tf await`나 nested tf로 푼다(`tf guide`의 "긴 작업", issue #330).
+
 ## R&R 변경 (data.module + data.charter)
 `tf charter <모듈>`로 등록본과 홈의 CHARTER.md를 비교한다.
 - **승인한다**: 층 규칙·바깥 R&R 안에서 그 모듈의 미션·책임을 다듬거나 좁힌다, 다른 모듈의 책임과 겹치지 않는다.

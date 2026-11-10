@@ -1,0 +1,214 @@
+"""tf await(issue #330) — 긴 비LLM 명령을 내장 스크립트 워커 @await에게 맡기고 티켓은 블로커로 쉰다.
+끝나면 결과(--then·exit·queued_s·run_s·log_tail)로 깨우고, 그룹마다 층 [await.groups] 동시 수를 지키고,
+엔진 재시작은 기다리지 않으며(lost → todo로 다시), 스크립트 모듈 템플릿은 아는 op만 처리한다."""
+import json
+import os
+import sys
+import time
+import unittest
+
+from helpers import module, project
+from taskforce.core import AWAIT_ADDR, TFError
+from taskforce.runner import Runner
+from taskforce.sdk import script_module
+
+
+def _wait(cond, timeout=15):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.d, self.e = project()
+        self.home = module(self.d, "A", ["ask"])[0]
+        self.e.register(os.path.join(self.home, "module.toml"))
+        self.r = Runner(self.e, "unix:/nonexistent")
+
+    def tearDown(self):
+        self.r.shutdown(grace=0.5)
+
+    def doing(self):
+        tid = self.e.send("/Leader", "/A", "ask", title="빌드해 줘", body="빌드")
+        self.e.take("/A", tid)
+        return tid
+
+    def finish(self, aw):
+        self.r.dispatch()
+        self.assertTrue(_wait(lambda: (self.r.poll() or True) and
+                              self.e.store.ticket(aw)["status"] in ("done", "dropped")))
+        return self.e.store.ticket(aw)
+
+    def resolved(self, tid):
+        return [x for x in self.e.store.ticket_full(tid)["log"] if x["type"] == "blocker_resolved"]
+
+
+class Await(Base):
+    def test_runs_and_wakes_with_result(self):
+        tid = self.doing()
+        aw = self.e.await_("/A", tid, ["sh", "-c", "echo hello; pwd"], then="결과 보고 PR 올리기")
+        self.assertTrue(aw.split(".")[-1].startswith("AW-"))
+        self.assertEqual(self.e.store.ticket(tid)["status"], "todo")
+        self.assertEqual(self.e.work_count("A"), 0)  # 쉬는 중 — 깨우지 않는다
+        t = self.finish(aw)
+        self.assertEqual(t["status"], "done")
+        res = t["result"]
+        self.assertTrue(res.startswith("깨어나면 할 일: 결과 보고 PR 올리기\n"))
+        for s in ("- exit: 0", "- queued_s: ", "- run_s: ", "hello", os.path.realpath(self.home)):
+            self.assertIn(s, res)
+        self.assertEqual(self.resolved(tid)[0]["data"]["result"], res)
+        self.assertEqual(self.e.work_count("A"), 1)  # 결과와 함께 다시 꺼낼 수 있다
+        self.assertEqual(self.e.store.db.execute("SELECT mode, status FROM runs WHERE module=?",
+                                                 (AWAIT_ADDR,)).fetchone()[:], ("await", "ok"))
+
+    def test_failure_and_timeout_drop_but_wake(self):
+        tid = self.doing()
+        t = self.finish(self.e.await_("/A", tid, ["sh", "-c", "echo boom; exit 3"]))
+        self.assertEqual(t["status"], "dropped")
+        self.assertIn("- exit: 3", t["result"])
+        self.assertIn("boom", t["result"])
+        self.e.take("/A", tid)
+        t = self.finish(self.e.await_("/A", tid, ["sleep", "5"], timeout="0.3s"))
+        self.assertEqual(t["status"], "dropped")
+        self.assertIn("실행 시간 제한을 넘겨 끊었어요", t["result"])
+        self.assertEqual(len(self.resolved(tid)), 2)
+
+    def test_missing_command_drops(self):
+        t = self.finish(self.e.await_("/A", self.doing(), ["./no-such-command"]))
+        self.assertEqual(t["status"], "dropped")
+        self.assertIn("- exit: 127", t["result"])
+
+    def test_long_log_is_attached(self):
+        tid = self.doing()
+        t = self.finish(self.e.await_("/A", tid, [sys.executable, "-c", "for i in range(100): print('line', i)"]))
+        self.assertIn("line 99", t["result"])
+        self.assertNotIn("line 10\n", t["result"])
+        atts = self.resolved(tid)[0]["data"]["attachments"]
+        self.assertEqual(len(atts), 1)
+        self.assertIn(b"line 0\n", self.e.attach_get("/A", atts[0]))
+
+    def test_cwd_inside_home(self):
+        sub = os.path.join(self.home, "work")
+        os.makedirs(sub)
+        t = self.finish(self.e.await_("/A", self.doing(), ["pwd"], cwd=sub))
+        self.assertIn(os.path.realpath(sub), t["result"])
+
+    def test_rejects(self):
+        tid = self.e.send("/Leader", "/A", "ask", title="빌드해 줘", body="빌드")
+        with self.assertRaisesRegex(TFError, "doing"):
+            self.e.await_("/A", tid, ["true"])
+        self.e.take("/A", tid)
+        with self.assertRaisesRegex(TFError, "주인"):
+            self.e.await_("/Leader", tid, ["true"])
+        with self.assertRaisesRegex(TFError, "모듈 홈 안"):
+            self.e.await_("/A", tid, ["true"], cwd=self.d)
+        with self.assertRaisesRegex(TFError, "명령"):
+            self.e.await_("/A", tid, [])
+        with self.assertRaisesRegex(TFError, "timeout"):
+            self.e.await_("/A", tid, ["true"], timeout="soon")
+        with self.assertRaisesRegex(TFError, "모듈만"):
+            self.e.await_("@outer", tid, ["true"])
+
+
+class Groups(Base):
+    def test_group_limit_and_ungrouped(self):
+        self.e.cfg["await_groups"] = {"gradle": 2}
+        hold = ["sh", "-c", "while [ ! -f go ]; do sleep 0.05; done"]
+        ids = [self.e.await_("/A", self.doing(), hold, group=g) for g in ("gradle", "gradle", "gradle", "emu", "emu")]
+        free = self.e.await_("/A", self.doing(), hold)
+        self.r.dispatch()
+        running = {p["await"] for p in self.r.procs.values()}
+        self.assertEqual(running, {ids[0], ids[1], ids[3], free})  # gradle 2 · 설정에 없는 emu는 1 · 그룹 없음은 바로
+        self.r.dispatch()
+        self.assertEqual(len(self.r.procs), 4)
+        open(os.path.join(self.home, "go"), "w").close()
+        self.assertTrue(_wait(lambda: (self.r.poll() or self.r.dispatch() or True) and
+                              all(self.e.store.ticket(a)["status"] == "done" for a in ids + [free])))
+
+    def test_bad_config(self):
+        with open(os.path.join(self.d, ".taskforce", "config.toml"), "a") as f:
+            f.write('\n[await.groups]\ngradle = 0\n')
+        with self.assertRaisesRegex(TFError, "await.groups"):
+            type(self.e)(self.d)
+
+
+class Restart(Base):
+    def test_restart_does_not_wait_and_reruns(self):
+        tid = self.doing()
+        aw = self.e.await_("/A", tid, ["sh", "-c", "echo run >> count; sleep 30"])
+        self.r.dispatch()
+        self.assertEqual(len(self.r.procs), 1)
+        self.assertEqual(self.r.oneshot_running(), 0)  # 재시작을 막지 않는다
+        count = os.path.join(self.home, "count")
+        self.assertTrue(_wait(lambda: os.path.exists(count)))
+        self.r.shutdown(grace=0.5)
+        self.r.procs.clear()
+        r2 = Runner(self.e, "unix:/nonexistent")
+        r2.recover()
+        self.assertEqual(self.e.store.ticket(aw)["status"], "todo")
+        self.assertEqual(self.e.store.ticket(tid)["status"], "todo")
+        try:
+            r2.dispatch()
+            self.assertEqual({p["await"] for p in r2.procs.values()}, {aw})
+            self.assertTrue(_wait(lambda: open(count).read().count("run") == 2))
+        finally:
+            r2.shutdown(grace=0.5)
+
+
+class Cli(unittest.TestCase):
+    def test_args_after_double_dash_go_to_command(self):
+        from unittest import mock
+        from taskforce import cli
+        for argv, cmd in ((["--group", "gradle", "--then", "PR 올리기", "--", "./gradlew", "-q", "--info"],
+                           ["./gradlew", "-q", "--info"]),
+                          (["--", "sh", "-c", "a && b"], ["sh", "-c", "a && b"]),
+                          (["make"], ["make"])):
+            with mock.patch.object(cli, "Client") as C, mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+                C.return_value.call.return_value = "AW-1"
+                self.assertEqual(cli.tf_main(["await", "A-1", *argv]), 0)
+                op, kw = C.return_value.call.call_args
+                self.assertEqual((op[0], kw["id"], kw["command"]), ("await", "A-1", cmd))
+        self.assertEqual((kw["group"], kw["timeout"], kw["cwd"]), (None, None, os.getcwd()))
+
+
+class FakeClient:
+    def __init__(self, tickets):
+        self.tickets, self.calls = list(tickets), []
+
+    def call(self, op, **kw):
+        if op == "claim":
+            return self.tickets.pop(0) if self.tickets else None
+        self.calls.append((op, kw))
+
+
+class ScriptModule(unittest.TestCase):
+    def test_ops(self):
+        c = FakeClient([{"id": "X-1", "data": {"op": "build", "n": 2}}, {"id": "X-2", "data": {"op": "nope"}},
+                        {"id": "X-3", "data": {"op": "boom"}}, {"id": "X-4", "data": {"op": "bad"}}])
+        ops = {"build": lambda d: {"ok": True, "n": d["n"] * 2}, "boom": lambda d: 1 / 0, "bad": lambda d: {"ok": False}}
+        self.assertEqual(script_module.serve(ops, client=c), 0)
+        (o1, k1), (o2, k2), (o3, k3), (o4, k4) = c.calls
+        self.assertEqual((o1, k1["id"]), ("done", "X-1"))
+        self.assertTrue(k1["result"].startswith("op build 성공"))
+        self.assertEqual(json.loads(k1["result"].split("```json\n")[1].split("\n```")[0]), {"ok": True, "n": 4})
+        self.assertEqual(o2, "drop")
+        self.assertIn("모르는 op 'nope'", k2["reason"])
+        self.assertEqual(o3, "drop")
+        self.assertIn("ZeroDivisionError", k3["reason"])
+        self.assertEqual(o4, "drop")
+        self.assertTrue(k4["reason"].startswith("op bad 실패"))
+
+    def test_sh(self):
+        r = script_module.sh(["sh", "-c", "echo hi; exit 2"])
+        self.assertEqual((r["exit"], r["log_tail"]), (2, "hi"))
+        r = script_module.sh(["sleep", "5"], timeout=0.2)
+        self.assertIsNone(r["exit"])
+        self.assertIn("제한 시간", r["log_tail"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -41,6 +41,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
                                                                         # title·body 없이 data만 주면 엔진이 data에서 채운다(옛 형식)
           [--close-on-done]                                             # --blocks와 함께: 이 티켓이 done이면 그 결과로 ID를 닫음
   tf block <id> <blocker> [--close-on-done] · tf unblock <id> <blocker>
+  tf await <id> [--group G] [--timeout 30m] [--then "깨어나면 할 일"] -- <명령…>   # 긴 비LLM 명령을 엔진에 맡기고 쉼(issue #330)
   tf amend <id> [--title T] [--body MD|--body-file F] [--data JSON] [--priority P1] [--refs A,B] [--attach R]
                                                                         # refs·첨부는 준 목록으로 통째로 바꿈
   tf cancel <id> [reason] · tf supersede <id> [--kind K] [--title T] [--body MD] [--data JSON] [--to ADDR]
@@ -403,6 +404,11 @@ def tf_main(argv=None):
     for n in ("block", "unblock"):
         q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
     sub.choices["block"].add_argument("--close-on-done", action="store_true", help=CLOSE_ON_DONE)
+    p = sub.add_parser("await", help="긴 비LLM 명령을 엔진에 맡기고 이 티켓은 쉰다 — 끝나면 결과와 함께 깨움(issue #330)")
+    p.add_argument("id"); p.add_argument("--group", help="같은 자원을 쓰는 명령끼리 줄 세움 — 동시 수는 층 config [await.groups](없으면 1)")
+    p.add_argument("--timeout", help="제한 시간(예: 20m, 기본 30m) — 넘으면 끊고 실패로 깨움")
+    p.add_argument("--then", help="깨어나면 할 일 — 결과 맨 위에 둔다(세션을 못 이어 붙여도 바로 이어 하게)")
+    p.add_argument("command", nargs="+", help="-- 뒤에 명령과 인자")
     p = sub.add_parser("amend"); p.add_argument("id"); text_args(p); p.add_argument("--priority")
     p.add_argument("--refs", action="append", help=MULTI + " — 주면 refs 전체를 이 목록으로 바꾼다(--refs ''이면 비움)")
     p.add_argument("--attach", action="append", help=ATTACH + " — 주면 첨부 전체를 이 목록으로 바꾼다(--attach ''이면 비움)")
@@ -520,6 +526,11 @@ def tf_main(argv=None):
                        **({"close_on_done": True} if getattr(a, "close_on_done", False) else {}))
             if isinstance(r, dict) and r.get("warning"):  # 사람 결정 뒤의 블로커(issue #176)
                 print(r["warning"], file=sys.stderr)
+        elif a.cmd == "await":
+            cmd = a.command[1:] if a.command[:1] == ["--"] else a.command
+            r = c.call("await", id=a.id, command=cmd, group=a.group, timeout=a.timeout, then=a.then, cwd=os.getcwd())
+            print(f"{a.id}를 {r}의 블로커로 쉬게 했어요 — 이제 실행을 끝내세요. 명령이 끝나면 결과와 함께 다시 깨워요",
+                  file=sys.stderr)
         elif a.cmd == "amend":
             r = c.call("amend", id=a.id, **text_fields(a), priority=a.priority,
                        refs=None if a.refs is None else lst(a.refs) or [],

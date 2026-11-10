@@ -23,6 +23,7 @@ OPS = {
     "note": ("note", {"id", "text", "attachments"}),
     "block": ("block", {"id", "blocker", "close_on_done"}),
     "unblock": ("unblock", {"id", "blocker"}),
+    "await": ("await_", {"id", "command", "group", "timeout", "then", "cwd"}),  # issue #330
     "amend": ("amend", {"id", "title", "body", "data", "priority", "deadline", "refs", "attachments"}),
     "cancel": ("cancel", {"id", "reason"}),
     "supersede": ("supersede", {"id", "kind", "title", "body", "data", "to", "priority"}),
