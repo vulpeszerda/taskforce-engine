@@ -19,6 +19,7 @@ import tomllib
 from . import cron
 from . import hooks as hooks_mod
 from . import manifest as mf
+from . import nodes
 from .schema import unsupported, validate
 from .sdk import resume as sessions
 from . import upgrade as upgrade_mod
@@ -1501,20 +1502,35 @@ class Engine:
         return self.store.module(addr[1:])
 
     def _new_ticket_id(self, to_addr):
-        """받는 쪽 접두어 + 번호(issue #36). 모듈은 매니페스트 prefix(없으면 ID 대문자), 사람에게 올라가는 것은 UP."""
+        """인스턴스 접두어 + 받는 쪽 접두어 + 번호(issue #36·#326): `<instance>.<역할접두어>-<번호>`.
+        모듈은 매니페스트 prefix(없으면 ID 대문자), 사람에게 올라가는 것은 UP."""
         if to_addr in ("@up", "@up:AU"):
             prefix = "UP"
         else:
             m = self._mod(to_addr)
             prefix = (m["manifest"].get("prefix") or mf.default_prefix(m["id"])) if m else "T"
+        inst = nodes.my_instance(self)
         while True:
-            tid = self.store.next_ticket_id(prefix)
+            local = self.store.next_ticket_id(prefix)
+            tid = f"{inst}.{local}" if inst else local
             if not self.store.ticket(tid):
                 return tid
 
-    def _need_ticket(self, tid):
+    def _find_ticket(self, tid):
+        """저장 ID 또는(점이 없으면) 지금 인스턴스 접두어를 붙인 줄임도 받는다(issue #326). 없으면 None."""
+        if not isinstance(tid, str):
+            return None
         t = self.store.ticket(tid)
+        if t or "." in tid:
+            return t
+        return self.store.ticket(f"{nodes.my_instance(self)}.{tid}")
+
+    def _need_ticket(self, tid):
+        t = self._find_ticket(tid)
         if not t:
+            inst = tid.split(".", 1)[0] if isinstance(tid, str) and "." in tid else None
+            if inst and inst != nodes.my_instance(self):
+                raise TFError(f"다른 인스턴스({inst})의 티켓이에요 — 여긴 {nodes.my_instance(self)}예요: {tid}")
             raise TFError(f"{tid} 티켓이 없어요")
         return t
 
@@ -1629,11 +1645,14 @@ class Engine:
                     self._hold_for_request_note(actor, bt, "블로커 걸기")
                 if fyi and after:
                     raise TFError("--fyi(응답이 필요 없는 알림)는 --after와 함께 쓸 수 없어요 — 앞 티켓이 끝나야 시작하는 일은 보통 티켓으로 보내세요")
+                resolved_after = []
                 for a in after:
-                    if self._need_ticket(a)["status"] in ("dropped", "cancelled"):
-                        raise TFError(f"{a}는 이미 {self._need_ticket(a)['status']}예요 — 앞 단계가 끝나지 못했으니 --after로 걸 수 없어요")
-                for r in refs:
-                    self._need_ticket(r)
+                    at = self._need_ticket(a)
+                    if at["status"] in ("dropped", "cancelled"):
+                        raise TFError(f"{a}는 이미 {at['status']}예요 — 앞 단계가 끝나지 못했으니 --after로 걸 수 없어요")
+                    resolved_after.append(at["id"])
+                after = resolved_after
+                refs = [self._need_ticket(r)["id"] for r in refs]
                 self._check_attachments(attachments)
             except TFError as e:
                 self.event("ticket.rejected", **{"from": actor, "to": to, "kind": kind, "reason": str(e)})
@@ -1829,6 +1848,7 @@ class Engine:
         attachments = list(attachments or [])
         with self.lock:
             t = self._need_ticket(tid)
+            tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
             if actor != "@outer" and actor not in (self._owner(t), t["from_addr"]):
                 raise TFError(f"{tid}의 스레드는 주인({self._owner(t)})과 보낸 쪽({t['from_addr']})만 쓸 수 있어요")
             self._check_attachments(attachments)
@@ -1876,6 +1896,7 @@ class Engine:
     def take(self, actor, tid, run_id=None):
         with self.lock:
             t = self._need_ticket(tid)
+            tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
             self._check_owner(actor, t)
             if t["status"] != "todo":
                 raise TFError(f"{tid}는 {t['status']} 상태라 꺼낼 수 없어요")
@@ -1906,6 +1927,7 @@ class Engine:
             raise TFError(f"progress는 {PROGRESS_MAX}자까지예요({len(text)}자)")
         with self.lock:
             t = self._need_ticket(tid)
+            tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
             self._check_owner(actor, t)
             if t["status"] != "doing":
                 hint = (" — 블로커를 걸면 todo로 내려가요. 기다리는 이유는 블로커를 걸기 전에 progress로 쓰거나 note로 남기세요"
@@ -1928,6 +1950,7 @@ class Engine:
     def _finish(self, actor, tid, status, result, attachments):
         with self.lock:
             t = self._need_ticket(tid)
+            tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
             self._check_owner(actor, t)
             if t["status"] in TERMINAL:
                 raise TFError(f"{tid}는 이미 {t['status']}예요")
@@ -2002,8 +2025,10 @@ class Engine:
     def block(self, actor, tid, blocker, close_on_done=False):
         with self.lock:
             t = self._need_ticket(tid)
+            tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
             self._check_owner(actor, t)
             b = self._need_ticket(blocker)
+            blocker = b["id"]  # 저장된 그대로(issue #326)
             if t["status"] in TERMINAL:
                 raise TFError(f"{tid}는 이미 끝났어요")
             if b["status"] in TERMINAL:
@@ -2039,7 +2064,9 @@ class Engine:
     def unblock(self, actor, tid, blocker):
         with self.lock:
             t = self._need_ticket(tid)
+            tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
             self._check_owner(actor, t)
+            blocker = self._find_ticket(blocker)["id"] if self._find_ticket(blocker) else blocker
             with self.store.tx() as db:
                 db.execute("DELETE FROM blockers WHERE ticket_id=? AND blocker_id=? AND resolved_at IS NULL", (tid, blocker))
             self.event("ticket.changed", ticket=tid, by=actor, fields={"blocker_removed": blocker})
@@ -2055,6 +2082,7 @@ class Engine:
             data, body = body, None
         with self.lock:
             t = self._need_ticket(tid)
+            tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
             self._check_sender_or_leader(actor, t)
             if t["status"] in TERMINAL:
                 raise TFError(f"{tid}는 이미 끝났어요")
@@ -2065,8 +2093,8 @@ class Engine:
                       if v is not None}
             if priority is not None and priority not in PRIORITIES:
                 raise TFError(f"priority는 {PRIORITIES} 중 하나예요")
-            for r in refs or []:
-                self._need_ticket(r)
+            if refs is not None:
+                refs = [self._need_ticket(r)["id"] for r in refs]
             self._check_attachments(attachments or [])
             if data is not None and t["to_addr"].startswith("/"):
                 self._check_kind(t["to_addr"], t["kind"], data)
@@ -2098,6 +2126,7 @@ class Engine:
     def cancel(self, actor, tid, reason=""):
         with self.lock:
             t = self._need_ticket(tid)
+            tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
             self._check_sender_or_leader(actor, t)
             if t["status"] in TERMINAL:
                 raise TFError(f"{tid}는 이미 끝났어요")
@@ -2117,6 +2146,7 @@ class Engine:
             data, body = body, None
         with self.lock:
             t = self._need_ticket(tid)
+            tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
             self._check_sender_or_leader(actor, t)
             if t["status"] in TERMINAL:
                 raise TFError(f"{tid}는 이미 끝났어요")
@@ -2137,7 +2167,8 @@ class Engine:
 
     # ------------------------------------------------------------------ 읽기
     def get(self, actor, tid):
-        t = self.store.ticket_full(tid)
+        found = self._find_ticket(tid)
+        t = self.store.ticket_full(found["id"]) if found else None
         if not t:
             raise TFError(f"{tid} 티켓이 없어요")
         parties = {t["from_addr"], self._owner(t), self.cfg["leader"], self.cfg["auditor"]}
@@ -2164,7 +2195,7 @@ class Engine:
         rows = self.store.db.execute(
             "SELECT id, status, from_addr, data, updated_at FROM tickets WHERE trace=? AND to_addr=? AND kind=? "
             "AND id<>? AND (status NOT IN ('done','dropped','cancelled') OR updated_at>=?) ORDER BY created_at",
-            (t["trace"], t["to_addr"], t["kind"], tid, self.clock() - SIMILAR_WINDOW)).fetchall()
+            (t["trace"], t["to_addr"], t["kind"], t["id"], self.clock() - SIMILAR_WINDOW)).fetchall()
         return [{"id": r["id"], "status": r["status"], "from": r["from_addr"],
                  "same_basis": self._same_basis(r, t["data"], t["refs"])} for r in rows]
 

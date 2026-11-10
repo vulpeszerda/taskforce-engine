@@ -91,7 +91,7 @@ def answer(engine, tid, choice, note=""):
     return choice, "처리"
 
 
-_LINE = re.compile(r"^\s*-\s*([A-Z][A-Z0-9]*-\d+)\s*\|\s*([^|]*?)\s*\|\s*(.*)$")
+_LINE = re.compile(r"^\s*-\s*((?:[A-Za-z0-9_-]+\.)?[A-Z][A-Z0-9]*-\d+)\s*\|\s*([^|]*?)\s*\|\s*(.*)$")
 
 
 def apply(engine, text):

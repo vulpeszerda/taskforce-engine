@@ -16,3 +16,4 @@ tf 새 버전 중에는 엔진만 올라가서는 끝나지 않고, 인스턴스
 - #257: 코어 팩이 판단이 가벼운 받는 종류에 기본 모델(`agent.toml` `[models]`)을 둔다 — 각 모듈 홈의 `agent.toml`을 보고 같은 성격(읽고 분류해 다음 일을 정하는 일)의 받는 종류에 가벼운 모델을 둘지 Leader가 판단해 반영하고(인스턴스에만 있는 모듈·종류도 같은 기준), 반영하지 않으면 이유를 결과에 적는다.
 - #258: Leader가 모듈들의 보고 습관(받는 쪽이 할 일 없이 끝나는 report 등)을 보고, 홈 글에서 `tf send --fyi`(깨우지 않는 알림)로 바꿀 곳을 각 모듈에 improve로 알린다.
 - #288: AR이 /Leader가 보낸 design-request에 done과 decision을 함께 보내지 않게 — Leader가 AR 홈 MODULE.md에 팩의 design-request 절차를 improve로 반영하게 하고, CHARTER.md 문구는 R&R 변경 decision을 거쳐 등록 담당이 `update_charter`로 반영한다.
+- #326: 새 티켓 ID가 `<인스턴스>.<역할접두어>-<번호>`(예: `moonlet.LEADER-646`) 형식이 됐다. 모듈 코드·gate 스크립트가 `[A-Z]+-\d+` 같은 정규식으로 티켓 ID를 읽는 곳이 있으면(예: `tools/*.py`), 앞의 `<인스턴스>.`도 허용하도록 고친다. 조회(`tf show` 등)는 접두어 없는 줄임도 그대로 받으니 급하지 않으면 미뤄도 된다.
