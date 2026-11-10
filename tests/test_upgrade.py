@@ -418,7 +418,8 @@ class AutoUpgrade(unittest.TestCase):
         e2.upgrade_started()
         t = self.upgraded_tickets(e2)
         self.assertEqual(len(t), 1)
-        self.assertIn(f"{OLD[:7]} → {NEW[:7]}(커밋 1개)", t[0]["title"])
+        self.assertIn("tf 업그레이드(커밋 1개)", t[0]["title"])
+        self.assertNotIn(OLD[:7], t[0]["title"])  # 해시는 `## 확인`에만(issue #334)
         for s in ("#185: 받는 종류에 required", "/DV: MODULE.md", "`bbbbbbb` 필수 칸 (#185)"):
             self.assertIn(s, t[0]["body"])
         self.assertEqual(e2.store.meta_get("upgrade:base"), NEW)  # 팩 변경을 넘겼다 — upgrade-check가 다시 알리지 않는다
