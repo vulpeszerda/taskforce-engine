@@ -65,7 +65,7 @@ WORKER = """
 #!/bin/bash
 SOCK="${TF_API#unix:}"
 api() { curl -s --unix-socket "$SOCK" -H "Authorization: Bearer $TF_TOKEN" -d "$2" "http://tf/v1/$1"; }
-ID=$(api next '{}' | grep -o '"id": *"[A-Z][A-Z0-9]*-[0-9]*"' | head -1 | grep -o '[A-Z][A-Z0-9]*-[0-9]*')
+ID=$(api next '{}' | grep -o '"id": *"[A-Za-z0-9_.-]*-[0-9]*"' | head -1 | grep -o '[A-Za-z0-9_.-]*-[0-9]*')
 [ -z "$ID" ] && exit 0
 api take "{\\"id\\":\\"$ID\\"}" > /dev/null
 api done "{\\"id\\":\\"$ID\\",\\"result\\":\\"작업 완료\\"}" > /dev/null

@@ -46,7 +46,7 @@ MINE_LIMIT = 20
 EVENTS_WAIT = 25.0
 TERMINAL = ("done", "dropped", "cancelled")
 LIVE_ON = ["ticket", "blocker", "module", "deadline"]
-_TID = re.compile(r"^[A-Z][A-Z0-9]*-\d+$")
+_TID = re.compile(r"^(?:[A-Za-z0-9_-]+\.)?[A-Z][A-Z0-9]*-\d+$")
 _PREFIX = re.compile(r"^(/[A-Za-z0-9._~-]+)*$")
 
 

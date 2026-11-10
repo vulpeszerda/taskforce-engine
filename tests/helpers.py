@@ -14,9 +14,9 @@ os.environ["TASKFORCE_CLAUDE_SLOTS"] = tempfile.mkdtemp(prefix="tf-slots-")  # �
 os.environ["TASKFORCE_CLAUDE_SESSIONS"] = tempfile.mkdtemp(prefix="tf-sessions-")  # 이어 붙일 세션 기록(issue #259)
 
 
-def project():
+def project(instance=None):
     d = tempfile.mkdtemp(prefix="tf-")
-    return d, Engine.init(d)
+    return d, Engine.init(d, instance=instance)
 
 
 def module(root, mid, accepts=(), command=None, timers=(), schemas=None, mode="oneshot", concurrency=None):

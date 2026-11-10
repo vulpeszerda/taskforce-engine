@@ -28,9 +28,13 @@ def parent(engine):
     return os.environ.get("TF_NODE") or engine.cfg.get("parent", "")
 
 
+def my_instance(engine):
+    """이 엔진의 인스턴스 이름 — 티켓 ID 접두어로도 쓴다(tf issue #326)."""
+    return engine.cfg.get("instance") or instance_of(parent(engine)) or os.path.basename(engine.project)
+
+
 def node_id(engine):
-    inst = engine.cfg.get("instance") or instance_of(parent(engine)) or os.path.basename(engine.project)
-    return f"{inst}:{engine.cfg['layer']}"
+    return f"{my_instance(engine)}:{engine.cfg['layer']}"
 
 
 def load(p=None):
