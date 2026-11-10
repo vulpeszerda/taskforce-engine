@@ -10,3 +10,5 @@ decision = "sonnet"   # 위임 범위 안 결정 요청을 읽고 판정한다
 sweep = ["python3", "{packs}/Leader/tools/timer-gate.py"]
 daily-report = ["python3", "{packs}/Leader/tools/timer-gate.py"]
 usage-report = ["python3", "{packs}/Leader/tools/timer-gate.py"]
+# 새 신호가 있으면 /AR에 growth-check를 보내고 끝, 없으면 그냥 끝 — 둘 다 claude 없이(issue #355)
+growth-check = ["python3", "{packs}/Leader/tools/growth-gate.py"]

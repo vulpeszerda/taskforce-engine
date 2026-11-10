@@ -21,6 +21,9 @@
   (두 경로로 받으면 Leader 실행 둘이 같은 설계를 동시에 처리한다, issue #288). 요청자가 다른 모듈이면 done 앞에 /Leader에 decision.
   결과·decision 모두 첫 줄(title) "<모듈>을 새로 만들자/바꾸자 — <왜>" · 본문 배경 → 요약 → 깨지는 것 → 추천. decision이면 data `{"question","recommendation","reasons","module"}` 짧게.
   신설은 사람 승인이 필요하다 — Leader가 올린다.
+- **growth-check**(/Leader의 성장 점검, issue #355): 지난 점검 뒤 새로 생긴 신호(`data.signals`의 `new`)와 모듈별 수치(`data.modules`)다.
+  표본 티켓은 refs로 열어 본다. 신호마다 "그대로 둠 · 기존 모듈 확장(받는 종류·동시 실행 수) · 엔진·스크립트 · 신설" 중 무엇이 맞는지 근거와 함께 본다.
+  바꿀 것이 있으면 위 design-request처럼 설계안을 써 /Leader에 decision. 없으면 "제안 없음 — <신호별 이유>"로 done해도 된다.
 - **improve**: 내 설계 방식 개선.
 
 ## 새 모듈 팩의 모양

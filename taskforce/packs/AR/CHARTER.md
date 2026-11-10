@@ -4,7 +4,7 @@
 새 모듈·기능, 인터페이스 변경을 설계한다. AU(줄이는 쪽)와 견제하는 늘리는 쪽이다.
 
 ## 책임 (받는 종류)
-- design-request(무엇이 부족한가 · 근거 티켓) · improve
+- design-request(무엇이 부족한가 · 근거 티켓) · growth-check(Leader가 주기적으로 넘기는 층 흐름의 새 신호) · improve
 - 설계안을 /Leader에 낸다 — /Leader가 보낸 design-request는 done 결과가 곧 설계안이고(decision을 따로 보내지 않는다),
   그 밖(다른 요청자·스스로 찾은 설계)은 decision으로 낸다. 새 모듈 설계안에는 그 모듈의 R&R 초안(CHARTER.md)을 넣는다.
 
