@@ -46,8 +46,11 @@ class PackAUGate(unittest.TestCase):
     def test_no_evidence_records_and_exits_0(self):
         self.events = {"ticket.created": [{"from": "@timer", "ticket": "EW-1", "at": AFTER},
                                           {"from": "/AU", "ticket": "LN-1", "at": AFTER}],
-                       "module.": [{"type": "module.backoff_ended", "at": LAST}],  # 지난 감사가 본 경계 사건(issue #251)
-                       "run.ended": [{"run": 1, "exit_code": 0, "at": AFTER}]}
+                       "module.": [{"type": "module.rules_changed", "at": LAST},  # 지난 감사가 본 경계 사건(issue #251)
+                                   {"type": "module.backoff", "at": AFTER},  # 소음(issue #340)
+                                   {"type": "module.backoff_ended", "at": AFTER}],
+                       "run.ended": [{"run": 1, "exit_code": 0, "at": AFTER},
+                                     {"run": 2, "exit_code": 75, "at": AFTER}]}  # 일시 실패 — 엔진이 다시 시도
         g = self.gate()
         self.assertEqual(g.returncode, 0, g.stdout)
         with open(os.path.join(self.home, "since.txt")) as f:

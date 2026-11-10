@@ -2,6 +2,7 @@
 
 MODULE.md audit의 "먼저 새 근거가 있는지 본다"를 claude 없이 돌린다.
 지난 감사 뒤 사건 티켓·module.* 사건·실패한 실행이 모두 없으면 감사 기록을 남기고 종료 코드 0 → 엔진이 claude 없이 done.
+소음은 근거로 세지 않는다(issue #340): module.backoff·backoff_ended 사건과 종료 코드 75(일시 실패 — 엔진이 쉬었다 다시 시도) 실행.
 그 밖(근거 있음, @timer가 아님, 무엇이든 확실하지 않음)은 0이 아닌 코드 → claude가 평소대로 감사한다.
 """
 import glob, json, os, re, subprocess, sys
@@ -9,6 +10,8 @@ from datetime import datetime
 
 LIMIT = 1000
 STAMP = '감사 시각(다음 감사의 "지난 감사 시각"): '
+NOISE_TYPES = ("module.backoff", "module.backoff_ended")
+TRANSIENT_EXIT = 75  # 엔진 runner.TEMPFAIL
 
 
 def observe(since, typ):
@@ -52,8 +55,8 @@ def main():
         return 0
     me = os.environ.get("TF_ADDR", "/AU")
     tickets = [e for e in observe(since, "ticket.created") if e.get("from") not in ("@timer", me)]
-    modules = observe(since, "module.")
-    failed = [e for e in observe(since, "run.ended") if e.get("exit_code") != 0]
+    modules = [e for e in observe(since, "module.") if e.get("type") not in NOISE_TYPES]
+    failed = [e for e in observe(since, "run.ended") if e.get("exit_code") not in (0, TRANSIENT_EXIT)]
     if tickets or modules or failed:
         print(f"새 근거 있음(since {since}): 티켓 {[e.get('ticket') for e in tickets]} · "
               f"module.* {[e.get('type') for e in modules]} · 실패 실행 {[(e.get('run'), e.get('exit_code')) for e in failed]}")
@@ -63,7 +66,7 @@ def main():
     with open(path, "w", encoding="utf-8") as f:
         f.write(f"# 정기 감사 {t['id']} — 사전 확인 스크립트\n\n"
                 f"{STAMP}{at}\n"
-                f"새 근거 없음 — {since} 뒤 사건 티켓·module.* 사건·실패한 실행이 모두 없다. claude 실행 없음.\n")
+                f"새 근거 없음 — {since} 뒤 사건 티켓·module.* 사건(backoff 빼고)·실패한 실행(종료 코드 75 빼고)이 모두 없다. claude 실행 없음.\n")
     print(f"새 근거 없음({since} 뒤 사건 티켓·module.*·실패 실행 0건) — {path}에 기록")
     return 0
 
