@@ -10,7 +10,7 @@ import time
 import tomllib
 
 from . import nodes
-from .core import ERROR_MAX, TFError, _now_iso
+from .core import AWAIT_ADDR, ERROR_MAX, TFError, _now_iso
 from .sdk import claude as claude_sdk
 
 TEMPFAIL = 75  # EX_TEMPFAIL — 일시적인 환경 실패(사용량 한도·인증·네트워크). 실패로 세지 않고 쉬었다 다시(issue #48)
@@ -97,8 +97,9 @@ class Runner:
         return sum(1 for rid in rids if rid not in held)
 
     def oneshot_running(self):
-        """끝나기를 기다려야 하는 실행 수 — daemon은 스스로 끝나지 않으니 재시작 때 종료 정리로 끈다."""
-        return sum(1 for p in self.procs.values() if p.get("mode") != "daemon")
+        """끝나기를 기다려야 하는 실행 수 — daemon은 스스로 끝나지 않으니 재시작 때 종료 정리로 끈다.
+        tf await 명령도 기다리지 않는다 — 긴 빌드가 재시작을 막지 않게 끄고, 다시 뜨면 lost → todo로 다시 돈다(issue #330)."""
+        return sum(1 for p in self.procs.values() if p.get("mode") not in ("daemon", "await"))
 
     # --- 생존 확인 · 종료 처리 ---
     def poll(self):
@@ -125,6 +126,10 @@ class Runner:
                 p["reason"] = "실행 시간 제한을 넘겨 끊었어요"
                 self.e.event("run.timeout", run=rid, module=p["module"], timeout=p["timeout"], reason=p["reason"])
             if code is None:
+                continue
+            if p.get("await"):
+                del self.procs[rid]
+                self._end_await(rid, p, code)
                 continue
             p["out"].close()
             p["err"].close()
@@ -333,6 +338,89 @@ class Runner:
                 del ready[mid]
             elif claude:
                 free -= 1
+        self._dispatch_await(cap)
+
+    # --- tf await(issue #330) — @await에게 온 티켓의 명령을 claude 없이 돌리는 내장 스크립트 워커 ---
+    AWAIT_TAIL = 40  # 결과에 넣을 로그 끝 줄 수 — 더 길면 전문을 첨부로
+
+    def _dispatch_await(self, cap):
+        """꺼낼 수 있는 await 티켓을 순서대로 — 그룹마다 [await.groups] 동시 실행 수(없는 그룹은 1)까지, 그룹 없는 것은 바로."""
+        e = self.e
+        running = {}
+        for p in self.procs.values():
+            if p.get("await"):
+                running[p["group"]] = running.get(p["group"], 0) + 1
+        for r in e.store.db.execute("SELECT t.id, t.data FROM tickets t WHERE " + e.READY + e.READY_ORDER,
+                                    e._ready_args(AWAIT_ADDR)).fetchall():
+            if len(self.procs) >= cap:
+                return
+            g = json.loads(r["data"] or "{}").get("group")
+            if g is not None and running.get(g, 0) >= e.cfg["await_groups"].get(g, 1):
+                continue
+            self._start_await(r["id"])
+            running[g] = running.get(g, 0) + 1
+
+    def _start_await(self, tid):
+        e = self.e
+        t = e.store.ticket(tid)
+        d = json.loads(t["data"])
+        with e.lock, e.store.tx() as db:
+            rid = e.store.next_id("R")
+            db.execute("INSERT INTO runs(id,module,mode,token_hash,started_at,last_alive_at,status) VALUES(?,?,?,?,?,?,?)",
+                       (rid, AWAIT_ADDR, "await", hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+                        e.clock(), e.clock(), "running"))
+        e.take(AWAIT_ADDR, tid, run_id=rid)
+        m = e.store.module(d["module"])
+        # 환경은 그 모듈의 실행과 같게(비밀 값도 그 모듈 매니페스트대로) — 다만 토큰은 주지 않는다(명령은 티켓을 다루지 않는다)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("TF_")}
+        env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", "")
+        env.update({"TF_HOME": e.home(d["module"]), "TF_LAYER": e.cfg["layer"], "TF_RUN": rid})
+        env.update(self._secrets(m["manifest"]["run"]["secrets"] if m else []))
+        out_path = os.path.join(e.dir, "runs", rid + ".out")
+        out = open(out_path, "wb")
+        p = {"module": AWAIT_ADDR, "started": e.clock(), "timeout": d["timeout"], "mode": "await", "claude": False,
+             "out": out, "out_path": out_path, "await": tid, "group": d.get("group"),
+             "queued": e.clock() - t["created_at"], "then": d.get("then"), "command": d["command"]}
+        try:
+            p["proc"] = subprocess.Popen(d["command"], cwd=d["cwd"], env=env, stdout=out, stderr=subprocess.STDOUT,
+                                         stdin=subprocess.DEVNULL, start_new_session=True)
+        except OSError as ex:
+            out.write(f"실행하지 못했어요: {type(ex).__name__}: {ex}\n".encode())
+            return self._end_await(rid, p, 127)
+        with e.lock, e.store.tx() as db:
+            db.execute("UPDATE runs SET pid=? WHERE id=?", (p["proc"].pid, rid))
+        self.procs[rid] = p
+        e.event("run.started", run=rid, module=AWAIT_ADDR, ticket=tid)
+
+    def _end_await(self, rid, p, code):
+        """명령이 끝남 — 결과(exit·queued_s·run_s·log_tail, 긴 로그는 첨부)로 await 티켓을 닫으면 기다리던 티켓이 깨어난다.
+        0이면 done, 아니면 dropped. 판단은 하지 않는다 — 깨어난 모듈이 결과를 보고 정한다(T-0069)."""
+        e = self.e
+        p["out"].close()
+        tid = p["await"]
+        run_s = round(e.clock() - p["started"])
+        with open(p["out_path"], "rb") as f:
+            raw = f.read()
+        lines = raw.decode("utf-8", "replace").rstrip().splitlines()
+        tail = "\n".join(lines[-self.AWAIT_TAIL:])[-ERROR_MAX:]
+        att = e.attach_put(AWAIT_ADDR, raw, name=f"{tid}.log", mime="text/plain") \
+            if len(tail) < len("\n".join(lines)) else None
+        how = p.get("reason") or ("성공" if code == 0 else "실패")
+        result = ((f"깨어나면 할 일: {p['then']}\n" if p.get("then") else "")
+                  + f"await 결과: {how} — 종료 코드 {code} (줄 대기 {round(p['queued'])}초 · 실행 {run_s}초)\n\n"
+                  + f"- exit: {code}\n- queued_s: {round(p['queued'])}\n- run_s: {run_s}\n"
+                  + (f"- log: 전문은 첨부 {att}\n" if att else "")
+                  + "- log_tail:\n\n```\n" + tail + "\n```")
+        with e.lock, e.store.tx() as db:
+            db.execute("UPDATE runs SET ended_at=?, exit_code=?, status=? WHERE id=?",
+                       (e.clock(), code, "ok" if code == 0 else "failed", rid))
+            if att:
+                db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (tid, att))
+            t = e.store.ticket(tid)
+            if t["status"] == "doing" and t["run_id"] == rid:
+                e._close(db, t, "done" if code == 0 else "dropped", result, "@engine")
+        e.event("run.ended", run=rid, module=AWAIT_ADDR, ticket=tid, exit_code=code)
+        e._changed()
 
     def uses_claude(self, mid, run):
         """claude를 띄우는 모듈인가 — 에이전트 모듈 템플릿이고 agent.toml backend가 claude(기본)이거나
