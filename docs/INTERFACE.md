@@ -273,7 +273,7 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `amend(id, title?, body?, data?, priority?, deadline?, refs?, attachments?)` | 고치기(준 것만 바꾸고, refs·attachments는 준 목록으로 통째로 바꿈) — todo면 바로 반영, doing이면 "변경 요청"으로 log에 붙이고 주인을 깨움(반영 여부는 주인이) |
 | `cancel(id, reason)` | 취소 — todo면 바로 cancelled, doing이면 "취소 요청"(주인이 정리 후 drop) |
 | `supersede(id, 새 티켓 내용)` | 바꿔 끼우기 — 새 티켓을 만들고 옛 티켓을 cancelled, 걸려 있던 블로커는 새 티켓으로 옮김 |
-| `get(id)` | 내가 보냈거나 받은 티켓 조회(`log`·`thread` 포함) |
+| `get(id)` | 내가 보냈거나 받은 티켓 조회(`log`·`thread` 포함). 내가 받은 티켓의 `refs`에 든 티켓도 읽기 전용으로 연다(issue #343) |
 
 ## 6. 기본 서비스 (모든 층에 같은 방식)
 

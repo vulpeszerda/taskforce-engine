@@ -373,6 +373,18 @@ class AuditFindings(Base):
         with self.assertRaisesRegex(TFError, "Leader·AU만"):
             self.e.observe("/ST")
 
+    def test_receiver_can_read_refs(self):  # issue #343
+        t = self.e.send("/Leader", "/ST", "record", {})
+        self.e.note("/ST", t, "근거 스레드")
+        b = self.e.send("/Leader", "/DV", "build", {}, refs=[t])
+        got = self.e.get("/DV", t)
+        self.assertEqual(got["id"], t)
+        self.assertTrue(any("근거 스레드" in (x.get("text") or "") for x in got["thread"]))
+        with self.assertRaisesRegex(TFError, "볼 수 없어요"):  # 거꾸로(refs로 붙은 쪽이 붙인 티켓)는 안 열린다
+            self.e.get("/ST", b)
+        with self.assertRaises(TFError):  # 읽기만 — 쓰기는 그대로 막힌다
+            self.e.note("/DV", t, "쓰기는 안 됨")
+
 
 class Human(Base):
     def test_human_answers_unblock(self):

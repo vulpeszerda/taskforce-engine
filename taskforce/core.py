@@ -2280,9 +2280,15 @@ class Engine:
         if not t:
             raise TFError(f"{tid} 티켓이 없어요")
         parties = {t["from_addr"], self._owner(t), self.cfg["leader"], self.cfg["auditor"]}
-        if actor not in parties and actor != "@outer":
-            raise TFError(f"{tid}를 볼 수 없어요(보낸 쪽·주인·Leader·AU만)")
+        if actor not in parties and actor != "@outer" and not self._refd_by_mine(actor, t["id"]):
+            raise TFError(f"{tid}를 볼 수 없어요(보낸 쪽·주인·Leader·AU, 그 티켓을 refs로 받은 쪽만)")
         return self._with_related(t)
+
+    def _refd_by_mine(self, actor, tid):
+        """actor가 받은(주인인) 티켓의 refs에 tid가 있나 — 붙은 근거는 받는 쪽이 읽기 전용으로 연다(issue #343)."""
+        rows = self.store.db.execute(
+            "SELECT t.to_addr FROM refs r JOIN tickets t ON t.id=r.ticket_id WHERE r.ref_id=?", (tid,)).fetchall()
+        return any(self._owner({"to_addr": r["to_addr"]}) == actor for r in rows)
 
     def _with_related(self, t):
         """같은 일로 이어진 열린 티켓(issue #306) — 같은 trace이거나 같은 tf issue 번호(data.issue 또는 title의 `issue #N`).
