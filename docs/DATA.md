@@ -110,6 +110,7 @@
 | `timer.skipped` | module · name · ticket(아직 열린 같은 @timer 티켓) |
 | `deadline.passed` | ticket |
 | `incident` | module · run · reason |
+| `alarm.sent` | key(넘은 기준) · note(집계) — 사건 경보로 /LN에 signal을 보냄(issue #341) |
 | `module.registered` · `module.installed` · `module.deactivated` | module · version (pack · replaced · schema_warnings) |
 | `module.paused` · `module.resumed` | module · by · reason |
 | `module.refreshed` · `module.contract_drift` · `module.contract_updated` · `module.upgraded` | module · (fields · by · reason · approval · schema_warnings) |
