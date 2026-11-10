@@ -9,7 +9,7 @@ description: "정기 audit 티켓(@timer)을 처리할 때 쓴다 — gate.outpu
 7번의 `prompt_chars`는 감사 기록에 남겨 다음과 견준다). 요청자가 없으므로 결과는 /Leader에 report로 보낸다.
 
 ## 1. 먼저 새 근거 확인
-지난 감사 뒤 사건 티켓(`@timer`와 AU 자신이 보낸 것 빼고)·`module.*` 사건·실패한 실행(`run.ended`의 `exit_code`≠0)이
+지난 감사 뒤 사건 티켓(`@timer`와 AU 자신이 보낸 것 빼고)·`module.*` 사건(`module.backoff`·`backoff_ended` 빼고)·실패한 실행(`run.ended`의 `exit_code`가 0도 75(일시 실패)도 아님)이
 모두 없으면 감사 기록만 남기고 report 없이 done. 이 확인은 `tools/audit-gate.py`(agent.toml `[gates]`)가 claude보다 먼저 해서,
 claude가 audit을 받았다면 티켓의 `gate.output`에 근거 목록(`새 근거 있음…`)이나 실패 이유(`사전 확인 실패…`)가 있다.
 근거 목록이면 거기서 시작하고, 실패 이유면 직접 확인한다.
