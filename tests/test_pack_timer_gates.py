@@ -120,8 +120,23 @@ class LNLearnGate(Base):
         self.assertEqual(self.gate("LN-4").returncode, 0)
         self.assertNotEqual(self.gate("LN-5", from_addr="/Leader").returncode, 0)
 
+    def test_overdue_effect_goes_to_claude(self):  # issue #344 — 장부가 그대로여도 다시 볼 날이 지났으면
+        self.write("effects.md", "- LN-3 · /DV · 재지적 수: 4→0 · 단계: 플레이북 · 다시 볼 날: 2026-11-09 · 상태: 재는 중\n")
+        self.assertNotEqual(self.gate("LN-1").returncode, 0)
+        g = self.gate("LN-2", data={"scheduled_at": AT})
+        self.assertNotEqual(g.returncode, 0, g.stdout)
+        self.assertIn("1개", g.stdout)
+
+    def test_effect_not_due_or_closed_exits_0(self):
+        self.write("effects.md", "- LN-3 · /DV · 재지적 수: 4→0 · 단계: 플레이북 · 다시 볼 날: 2026-11-10 · 상태: 재는 중\n"
+                                 "- LN-4 · /AU · 중복 지시: 2→0 · 단계: 규칙 · 다시 볼 날: 2026-11-01 · 상태: 효과 있음\n")
+        self.assertNotEqual(self.gate("LN-1").returncode, 0)
+        g = self.gate("LN-2", data={"scheduled_at": AT})
+        self.assertEqual(g.returncode, 0, g.stdout)
+
     def test_playbook_describes_gate(self):
         self.assertIn("tools/learn-gate.py", playbook("LN"))
+        self.assertIn("notes/effects.md", playbook("LN"))
 
 
 if __name__ == "__main__":
