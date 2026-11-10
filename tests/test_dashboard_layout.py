@@ -109,8 +109,7 @@ class Layout(unittest.TestCase):
                     "</iframe><textarea id=o></textarea><script>addEventListener('message',e=>{"
                     "document.body.dataset.sw=e.data.sw;document.getElementById('o').textContent=e.data.html})</script>")
         args = [CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars",
-                f"--user-data-dir={tempfile.mkdtemp(prefix='tf-chrome-')}", f"--window-size={max(width, 500)},{height}",
-                "--virtual-time-budget=4000"]
+                f"--window-size={max(width, 500)},{height}", "--virtual-time-budget=4000"]
         args += [f"--screenshot={shot}"] if shot else ["--dump-dom"]
         # 실시간 구독(live)은 끝없이 요청을 이어 가 헤드리스 크롬이 끝나지 않으므로 뺀다 — 처음 한 번 그린 화면을 잰다
         page = dashboard.PAGE.replace("</body>", self.PROBE).replace("refresh();live();setInterval(refresh,15000);", "refresh();")
@@ -120,8 +119,16 @@ class Layout(unittest.TestCase):
         send_header = dashboard._Handler.send_header
         frameable = lambda h, k, v: None if k == "X-Frame-Options" else send_header(h, k, v)  # noqa: E731
         with mock.patch.object(dashboard, "PAGE", page), mock.patch.object(dashboard._Handler, "send_header", frameable):
-            r = subprocess.run(args + [f"http://127.0.0.1:{self.files.server_address[1]}/{os.path.basename(wrap)}"],
-                               capture_output=True, text=True, timeout=90)
+            url = f"http://127.0.0.1:{self.files.server_address[1]}/{os.path.basename(wrap)}"
+            # 전체 테스트처럼 부하가 클 때 크롬이 가끔 멈춰 끝나지 않는다 — 새 프로필로 한 번만 다시 띄운다(issue #349)
+            for attempt in (1, 2):
+                try:
+                    r = subprocess.run(args + [f"--user-data-dir={tempfile.mkdtemp(prefix='tf-chrome-')}", url],
+                                       capture_output=True, text=True, timeout=90)
+                    break
+                except subprocess.TimeoutExpired:
+                    if attempt == 2:
+                        raise
         sw = re.search(r'data-sw="(\d+)"', r.stdout)
         o = re.search(r"<textarea id=\"o\">(.*)</textarea>", r.stdout, re.S)
         return (int(sw.group(1)) if sw else None), (html.unescape(o.group(1)) if o else "")
