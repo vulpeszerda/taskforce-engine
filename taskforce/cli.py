@@ -89,6 +89,8 @@ def engine_main(argv=None):
     ap = argparse.ArgumentParser(prog="taskforce", description="taskforce 엔진")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("init"); p.add_argument("project"); p.add_argument("--layer", default="/")
+    p.add_argument("--profile", choices=["full", "worker"],
+                   help="역할 구성(issue #331): full = Leader·AU·DV · worker = 역할 비움. 기본: 부모가 없으면 full, 있으면(TF_NODE) worker")
     p = sub.add_parser("register"); p.add_argument("project"); p.add_argument("manifest")
     p = sub.add_parser("install"); p.add_argument("project"); p.add_argument("pack"); p.add_argument("--force", action="store_true")
     p = sub.add_parser("run"); p.add_argument("project"); p.add_argument("--beat", type=float)
@@ -139,7 +141,7 @@ def engine_main(argv=None):
     a = ap.parse_args(argv)
     try:
         if a.cmd == "init":
-            Engine.init(a.project, a.layer, rules=True)
+            Engine.init(a.project, a.layer, rules=True, profile=a.profile)
             print(f"초기화했어요: {a.project}/.taskforce")
         elif a.cmd == "register":
             print(Engine(a.project).register(a.manifest))

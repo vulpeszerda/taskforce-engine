@@ -88,6 +88,15 @@ backup_keep = 7           # 남길 사본 수
 # command = ["./hooks/notify.sh"]      # 또는 url = "http://127.0.0.1:8787/hook"
 """
 
+# init 프로필별 역할 줄(issue #331) — DEFAULT_CONFIG의 full 줄을 worker 줄로 바꿔 쓴다
+PROFILES = {
+    "full": 'leader = "Leader"\nauditor = "AU"\nregistrar = "DV"\n',
+    "worker": ('# 프로필 worker(issue #331) — 역할이 비었다: 권한은 바깥(@outer)만, 엔진 알림은 보내지 않는다.\n'
+               '# LLM 모듈을 더하면 그 ID를 적는다(예: leader = "Leader").\n'
+               'leader = ""\nauditor = ""\nregistrar = ""\n'),
+}
+assert PROFILES["full"] in DEFAULT_CONFIG
+
 
 class TFError(Exception):
     """검사기가 거절한 이유 — 보낸 쪽에 그대로 돌려준다."""
@@ -125,9 +134,9 @@ class Engine:
             "layer": c.get("layer", "/"),
             "instance": c.get("instance", ""),  # 노드 ID의 앞부분(issue #78) — 없으면 부모의 것, 그것도 없으면 폴더 이름
             "parent": c.get("parent", ""),      # init 때 TF_NODE가 있었으면 그 값(부모 노드 ID)
-            "leader": "/" + c.get("leader", "Leader"),
-            "auditor": "/" + c.get("auditor", "AU"),
-            "registrar": "/" + c.get("registrar", "DV"),
+            # 역할 = 권한을 가진 주소. ""이면 그 역할이 비었다 — 권한은 @outer만, 알림은 보내지 않는다(issue #331)
+            **{k: ("/" + c.get(k, d) if c.get(k, d) else None)
+               for k, d in (("leader", "Leader"), ("auditor", "AU"), ("registrar", "DV"))},
             "heartbeat": mf.parse_duration(c.get("heartbeat", "30s")),
             "aging": mf.parse_duration(c.get("aging", "24h")),
             "fyi_wait": mf.parse_duration(c.get("fyi_wait", "6h")),  # issue #258
@@ -180,9 +189,13 @@ class Engine:
                                      self._hook_resumed) if specs else None
 
     @staticmethod
-    def init(project, layer="/", instance=None, parent=None, rules=False):
+    def init(project, layer="/", instance=None, parent=None, rules=False, profile=None):
         """층을 만든다. 실행 환경에 TF_NODE(부모 노드 ID)가 있으면 부모로 기록하고 인스턴스 이름을 물려받는다(issue #78).
-        rules=True면(`taskforce init`) 층 규칙 틀 rules.md도 없을 때 만든다(issue #106). 안쪽 층(bridge)은 바깥 규칙을 이어받으므로 만들지 않는다."""
+        rules=True면(`taskforce init`) 층 규칙 틀 rules.md도 없을 때 만든다(issue #106). 안쪽 층(bridge)은 바깥 규칙을 이어받으므로 만들지 않는다.
+        profile(issue #331): full = 역할 셋(Leader·AU·DV)을 둔다 · worker = 역할을 모두 비운다(스크립트 모듈만 도는 층).
+        없으면 부모가 없는 층은 full, 부모가 있는 층(TF_NODE)은 worker. 이미 있는 config.toml은 건드리지 않는다."""
+        if profile not in (None, *PROFILES):
+            raise TFError(f"프로필은 {' · '.join(PROFILES)} 중 하나예요: {profile}")
         d = os.path.join(os.path.abspath(project), ".taskforce")
         os.makedirs(d, exist_ok=True)
         p = os.path.join(d, "config.toml")
@@ -191,8 +204,11 @@ class Engine:
             instance = instance or parent.rpartition(":")[0] or os.path.basename(os.path.abspath(project))
             head = f'layer = "{layer}"\ninstance = {json.dumps(instance, ensure_ascii=False)}' + \
                 (f"\nparent = {json.dumps(parent, ensure_ascii=False)}" if parent else "")
+            text = DEFAULT_CONFIG.replace('layer = "/"', head)
+            if (profile or ("worker" if parent else "full")) == "worker":
+                text = text.replace(PROFILES["full"], PROFILES["worker"])
             with open(p, "w", encoding="utf-8") as f:
-                f.write(DEFAULT_CONFIG.replace('layer = "/"', head))
+                f.write(text)
         gi = os.path.join(d, ".gitignore")
         if not os.path.exists(gi):
             with open(gi, "w") as f:
@@ -532,7 +548,7 @@ class Engine:
         """홈의 CHARTER.md를 등록본으로 — 등록 담당(DV) 또는 바깥(사람)만. 처음 등록(옛 설치본 옮기기)도 같은 길.
         반영되면 module.charter_updated — Leader는 이것을 사람에게 가는 보고에 반드시 넣는다."""
         if actor not in (self.cfg["registrar"], "@outer"):
-            raise TFError(f"R&R 반영은 등록 담당({self.cfg['registrar']})만 해요")
+            raise TFError(f"R&R 반영은 등록 담당({self.cfg['registrar'] or '없음'})만 해요")
         c = self.charter(mid)
         if not c["differs"]:
             raise TFError("바뀐 R&R이 없어요(홈의 CHARTER.md가 등록본과 같아요)")
@@ -674,7 +690,7 @@ class Engine:
         예약되면 새 실행을 시작하지 않고(티켓·타이머 티켓은 쌓인다), oneshot 실행이 모두 끝나면 서비스가 다시 뜬다.
         자동 업그레이드(@engine)는 한동안 새 실행을 계속 띄운다(restart_holding, issue #227)."""
         if actor not in (self.cfg["registrar"], self.cfg["leader"], "@outer", "@engine"):  # @engine: 자동 업그레이드(#122)
-            raise TFError(f"재시작 요청은 등록 담당({self.cfg['registrar']})·Leader·사람만 해요")
+            raise TFError(f"재시작 요청은 등록 담당({self.cfg['registrar'] or '없음'})·Leader·사람만 해요")
         req = {"by": actor, "reason": reason or None, "at": _now_iso(self.clock())}
         with self.lock, self.store.tx():
             self.store.meta_set("restart_request", req)
@@ -715,7 +731,7 @@ class Engine:
     def upgrade_check(self, actor):
         """{"installed","latest","new_version","base","commits","packs","pending"} — pending이면 Leader가 판단할 것이 있다."""
         if actor not in (self.cfg["registrar"], self.cfg["leader"], "@outer"):
-            raise TFError(f"버전 확인은 등록 담당({self.cfg['registrar']})·Leader·사람만 해요")
+            raise TFError(f"버전 확인은 등록 담당({self.cfg['registrar'] or '없음'})·Leader·사람만 해요")
         try:
             inst = upgrade_mod.installed()
             if not inst:
@@ -749,7 +765,7 @@ class Engine:
         재시작 뒤 새 버전을 시험하고 안 되면 되돌리는 것은 upgrade_switch. auto(주기 확인)는 새 버전만 올리고
         팩 변경을 넘긴 지점(base)은 여기서 옮기지 않는다 — 새 버전이 뜨면 upgrade_started가 Leader에 티켓으로 넘기며 옮긴다(issue #209)."""
         if actor not in (self.cfg["registrar"], "@outer", "@engine"):
-            raise TFError(f"업그레이드는 등록 담당({self.cfg['registrar']})만 해요")
+            raise TFError(f"업그레이드는 등록 담당({self.cfg['registrar'] or '없음'})만 해요")
         c = self.upgrade_check("@outer")
         if auto and not c["new_version"]:
             return None
@@ -1299,7 +1315,7 @@ class Engine:
         summary·version(계약 밖 소개 값)만 바뀌어도 이 길로 반영한다 — Leader 승인(issue #140).
         받는 종류 스키마의 형식 변경도 Leader 승인이다(issue #178·#185) — relaxed는 그중 필수 칸만 뺀(완화) 종류."""
         if actor not in (self.cfg["registrar"], "@outer"):
-            raise TFError(f"다시 등록은 등록 담당({self.cfg['registrar']})만 해요")
+            raise TFError(f"다시 등록은 등록 담당({self.cfg['registrar'] or '없음'})만 해요")
         d = self.contract_diff(mid)
         if d["id_changed"]:
             raise TFError("id는 바꿀 수 없어요 — 새 모듈로 설치하세요")
@@ -1322,7 +1338,7 @@ class Engine:
     def install_approved(self, actor, pack_dir, approval):
         """새 모듈 설치 — 등록 담당(DV)이 사람 승인(생애주기 D13)을 근거로."""
         if actor not in (self.cfg["registrar"], "@outer"):
-            raise TFError(f"설치는 등록 담당({self.cfg['registrar']})만 해요")
+            raise TFError(f"설치는 등록 담당({self.cfg['registrar'] or '없음'})만 해요")
         mid = mf.load(os.path.join(self.pack_path(pack_dir), "module.toml"))["id"]
         if actor != "@outer":
             self._check_approval(approval, mid, "human")
@@ -1338,7 +1354,7 @@ class Engine:
         - 등록값(계약·run·timers·version)은 팩의 module.toml로 바꾼다. 멈춤(paused) 상태는 그대로.
         - 지금 떠 있는 실행은 끊지 않는다 — oneshot은 다음 실행부터, daemon은 다시 켜질 때 새 코드로 돈다."""
         if actor not in (self.cfg["registrar"], "@outer"):
-            raise TFError(f"갱신은 등록 담당({self.cfg['registrar']})만 해요")
+            raise TFError(f"갱신은 등록 담당({self.cfg['registrar'] or '없음'})만 해요")
         src = self.pack_path(pack_dir)
         live = mf.load(os.path.join(src, "module.toml"))
         mid = live["id"]
@@ -1403,7 +1419,7 @@ class Engine:
         타이머를 지우고 목록(directory)에서 빼고, 그 모듈에 남은 티켓은 취소한다 — 기다리던 쪽은 블로커가 풀린다.
         홈은 이력으로 남긴다(같은 ID로 다시 설치하려면 install --force). 도는 실행이 있으면 거절한다."""
         if actor not in (self.cfg["registrar"], "@outer"):
-            raise TFError(f"모듈 빼기는 등록 담당({self.cfg['registrar']})만 해요")
+            raise TFError(f"모듈 빼기는 등록 담당({self.cfg['registrar'] or '없음'})만 해요")
         mid = mid.lstrip("/")
         if not self.store.module(mid):
             raise TFError(f"{mid} 모듈이 없어요")
@@ -1508,7 +1524,7 @@ class Engine:
 
     # ------------------------------------------------------------------ 검사 도우미
     def _mod(self, addr):
-        if not addr.startswith("/"):
+        if not addr or not addr.startswith("/"):  # 빈 역할(None, issue #331)
             return None
         return self.store.module(addr[1:])
 
@@ -1571,7 +1587,8 @@ class Engine:
             if actor != self.cfg["auditor"]:
                 raise TFError("@up:AU는 그 층의 AU만 보낼 수 있어요")
             return "@up:AU"
-        if actor == "@outer" and to != self.cfg["leader"]:
+        # Leader가 빈 층(issue #331)은 입구가 없으니 바깥이 받을 모듈에 바로 보낸다
+        if actor == "@outer" and self.cfg["leader"] and to != self.cfg["leader"]:
             raise TFError("바깥(사람)은 그 층의 Leader에게만 보낼 수 있어요")
         if not self._mod(to):
             raise TFError(f"받는 주소 {to}가 이 층에 없어요")

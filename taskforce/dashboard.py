@@ -302,6 +302,8 @@ def _act(e, action, data):
         text = (data.get("text") or "").strip()
         if not text:
             raise TFError("지시 내용이 비어 있어요")
+        if not e.cfg["leader"]:
+            raise TFError("이 층엔 Leader가 없어요(프로필 worker, issue #331) — 받을 모듈에 직접 보내요")
         refs = [r for r in (data.get("refs") or []) if r]
         title = (data.get("title") or "").strip() or short_title(text)
         tid = e.send("@outer", e.cfg["leader"], "directive", text, title=title,
