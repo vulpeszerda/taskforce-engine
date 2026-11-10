@@ -21,9 +21,15 @@
   - note 첫 줄이 `보류: <다시 볼 조건>`(Leader의 개선 제안 판정)이면 notes/on-hold.md(보류함)에
     `- <날짜> <subject> — <제안 요약> · 다시 볼 조건: <조건>` 한 줄로 적는다.
   - 어떤 signal이든 보류함 조건과 대조한다. 채워졌으면 /Leader에 decision(다시 판정, 근거 = 채운 신호)을 보내고 보류함에서 지운다.
-- **learn** (12시간마다): 쌓인 신호를 돌아보고 보류함 조건도 다시 대조한다.
-  장부(signals.md·on-hold.md)가 지난 learn 뒤 그대로면 사전 확인 `tools/learn-gate.py`가 claude 없이 끝낸다(issue #310).
+- **learn** (12시간마다): 쌓인 신호·보류함 조건을 돌아보고, 효과 장부에서 다시 볼 날이 지난 항목을 잰다.
+  목표에 닿음 → signals.md에 한 줄 남기고 뺀다 · 줄었지만 못 미침 → 다시 볼 날을 한 번만 미룬다 ·
+  안 줄었거나 재발 → 한 단계 위로 다시 연다(플레이북이었으면 그 모듈에 규칙으로 improve, 규칙이었으면 /Leader에 엔진·구조 decision).
+  재발 signal이 오면 날짜를 기다리지 않고 바로 다시 연다.
+  장부(signals.md·on-hold.md·effects.md)가 그대로이고 다시 볼 날이 지난 항목도 없으면 `tools/learn-gate.py`가 claude 없이 끝낸다(issue #310·#344).
 - **improve**: 내 학습 방식 개선.
 
 ## 보낼 때
-decision: body = 배경(어떤 신호가 몇 번) → 제안 → 근거 요점, data = question · recommendation · reasons.
+- decision: body = 배경(어떤 신호가 몇 번) → 제안 → 근거 요점, data = question · recommendation · reasons.
+- improve·decision 모두 body에 `## 효과 기준`, data에 `effect`(metric · current · target · review_on · stage = 플레이북/규칙/엔진)를 적고,
+  notes/effects.md(효과 장부)에 한 줄 넣는다:
+  `- <보낸 티켓> · <대상> · <지표>: <현재>→<목표> · 단계: <stage> · 다시 볼 날: YYYY-MM-DD · 상태: 재는 중`(상태는 재는 중/효과 있음/다시 엶).
