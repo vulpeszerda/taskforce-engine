@@ -186,7 +186,7 @@ class Thread(unittest.TestCase):
     def test_human_cli_and_dashboard(self):
         t = self.e.send("@outer", "/Leader", "directive", {"text": "조사"})
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(cli.engine_main(["human", self.dir, "note", t, "사람 메모"]), 0)
+            self.assertEqual(cli.engine_main(["ticket", "note", self.dir, t, "사람 메모"]), 0)
         act(self.e, "note", {"id": t, "text": "대시보드 메모"})
         with self.assertRaises(TFError):
             act(self.e, "note", {"id": t, "text": ""})

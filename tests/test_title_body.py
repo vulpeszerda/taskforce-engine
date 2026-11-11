@@ -136,11 +136,11 @@ class CLI(unittest.TestCase):
         e.register(module(d, "Leader", ["directive"])[1])
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            cli.engine_main(["human", d, "send", "# 시장 조사\n\n경쟁사 세 곳을 봐 줘."])
+            cli.engine_main(["ticket", "send", d,"# 시장 조사\n\n경쟁사 세 곳을 봐 줘."])
         tid = json.loads(out.getvalue())["id"]
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            cli.engine_main(["human", d, "show", tid])
+            cli.engine_main(["ticket", "show", d, tid])
         t = json.loads(out.getvalue())
         self.assertEqual((t["title"], t["body"], t["data"]["text"]),
                          ("시장 조사", "# 시장 조사\n\n경쟁사 세 곳을 봐 줘.", "# 시장 조사\n\n경쟁사 세 곳을 봐 줘."))

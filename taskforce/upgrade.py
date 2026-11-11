@@ -106,7 +106,7 @@ def verify(project):
     -I: 작업 디렉터리·PYTHONPATH의 소스가 아니라 설치본을 시험한다. 성공이면 None, 아니면 이유."""
     code = "import sys; from taskforce.cli import engine_main; sys.exit(engine_main(sys.argv[1:]))"
     try:
-        _run([sys.executable, "-I", "-c", code, "human", project, "board"], 300)
+        _run([sys.executable, "-I", "-c", code, "ticket", "board", project], 300)
     except UpgradeError as ex:
         return str(ex)
     return None
