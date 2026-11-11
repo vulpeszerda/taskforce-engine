@@ -7,6 +7,8 @@ from taskforce.core import Engine
 # 테스트 엔진이 사람의 노드 목록(~/.config/taskforce/nodes.toml)에 올라가지 않게, 바깥 엔진의 TF_NODE도 물려받지 않게(issue #78)
 os.environ["TASKFORCE_NODES"] = os.path.join(tempfile.mkdtemp(prefix="tf-nodes-"), "nodes.toml")
 os.environ.pop("TF_NODE", None)
+# tf await 안에서 테스트를 돌려도 테스트가 띄운 tf CLI가 await 프로세스 그룹을 끝내지 않게(issue #378)
+os.environ.pop("TF_AWAIT", None)
 # 테스트가 사람의 claude 사용량 한도 공용 파일(~/.cache/taskforce/claude-quota.json)을 읽거나 쓰지 않게(issue #149)
 os.environ["TASKFORCE_CLAUDE_QUOTA"] = os.path.join(tempfile.mkdtemp(prefix="tf-quota-"), "claude-quota.json")
 os.environ["TASKFORCE_CLAUDE_USAGE"] = os.path.join(tempfile.mkdtemp(prefix="tf-usage-"), "claude-usage.json")  # issue #186
