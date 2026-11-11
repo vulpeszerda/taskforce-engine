@@ -1,4 +1,4 @@
-"""issue #94 — tf send의 --refs·--attach 반복이 모두 쌓이고, tf amend로 refs·첨부를 바꾼다."""
+"""issue #94 — tf send의 --refs·--attach 반복이 모두 쌓이고, tf ticket edit로 refs·첨부를 바꾼다(issue #384 전엔 amend)."""
 import contextlib
 import io
 import unittest
@@ -36,16 +36,21 @@ class CLI(unittest.TestCase):
         op, kw = self.run_tf("done", "T-1", "끝", "--attach", "sha256:x", "--attach", "sha256:y")
         self.assertEqual(kw["attachments"], ["sha256:x", "sha256:y"])
 
-    def test_amend_refs_attach(self):
-        op, kw = self.run_tf("amend", "T-1", "--priority", "P1")
-        self.assertEqual((op, kw["refs"], kw["attachments"]), ("amend", None, None))  # 안 주면 그대로 둔다
-        op, kw = self.run_tf("amend", "T-1", "--refs", "A-1", "--refs", "B-2", "--attach", "sha256:x")
+    def test_edit_refs_attach(self):
+        op, kw = self.run_tf("ticket", "edit", "T-1", "--priority", "P1")
+        self.assertEqual((op, kw["refs"], kw["attachments"]), ("edit", None, None))  # 안 주면 그대로 둔다
+        op, kw = self.run_tf("ticket", "edit", "T-1", "--refs", "A-1", "--refs", "B-2", "--attach", "sha256:x")
         self.assertEqual((kw["refs"], kw["attachments"]), (["A-1", "B-2"], ["sha256:x"]))
-        op, kw = self.run_tf("amend", "T-1", "--refs", "")
+        op, kw = self.run_tf("ticket", "edit", "T-1", "--refs", "")
         self.assertEqual((kw["refs"], kw["attachments"]), ([], None))  # 빈 값이면 비운다
 
+    def test_ticket_pause_resume(self):  # issue #384
+        self.assertEqual(self.run_tf("ticket", "pause", "T-1", "--reason", "지시 틀림"),
+                         ("pause_ticket", {"id": "T-1", "reason": "지시 틀림"}))
+        self.assertEqual(self.run_tf("ticket", "resume", "T-1"), ("resume_ticket", {"id": "T-1", "reason": ""}))
 
-class Amend(unittest.TestCase):
+
+class Edit(unittest.TestCase):
     def setUp(self):
         self.dir, self.e = project()
         for mid, acc in (("Leader", ["directive", "decision"]), ("ST", ["record"]), ("DV", ["build"])):
@@ -57,26 +62,28 @@ class Amend(unittest.TestCase):
         x = self.e.attach_put("/Leader", b"x")
         y = self.e.attach_put("/Leader", b"y")
         t = self.e.send("/Leader", "/ST", "record", {}, refs=[a], attachments=[x])
-        full = self.e.amend("/Leader", t, refs=[a, b], attachments=[y])
+        full = self.e.edit("/Leader", t, refs=[a, b], attachments=[y])
         self.assertEqual(sorted(full["refs"]), sorted([a, b]))
         self.assertEqual([h["hash"] for h in full["attachments"]], [y])
-        full = self.e.amend("/Leader", t, refs=[], attachments=[])
+        self.assertEqual(full["log"][-1]["data"]["before"], {"refs": [a], "attachments": [x]})  # 고치기 전 값
+        full = self.e.edit("/Leader", t, refs=[], attachments=[])
         self.assertEqual((full["refs"], full["attachments"]), ([], []))
 
     def test_rejects_unknown(self):
         t = self.e.send("/Leader", "/ST", "record", {})
         with self.assertRaises(TFError):
-            self.e.amend("/Leader", t, refs=["DV-999"])
+            self.e.edit("/Leader", t, refs=["DV-999"])
         with self.assertRaisesRegex(TFError, "첨부"):
-            self.e.amend("/Leader", t, attachments=["sha256:" + "0" * 64])
+            self.e.edit("/Leader", t, attachments=["sha256:" + "0" * 64])
 
-    def test_doing_is_a_request(self):
+    def test_doing_needs_pause(self):  # issue #384 — 옛 amend의 변경 요청 대신 먼저 멈춘다
         t = self.e.send("/Leader", "/ST", "record", {})
         self.e.take("/ST", t)
         y = self.e.attach_put("/Leader", b"y")
-        full = self.e.amend("/Leader", t, attachments=[y])
-        self.assertEqual(full["attachments"], [])
-        self.assertEqual(full["log"][-1]["data"]["attachments"], [y])
+        with self.assertRaisesRegex(TFError, "pause"):
+            self.e.edit("/Leader", t, attachments=[y])
+        self.e.pause_ticket("/Leader", t)
+        self.assertEqual([h["hash"] for h in self.e.edit("/Leader", t, attachments=[y])["attachments"]], [y])
 
 
 if __name__ == "__main__":

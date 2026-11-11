@@ -1515,7 +1515,7 @@ class Engine:
             raise TFError(f"{mid}의 실행이 돌고 있어요 — 멈춘(pause) 뒤 실행이 끝나면 다시 하세요")
         reason = f"/{mid} 모듈을 층에서 뺐어요(승인 {approval or '사람'})"
         with self.lock, self.store.tx() as db:
-            open_ = db.execute("SELECT * FROM tickets WHERE to_addr=? AND status IN ('todo','doing') ORDER BY id",
+            open_ = db.execute("SELECT * FROM tickets WHERE to_addr=? AND status IN ('todo','doing','paused') ORDER BY id",
                                ("/" + mid,)).fetchall()
             for t in open_:
                 self._close(db, t, "cancelled", reason, actor)
@@ -1761,6 +1761,7 @@ class Engine:
                         raise TFError(f"블로커는 내 티켓에만 걸 수 있어요 ({blocks}의 주인은 {self._owner(bt)})")
                     if bt["status"] in TERMINAL:
                         raise TFError(f"{blocks}는 이미 끝났어요")
+                    self._refuse_paused(bt, "블로커 걸기를")
                     self._hold_for_request_note(actor, bt, "블로커 걸기")
                 if fyi and after:
                     raise TFError("--fyi(응답이 필요 없는 알림)는 --after와 함께 쓸 수 없어요 — 앞 티켓이 끝나야 시작하는 일은 보통 티켓으로 보내세요")
@@ -2058,6 +2059,7 @@ class Engine:
             t = self._need_ticket(tid)
             tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
             self._check_owner(actor, t)
+            self._refuse_paused(t, "progress를")
             if t["status"] != "doing":
                 hint = (" — 블로커를 걸면 todo로 내려가요. 기다리는 이유는 블로커를 걸기 전에 progress로 쓰거나 note로 남기세요"
                         if t["status"] == "todo" and self.store.open_blockers(tid) else "")  # issue #95
@@ -2083,6 +2085,7 @@ class Engine:
             self._check_owner(actor, t)
             if t["status"] in TERMINAL:
                 raise TFError(f"{tid}는 이미 {t['status']}예요")
+            self._refuse_paused(t, "끝내기를")
             if status == "done" and t["status"] != "doing" and actor != "@outer":
                 raise TFError(f"{tid}를 먼저 take 해야 done할 수 있어요")
             # 결과는 사람이 읽는 칸 — 모듈은 비워 끝낼 수 없다(issue #185). 바깥(사람·바깥 층 거울)은 그대로 둔다
@@ -2162,6 +2165,7 @@ class Engine:
                 raise TFError(f"{tid}는 이미 끝났어요")
             if b["status"] in TERMINAL:
                 raise TFError(f"{blocker}는 이미 끝나서 블로커로 걸 수 없어요")
+            self._refuse_paused(t, "블로커 걸기를")
             if path := self._blocker_path(blocker, tid):  # 잠금 안에서 검사 — 동시에 서로 걸어도 늦은 쪽이 거절된다
                 raise TFError(f"거절: 고리가 생김 {' → '.join([tid] + path)} — 서로 기다리면 둘 다 다시 돌지 않아요")
             self._hold_for_request_note(actor, t, "블로커 걸기")
@@ -2239,19 +2243,91 @@ class Engine:
         self._changed()
         return self.store.ticket_full(tid)
 
-    # ------------------------------------------------------------------ 낡은 티켓 (INTERFACE 4-2)
-    def amend(self, actor, tid, body=None, priority=None, deadline=None, refs=None, attachments=None,
-              title=None, data=None):
-        """refs·attachments는 준 목록으로 통째로 바꾼다(issue #94). title·body·data는 준 것만 바꾼다
-        (body에 JSON 객체를 주면 옛 형식 — data로 본다)."""
+    # ------------------------------------------------------------------ 멈추기·고치기·다시 진행 (INTERFACE 4-3, issue #384)
+    def _check_sender_or_above(self, actor, t):
+        """pause·edit·resume — 보낸 쪽과 그 위(그 층 Leader·바깥)."""
+        if actor not in (t["from_addr"], self.cfg["leader"], "@outer"):
+            raise TFError(f"{t['id']}은 보낸 쪽({t['from_addr']})이나 그 위(Leader·사람)만 멈추고 고칠 수 있어요")
+
+    def _refuse_paused(self, t, what):
+        """멈춘 티켓은 주인의 실행이 다음 tf 호출에서 멈추는 자리(안전한 지점)다 — 진행하는 호출을 거절한다."""
+        if t["status"] == "paused":
+            raise TFError(f"{t['id']}는 보낸 쪽이 멈췄어요(paused) — {what} 하지 말고, 지금까지 한 일을 tf note로 남긴 뒤 "
+                          "이 실행을 끝내세요. 다시 진행(resume)되면 고친 지시로 다시 와요")
+
+    def _sub_tickets(self, tid, status):
+        """tid가 (건너서도) 기다리는 열린 하위 티켓 중 status인 것 — 블로커이고 기다리는 쪽 주인이 보낸 모듈 티켓."""
+        out, seen, queue = [], {tid}, [tid]
+        while queue:
+            cur = self.store.ticket(queue.pop(0))
+            for b in self.store.open_blockers(cur["id"]):
+                bt = self.store.ticket(b)
+                if b in seen or not bt or not bt["to_addr"].startswith("/") or bt["from_addr"] != self._owner(cur):
+                    continue
+                seen.add(b)
+                queue.append(b)
+                if bt["status"] in status:
+                    out.append(bt)
+        return out
+
+    def pause_ticket(self, actor, tid, reason=""):
+        """티켓과 그 하위 티켓을 멈춘다(todo·doing → paused). 도는 실행은 끊지 않는다 — 그 실행이 다음에
+        이 티켓으로 진행하는 tf 호출(progress·done·drop·블로커 걸기)을 거절해 그 자리에서 멈추게 한다."""
+        with self.lock:
+            t = self._need_ticket(tid)
+            tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
+            self._check_sender_or_above(actor, t)
+            if t["status"] not in ("todo", "doing"):
+                raise TFError(f"{tid}는 {t['status']} 상태라 멈출 수 없어요(todo·doing만)")
+            subs = self._sub_tickets(tid, ("todo", "doing"))
+            with self.store.tx() as db:
+                for x in [t] + subs:
+                    db.execute("UPDATE tickets SET status='paused', run_id=NULL, progress=NULL, progress_at=NULL, "
+                               "updated_at=? WHERE id=?", (self.clock(), x["id"]))
+                    parent = None if x is t else tid
+                    self.store.add_log(x["id"], "paused", {"by": actor, "reason": reason or None, "parent": parent})
+                    self.system_note(x["id"], f"{actor}가 멈춤({x['status']} → paused)"
+                                     + (f" — {tid}와 함께" if parent else "") + (f": {reason}" if reason else ""))
+                    self.event("ticket.transition", ticket=x["id"], **{"from": x["status"], "to": "paused"}, by=actor,
+                               reason="pause")
+        return {**self.store.ticket_full(tid), "paused_sub_tickets": [x["id"] for x in subs]}
+
+    def resume_ticket(self, actor, tid, reason=""):
+        """paused → todo. 하위 티켓은 멈춘 채 둔다 — 주인이 고친 지시와 견줘 edit·cancel·resume 한다.
+        그래서 멈춘 하위 티켓(블로커)이 남아 있어도 주인을 한 번 깨운다."""
+        with self.lock:
+            t = self._need_ticket(tid)
+            tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
+            self._check_sender_or_above(actor, t)
+            if t["status"] != "paused":
+                raise TFError(f"{tid}는 멈춰 있지 않아요({t['status']})")
+            subs = [x["id"] for x in self._sub_tickets(tid, ("paused",))]
+            with self.store.tx() as db:
+                db.execute("UPDATE tickets SET status='todo', run_id=NULL, wake_once=?, updated_at=? WHERE id=?",
+                           (1 if self.store.open_blockers(tid) else 0, self.clock(), tid))
+                self.store.add_log(tid, "resumed", {"by": actor, "reason": reason or None, "paused_sub_tickets": subs})
+                self.system_note(tid, f"{actor}가 다시 진행(paused → todo)" + (f": {reason}" if reason else "")
+                                 + (f"\n멈춘 하위 티켓: {', '.join(subs)} — 고친 지시와 맞는지 보고 "
+                                    "tf ticket edit 뒤 tf ticket resume(필요 없으면 tf cancel) 하세요" if subs else ""))
+                self.event("ticket.transition", ticket=tid, **{"from": "paused", "to": "todo"}, by=actor, reason="resume")
+        self._changed()
+        return {**self.store.ticket_full(tid), "paused_sub_tickets": subs}
+
+    def edit(self, actor, tid, body=None, priority=None, deadline=None, refs=None, attachments=None,
+             title=None, data=None):
+        """todo·paused인 티켓을 고친다 — doing이면 먼저 pause(issue #384, 옛 amend 대신).
+        refs·attachments는 준 목록으로 통째로 바꾼다(issue #94). title·body·data는 준 것만 바꾼다
+        (body에 JSON 객체를 주면 옛 형식 — data로 본다). 고치기 전 값은 log(edited)와 스레드에 남긴다."""
         if isinstance(body, dict) and data is None:
             data, body = body, None
         with self.lock:
             t = self._need_ticket(tid)
             tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
-            self._check_sender_or_leader(actor, t)
+            self._check_sender_or_above(actor, t)
             if t["status"] in TERMINAL:
                 raise TFError(f"{tid}는 이미 끝났어요")
+            if t["status"] == "doing":
+                raise TFError(f"{tid}는 지금 하고 있어요(doing) — 먼저 tf ticket pause {tid} 로 멈춘 뒤 고치세요")
             title = self._check_title(title) if title is not None else None
             body = self._check_body(body) if body is not None else None
             fields = {k: v for k, v in (("title", title), ("body", body), ("data", data), ("priority", priority),
@@ -2264,28 +2340,35 @@ class Engine:
             self._check_attachments(attachments or [])
             if data is not None and t["to_addr"].startswith("/"):
                 self._check_kind(t["to_addr"], t["kind"], data)
+            if not fields:
+                raise TFError("고칠 칸이 없어요 — --title·--body·--data·--priority 등을 주세요")
+            old = self.store.ticket_full(tid)
+            before = {k: old[k] for k in fields if k not in ("refs", "attachments")}
+            before.update({k: (old[k] if k == "refs" else [h["hash"] for h in old[k]])
+                           for k in fields if k in ("refs", "attachments")})
             with self.store.tx() as db:
-                if t["status"] == "doing":
-                    self.store.add_log(tid, "change_request", fields)
-                else:
-                    for k, v in (("title", title), ("body", body)):
-                        if v is not None:
-                            db.execute(f"UPDATE tickets SET {k}=? WHERE id=?", (v, tid))
-                    if data is not None:
-                        db.execute("UPDATE tickets SET data=? WHERE id=?", (json.dumps(data, ensure_ascii=False), tid))
-                    if priority is not None:
-                        db.execute("UPDATE tickets SET priority=? WHERE id=?", (priority, tid))
-                    if deadline is not None:
-                        db.execute("UPDATE tickets SET deadline=?, deadline_noted=0 WHERE id=?", (deadline, tid))
-                    if refs is not None:
-                        db.execute("DELETE FROM refs WHERE ticket_id=?", (tid,))
-                        for r in refs:
-                            db.execute("INSERT INTO refs(ticket_id,ref_id) VALUES(?,?)", (tid, r))
-                    if attachments is not None:
-                        db.execute("DELETE FROM ticket_attachments WHERE ticket_id=?", (tid,))
-                        for h in attachments:
-                            db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (tid, h))
+                for k, v in (("title", title), ("body", body)):
+                    if v is not None:
+                        db.execute(f"UPDATE tickets SET {k}=? WHERE id=?", (v, tid))
+                if data is not None:
+                    db.execute("UPDATE tickets SET data=? WHERE id=?", (json.dumps(data, ensure_ascii=False), tid))
+                if priority is not None:
+                    db.execute("UPDATE tickets SET priority=? WHERE id=?", (priority, tid))
+                if deadline is not None:
+                    db.execute("UPDATE tickets SET deadline=?, deadline_noted=0 WHERE id=?", (deadline, tid))
+                if refs is not None:
+                    db.execute("DELETE FROM refs WHERE ticket_id=?", (tid,))
+                    for r in refs:
+                        db.execute("INSERT INTO refs(ticket_id,ref_id) VALUES(?,?)", (tid, r))
+                if attachments is not None:
+                    db.execute("DELETE FROM ticket_attachments WHERE ticket_id=?", (tid,))
+                    for h in attachments:
+                        db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (tid, h))
                 db.execute("UPDATE tickets SET updated_at=? WHERE id=?", (self.clock(), tid))
+                self.store.add_log(tid, "edited", {"by": actor, "fields": sorted(fields), "before": before})
+                shown = "\n".join(f"- {k}: {json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v}"
+                                  for k, v in before.items())
+                self.system_note(tid, f"{actor}가 고침({', '.join(sorted(fields))}) — 고치기 전:\n{shown}")
             self.event("ticket.changed", ticket=tid, by=actor, fields=sorted(fields))
         return self.store.ticket_full(tid)
 
@@ -2379,7 +2462,7 @@ class Engine:
 
     def queue(self, actor, which="all"):
         q = ("SELECT id, from_addr, kind, priority, status, queue, title, created_at FROM tickets "
-             "WHERE status IN ('todo','doing')")
+             "WHERE status IN ('todo','doing','paused')")
         args = []
         if actor == "@outer":
             q += " AND to_addr IN ('@up','@up:AU')"
@@ -2747,7 +2830,7 @@ class Engine:
                                (self._timer_next(dict(tm), now), tm["module"], tm["name"]))
                 open_ = self.store.db.execute(  # 같은 @timer 티켓이 아직 열려 있으면 쌓지 않는다(issue #126)
                     "SELECT id FROM tickets WHERE from_addr='@timer' AND to_addr=? AND kind=? "
-                    "AND status IN ('todo','doing') LIMIT 1", ("/" + tm["module"], tm["name"])).fetchone()
+                    "AND status IN ('todo','doing','paused') LIMIT 1", ("/" + tm["module"], tm["name"])).fetchone()
                 if open_:
                     self.event("timer.skipped", module=tm["module"], name=tm["name"], ticket=open_["id"])
                     continue

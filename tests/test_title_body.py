@@ -57,12 +57,12 @@ class Envelope(unittest.TestCase):
         self.assertEqual(legacy_text("record", {"facts": [], "source": "ST-72"})[0], "ST-72")
         self.assertEqual(legacy_text("ping", {"n": 3, "tags": []})[0], "ping 티켓")
 
-    def test_amend_and_supersede(self):
+    def test_edit_and_supersede(self):
         tid = self.e.send("/Leader", "/DV", "engine-fix", "옛 본문", title="옛 제목", data={"issue": 1})
-        t = self.e.amend("/Leader", tid, title="새 제목", body="새 본문")
+        t = self.e.edit("/Leader", tid, title="새 제목", body="새 본문")
         self.assertEqual((t["title"], t["body"], t["data"]), ("새 제목", "새 본문", {"issue": 1}))
         with self.assertRaisesRegex(TFError, "한 줄"):
-            self.e.amend("/Leader", tid, title="a\nb")
+            self.e.edit("/Leader", tid, title="a\nb")
         new = self.e.supersede("/Leader", tid, data={"issue": 2})
         n = self.e.get("/Leader", new)
         self.assertEqual((n["title"], n["body"], n["data"]), ("새 제목", "새 본문", {"issue": 2}))

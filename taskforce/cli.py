@@ -9,6 +9,8 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce human <project> inbox                                       # 최상위 @up이 사람에게 온 것
   taskforce human <project> board · summary                             # 대시보드 /api/board · /api/summary와 같은 JSON
   taskforce human <project> cancel <id> [reason]                        # 내가 보낸 지시 취소(doing이면 취소 요청)
+  taskforce human <project> pause|resume <id> [--reason ..]             # 티켓(과 하위 티켓) 멈추기·다시 진행 — issue #384
+  taskforce human <project> edit <id> [--title T] [--body MD|--body-file F] [--data JSON] [--priority P1]   # 멈춘·todo 티켓 고치기
   taskforce human <project> answer <id> <result> [--drop] [--attach 파일]  # 결정·보고 처리 → 기다리던 블로커가 풀림
   taskforce human <project> show <id>
   taskforce human <project> attachment <sha256:…>                       # 첨부의 name·size·mime·path(읽기 전용 원본)
@@ -45,8 +47,9 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf block <id> <blocker> [--close-on-done] · tf unblock <id> <blocker>
   tf await <id> [--group G] [--timeout 30m] [--then "깨어나면 할 일"] -- <명령…>   # 긴 비LLM 명령을 엔진에 맡기고 쉼(issue #330)
                                                                     # 명령 안에서 tf는 못 씀 — 티켓 대기는 tf block(issue #374)
-  tf amend <id> [--title T] [--body MD|--body-file F] [--data JSON] [--priority P1] [--refs A,B] [--attach R]
-                                                                        # refs·첨부는 준 목록으로 통째로 바꿈
+  tf ticket pause <id> [--reason ..] · tf ticket resume <id> [--reason ..]   # 보낸 쪽·Leader·사람 — 하위 티켓까지 멈춤
+  tf ticket edit <id> [--title T] [--body MD|--body-file F] [--data JSON] [--priority P1] [--refs A,B] [--attach R]
+                                                                        # todo·paused만(doing은 먼저 pause), refs·첨부는 통째로 바꿈
   tf cancel <id> [reason] · tf supersede <id> [--kind K] [--title T] [--body MD] [--data JSON] [--to ADDR]
   tf attach <file> · tf fetch <ref> <out>
   tf share <file>                                                       # 첨부하고 config share 명령으로 링크({ref, url}, 없으면 url=null)
@@ -135,6 +138,9 @@ def engine_main(argv=None):
     q = hs.add_parser("tickets"); q.add_argument("--to"); q.add_argument("--before")  # 페이지 목록(issue #87)
     q.add_argument("--status", nargs="+", action="extend"); q.add_argument("--limit", type=int, default=20)
     q = hs.add_parser("cancel"); q.add_argument("id"); q.add_argument("reason", nargs="?", default="")
+    for n in ("pause", "resume"):  # 티켓 멈추기·다시 진행(issue #384) — 모듈은 taskforce pause <project> <module>
+        q = hs.add_parser(n); q.add_argument("id"); q.add_argument("--reason", default="")
+    q = hs.add_parser("edit"); q.add_argument("id"); text_args(q); q.add_argument("--priority")
     q = hs.add_parser("answer"); q.add_argument("id"); q.add_argument("result"); q.add_argument("--drop", action="store_true")
     q.add_argument("--attach", action="append", default=[], help=ATTACH)
     q = hs.add_parser("show"); q.add_argument("id")
@@ -268,6 +274,12 @@ def human_main(a):
         elif a.hcmd == "cancel":
             r = dashboard.act(e, "cancel", {"id": a.id, "reason": a.reason})
             via("cancel", r)
+        elif a.hcmd in ("pause", "resume"):
+            r = getattr(e, a.hcmd + "_ticket")("@outer", a.id, a.reason)
+            via(a.hcmd, r)
+        elif a.hcmd == "edit":
+            r = e.edit("@outer", a.id, **text_fields(a), priority=a.priority)
+            via("edit", r)
         elif a.hcmd == "answer":
             if a.drop and a.attach:
                 raise TFError("--drop에는 첨부를 붙일 수 없어요")
@@ -292,7 +304,7 @@ def human_main(a):
             for x in r:
                 if x["choice"] != "건너뜀":
                     via("answer", x)
-    except (TFError, OSError) as ex:
+    except (TFError, APIError, OSError) as ex:  # APIError: --data JSON 오류(text_fields)
         print(json.dumps({"error": str(ex)}, ensure_ascii=False), file=sys.stderr)
         return 1
     _print(r)
@@ -423,7 +435,10 @@ def tf_main(argv=None):
     p.add_argument("--timeout", help="제한 시간(예: 20m, 기본 30m) — 넘으면 끊고 실패로 깨움")
     p.add_argument("--then", help="깨어나면 할 일 — 결과 맨 위에 둔다(세션을 못 이어 붙여도 바로 이어 하게)")
     p.add_argument("command", nargs="+", help="-- 뒤에 명령과 인자")
-    p = sub.add_parser("amend"); p.add_argument("id"); text_args(p); p.add_argument("--priority")
+    tk = sub.add_parser("ticket").add_subparsers(dest="tcmd", required=True)  # issue #384
+    for n in ("pause", "resume"):
+        q = tk.add_parser(n); q.add_argument("id"); q.add_argument("--reason", default="")
+    p = tk.add_parser("edit"); p.add_argument("id"); text_args(p); p.add_argument("--priority")
     p.add_argument("--refs", action="append", help=MULTI + " — 주면 refs 전체를 이 목록으로 바꾼다(--refs ''이면 비움)")
     p.add_argument("--attach", action="append", help=ATTACH + " — 주면 첨부 전체를 이 목록으로 바꾼다(--attach ''이면 비움)")
     p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--kind"); text_args(p); p.add_argument("--to")
@@ -545,10 +560,12 @@ def tf_main(argv=None):
             r = c.call("await", id=a.id, command=cmd, group=a.group, timeout=a.timeout, then=a.then, cwd=os.getcwd())
             print(f"{a.id}를 {r}의 블로커로 쉬게 했어요 — 이제 실행을 끝내세요. 명령이 끝나면 결과와 함께 다시 깨워요",
                   file=sys.stderr)
-        elif a.cmd == "amend":
-            r = c.call("amend", id=a.id, **text_fields(a), priority=a.priority,
+        elif a.cmd == "ticket" and a.tcmd == "edit":
+            r = c.call("edit", id=a.id, **text_fields(a), priority=a.priority,
                        refs=None if a.refs is None else lst(a.refs) or [],
                        attachments=None if a.attach is None else attach_refs(a.attach) or [])
+        elif a.cmd == "ticket":
+            r = c.call(a.tcmd + "_ticket", id=a.id, reason=a.reason)
         elif a.cmd == "supersede":
             r = c.call("supersede", id=a.id, kind=a.kind, **text_fields(a), to=a.to)
         elif a.cmd == "observe" and a.stats:

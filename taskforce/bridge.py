@@ -63,6 +63,8 @@ class Bridge:
             if self.e.store.meta_get(f"synced:{r['id']}", False):
                 continue
             outer = self.o.call("get", id=r["mirror_of"])
+            if outer["status"] == "paused":  # 바깥이 멈춘 동안은 끝낼 수 없다 — 다시 진행되면 넘긴다(issue #384)
+                continue
             if outer["status"] not in TERMINAL:
                 if outer["status"] == "todo":
                     self.o.call("take", id=outer["id"])
@@ -75,8 +77,8 @@ class Bridge:
 
     def pass_cancels(self):
         rows = self.e.store.db.execute(
-            "SELECT id, mirror_of FROM tickets WHERE mirror_of IS NOT NULL AND from_addr='@outer' "
-            "AND status IN ('todo','doing')").fetchall()
+            "SELECT id, status, mirror_of FROM tickets WHERE mirror_of IS NOT NULL AND from_addr='@outer' "
+            "AND status IN ('todo','doing','paused')").fetchall()
         for r in rows:
             outer = self.o.call("get", id=r["mirror_of"])
             asked = outer["status"] == "cancelled" or any(l["type"] == "cancel_request" for l in outer["log"])
@@ -84,6 +86,20 @@ class Bridge:
                 self.e.cancel("@outer", r["id"], "바깥에서 취소")
                 with self.e.store.tx():
                     self.e.store.meta_set(f"cancel:{r['id']}", True)
+                continue
+            # 멈춤도 거울(issue #384) — 바깥이 멈추면 안쪽도(하위 티켓까지), 다시 진행되면 고친 글을 옮겨 안쪽도
+            if outer["status"] == "paused" and r["status"] != "paused":
+                self.e.pause_ticket("@outer", r["id"], "바깥에서 멈춤")
+                with self.e.store.tx():
+                    self.e.store.meta_set(f"pause:{r['id']}", True)
+            elif outer["status"] != "paused" and r["status"] == "paused" and self.e.store.meta_get(f"pause:{r['id']}", False):
+                inner = self.e.store.ticket_full(r["id"])
+                changed = {k: outer[k] for k in ("title", "body", "data", "priority") if outer[k] != inner[k]}
+                if changed:
+                    self.e.edit("@outer", r["id"], **changed)
+                self.e.resume_ticket("@outer", r["id"], "바깥에서 다시 진행")
+                with self.e.store.tx():
+                    self.e.store.meta_set(f"pause:{r['id']}", False)
 
     # --- 위로 ---
     def push_up(self):

@@ -175,6 +175,7 @@ tf를 import하지 않으니 인스턴스마다 tf 버전이 달라도 된다 �
 | 티켓 목록(페이지 · 더 보기) | `human … tickets [--to /M] [--status 상태…] [--before 커서] [--limit N]` | `{"tickets": [...], "next": 커서 \| null}` |
 | 사람 inbox · 티켓 하나 | `human … inbox` · `human … show <id>` | JSON |
 | 지시 보내기 · 취소 | `human … send <text> [--attach 파일]` · `human … cancel <id> [이유]` | `{"id": …}` · 취소된 티켓 |
+| 멈추기 · 고치기 · 다시 진행 | `human … pause <id>` · `human … edit <id> [--title T] [--body MD]` · `human … resume <id>` — 하위 티켓까지 멈춤(INTERFACE 4-3) | 그 티켓(`paused_sub_tickets` 포함) |
 | 답하기 · 스레드에 쓰기 | `human … answer <id> <결과> [--drop] [--attach 파일]` · `human … note <id> <text>` | JSON |
 | 첨부 꺼내기 | `human … attachment <sha256:…>` | `{"ref", "name", "size", "mime", "path"}` — path는 읽기 전용 원본 |
 | 모듈 멈춤·재개 | `taskforce pause <인스턴스> <모듈>` · `taskforce resume …` | JSON |

@@ -31,7 +31,7 @@
   tf 새 버전(DV의 upgrade-check 보고)·tf 업그레이드 완료 → 스킬 **tf-upgrade-followup**.
 - **incident**: 위 "짐작하지 않는다". `module.charter_drift`면 그 모듈이 R&R 변경 decision을 보냈는지 보고, 없으면 improve로 알린다.
   `data.kind`가 `upgraded`·`pack_contract`면 이상이 아니다 → 스킬 **tf-upgrade-followup**.
-- **daily-report** → 스킬 **daily-report**. **sweep**(daily-report보다 먼저): 오래 막힌·전제가 바뀐(log의 premise_changed) 티켓을 amend·cancel·supersede.
+- **daily-report** → 스킬 **daily-report**. **sweep**(daily-report보다 먼저): 오래 막힌·전제가 바뀐(log의 premise_changed) 티켓을 고치거나(`tf ticket edit` — doing이면 `tf ticket pause` 뒤) cancel·supersede.
 - **usage-report** → 스킬 **usage-report**(전날 토큰을 무엇에 썼는지 @up에 보고).
 - 위 정기 일정 셋은 사전 확인 `tools/timer-gate.py`(agent.toml `[gates]`)가 먼저 돈다 — 지난 같은 일정 뒤 남이 만든 티켓·module.* 사건·
   실패한 실행이 없으면(usage-report는 전날 자신 말고 사용량이 없으면) claude 없이 끝난다. 내게 왔다면 `gate.output`의 근거부터 본다(issue #310).

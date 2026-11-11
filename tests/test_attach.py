@@ -45,10 +45,10 @@ class EngineAttachRefs(unittest.TestCase):
             self.e.done("/ST", tid, "ok", attachments=["/etc/hosts"])
         self.e.done("/ST", tid, "ok", attachments=[self.e.attach_put("/ST", b"r")])
 
-    def test_amend_checks_too(self):
+    def test_edit_checks_too(self):
         tid = self.e.send("/Leader", "/ST", "record", {})
         with self.assertRaisesRegex(TFError, "sha256"):
-            self.e.amend("/Leader", tid, attachments=["/etc/hosts"])
+            self.e.edit("/Leader", tid, attachments=["/etc/hosts"])
 
 
 class FakeClient:

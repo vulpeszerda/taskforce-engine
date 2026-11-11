@@ -154,7 +154,7 @@ flowchart TD
 | `to` | 받는 주소 | 보낸 쪽 |
 | `kind` | 종류(일의 내용) — 받는 쪽 매니페스트에 선언된 것만. **플랫폼이 미리 정한 종류는 없다** | 보낸 쪽 |
 | `priority` | P0~P3 | 보낸 쪽(기본 P2) · 에이징은 플랫폼 |
-| `status` | todo · doing · done · dropped · cancelled | 전이 규칙(4절) |
+| `status` | todo · doing · paused · done · dropped · cancelled (`paused` = 보낸 쪽이 멈춤, 4-3) | 전이 규칙(4절) |
 | `blockers` | **이 티켓이 끝나기를 기다리는 다른 티켓들(여러 개 가능)** — 같은 층의 어느 모듈 큐에 있든. **전부** 끝나야 이 티켓을 다시 꺼낼 수 있다 | 이 티켓의 주인(받는 쪽). 예외: 보낸 쪽이 만들 때 `--after`로 건 것 — 하나라도 dropped·cancelled면 엔진이 이 티켓을 취소한다(issue #281) |
 | `refs` | (선택) 이 티켓이 기대는 **전제** 티켓들 — 그 티켓이 취소·포기·대체되면 "전제 변경" 알림(4-2) | 보낸 쪽 |
 | `title` | **필수.** 한 줄 요약(무엇을, 왜) — 줄바꿈 없이 80자까지(issue #105) | 보낸 쪽 |
@@ -221,10 +221,13 @@ doing ──잡고 있던 실행이 종료 코드 75(환경 실패)──▶ tod
 todo ──대기 초과(가동 시간 기준)──▶ 우선순위 한 단계 상승(에이징, 최대 P1)
 deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기록 + 기다리는 티켓을 한 번 깨움(4-1)
 요청 쪽(주인 아닌 쪽) note ──▶ done·dropped면 todo로 다시 엶(log에 reopened_by_note) · 블로커 대기 todo면 한 번 깨움(issue #302)
+todo·doing ──pause(보낸 쪽 · 그 층 Leader · 사람)──▶ paused  (하위 티켓도 함께, 4-3)
+paused ──resume(같은 쪽)──▶ todo  (하위 티켓은 멈춘 채 — 주인이 고쳐 다시 진행)
+paused ──cancel──▶ cancelled
 ```
 
 - 주인이 doing인 티켓을 `done·drop`하거나 블로커를 걸 때, 마지막으로 꺼낸 뒤 요청 쪽 note가 왔으면 엔진이 **한 번** 거절하고 그 note 전문을 오류로 돌려준다 — 그 실행이 반영한 뒤 다시 하면 된다(issue #302). 주인 자신의 note·엔진 기록은 대상이 아니다.
-- `take·done·drop`과 블로커 걸기·풀기는 **그 티켓의 주인(`to`)의 토큰으로만**. `amend·cancel·supersede`는 **보낸 쪽과 그 층 Leader**만.
+- `take·done·drop`과 블로커 걸기·풀기는 **그 티켓의 주인(`to`)의 토큰으로만**. `cancel·supersede`는 **보낸 쪽과 그 층 Leader**만. `pause·edit·resume`은 **보낸 쪽과 그 위(그 층 Leader·사람)**만(4-3).
 - 시각 기준은 단일 하트비트(가동 시간), 정기 일정은 벽시계(T-0012 후속 결정).
 
 ### 4-1. 시간 — 플랫폼은 "죽었나"만 보고, "늦었나"는 기다리는 쪽이 판단한다
@@ -246,13 +249,32 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 
 | 누가 | 언제 | 도구 |
 |---|---|---|
-| 보낸 쪽 | 내 필요가 바뀌었을 때(다른 결과로 불필요해짐 등) | `amend` · `cancel` · `supersede` |
+| 보낸 쪽 | 내 필요가 바뀌었을 때(다른 결과로 불필요해짐 등) | `edit`(doing이면 `pause` 뒤, 4-3) · `cancel` · `supersede` |
 | 주인(받은 쪽) | 꺼내 보니 전제가 깨져 있을 때 | `drop`(이유를 적음) → 기다리던 쪽이 log를 보고 다시 낸다 |
-| 그 층 Leader | 층 전체에 영향을 주는 변화(구조 결정 변경, 바깥에서 온 새 정보) | 층의 모든 티켓에 `amend` · `cancel` · `supersede` — 기록·정기 보고에 남고 AU가 감시 |
+| 그 층 Leader | 층 전체에 영향을 주는 변화(구조 결정 변경, 바깥에서 온 새 정보) | 층의 모든 티켓에 `pause` · `edit` · `resume` · `cancel` · `supersede` — 기록·정기 보고에 남고 AU가 감시 |
 
 - **`refs`(전제)로 이어진 영향은 플랫폼이 기계적으로 알린다** — 전제 티켓이 취소·포기·대체되면 주인과 보낸 쪽을 깨운다. 판단은 깨어난 쪽이 한다.
 - `refs`로 이어지지 않은 영향은 플랫폼이 알 수 없다 — Leader가 바깥 입력을 받을 때와 주기 회고(timer)에서 쓸어 담는다.
-- 처리 중인 일은 강제로 끊지 않는다(모듈은 블랙박스) — 취소·변경은 "요청"으로 전달되고 주인이 정리한다.
+- 처리 중인 일은 강제로 끊지 않는다(모듈은 블랙박스) — 취소는 "요청"으로 전달되고 주인이 정리한다. 지시를 고칠 때는 먼저 멈춘다(4-3).
+
+### 4-3. 멈추고 고쳐 다시 진행하기 — `pause` · `edit` · `resume` (issue #384)
+
+지시가 틀렸을 때 취소하고 정정 티켓을 새로 보내면 티켓이 늘고, 이미 나눠 준 하위 티켓에는 고친 내용이 닿지 않는다. 그래서 그 티켓을 그 자리에서 멈추고, 고치고, 다시 진행한다.
+
+```
+pause(T)  ── T와 하위 티켓: todo·doing ──▶ paused   (큐에서 꺼내지지 않음)
+edit(T)   ── todo·paused인 T의 title·body·data·priority·deadline·refs·attachments를 고침
+resume(T) ── T: paused ──▶ todo + 주인을 깨움       (하위 티켓은 paused 그대로)
+주인      ── 고친 T와 멈춘 하위 티켓을 견줘 하위 티켓을 edit → resume (필요 없으면 cancel)
+```
+
+- **권한** — 보낸 쪽(`from`)과 그 위(그 층 Leader, 사람 `@outer`). 하위 티켓의 보낸 쪽은 T의 주인이므로 주인이 하위 티켓을 고치고 다시 진행할 수 있다.
+- **하위 티켓** — T가 (건너서도) 기다리는 열린 블로커 가운데, 기다리는 쪽 주인이 보낸 모듈 티켓. 남이 보낸 블로커·사람 결정(`@up`)·`tf await`는 멈추지 않는다.
+- **도는 실행은 끊지 않는다** — 실행은 안전한 지점, 곧 그 티켓으로 진행하는 다음 `tf` 호출(`progress`·`done`·`drop`·블로커 걸기)에서 멈춘다. 엔진이 그 호출을 "멈췄어요 — 한 일을 note로 남기고 실행을 끝내세요"로 거절한다. `note`는 그대로 쓸 수 있다. 실행이 끝나도 티켓은 `paused`에 머문다(내려놓기·실패 세기 없음).
+- **`edit`은 todo·paused만** — doing이면 거절하고 먼저 `pause`를 요구한다. 고치기 전 값은 log `edited`(`by`·`fields`·`before`)와 스레드에 남는다. 옛 `amend`는 없어졌다(`edit`이 대신한다).
+- **`resume`** — T를 todo로 돌리고, 멈춘 하위 티켓(블로커)이 남아 있어도 주인을 **한 번** 깨운다. 멈춘 하위 티켓 목록은 log `resumed`(`paused_sub_tickets`)와 스레드에 있다.
+- `paused`인 티켓도 `cancel`·`supersede`할 수 있다. 끝난 상태가 아니므로 블로커로 기다리는 쪽은 계속 기다린다.
+- 층을 넘으면 거울을 따른다(8-1) — 바깥 T가 멈추면 연결부가 안쪽 T′를 멈추고, 다시 진행되면 바깥에서 고친 title·body·data·priority를 T′에 옮긴 뒤 T′를 다시 진행한다.
 
 ## 5. 티켓 API — 모듈이 바깥과 통하는 유일한 통로
 
@@ -272,7 +294,8 @@ deadline을 넘김 ──▶ 상태는 그대로, "기한 초과" 사건만 기�
 | `send(to, kind, title, body, data?, blocks?, priority?, attachments?, deadline?, dedupe?, fyi?)` | 보내기(`fyi=true` = `tf send --fyi`, 응답이 필요 없는 알림 — 7절)(`to`의 매니페스트로 kind 검사, data를 schema로 검사). `blocks=A`면 만든 티켓을 내 티켓 A의 블로커로 등록 — 한 번에. CLI: `tf send /DV engine-fix --title "…" --body-file note.md --data '{"issue": 94}'`(`--body-file -`이면 표준 입력). `dedupe=true`면 같은 trace·받는 주소·kind이고 근거(`data.approval`이 같거나 refs가 겹침)·title(공백 차이 무시)도 같은 열린 티켓이 있을 때 새로 만들지 않고 `{"id": 그 티켓, "existing": true}`를 돌려준다(`blocks`는 그 티켓에 건다), 아니면 `{"id", "existing": false}` — CLI는 기본으로 켜고(`--allow-duplicate`로 끔) stdout에는 ID만, 기존 티켓이면 stderr에 알린다(issue #180). title이 다르면 같은 근거여도 다른 일로 보고 새로 만든다(issue #304). 새로 만들었으면 `similar`로 겹침을 물어 stderr에 경고한다(issue #174) |
 | `similar(id)` | 같은 trace·받는 주소·kind로 앞서 나가 아직 열려 있거나 30분 안에 끝난 티켓 목록(`id`·`status`·`from`·`same_basis` = `data.approval`이 같거나 refs가 겹침) — `get`과 같은 사람만 |
 | `escalate(title, body, data?, blocks?)` | `send(@up, decision, …)`의 줄임 — Leader만 |
-| `amend(id, title?, body?, data?, priority?, deadline?, refs?, attachments?)` | 고치기(준 것만 바꾸고, refs·attachments는 준 목록으로 통째로 바꿈) — todo면 바로 반영, doing이면 "변경 요청"으로 log에 붙이고 주인을 깨움(반영 여부는 주인이) |
+| `pause_ticket(id, reason?)` · `resume_ticket(id, reason?)` | 티켓(과 하위 티켓) 멈추기 · 다시 진행 — 보낸 쪽·그 층 Leader·사람(4-3). 결과에 `paused_sub_tickets`(`tf ticket pause|resume <id> [--reason ..]`) |
+| `edit(id, title?, body?, data?, priority?, deadline?, refs?, attachments?)` | 고치기(준 것만 바꾸고, refs·attachments는 준 목록으로 통째로 바꿈) — todo·paused만, doing이면 먼저 pause. 고치기 전 값은 log·스레드에(`tf ticket edit <id> …`, 4-3). 옛 `amend` 대신 |
 | `cancel(id, reason)` | 취소 — todo면 바로 cancelled, doing이면 "취소 요청"(주인이 정리 후 drop) |
 | `supersede(id, 새 티켓 내용)` | 바꿔 끼우기 — 새 티켓을 만들고 옛 티켓을 cancelled, 걸려 있던 블로커는 새 티켓으로 옮김 |
 | `get(id)` | 내가 보냈거나 받은 티켓 조회(`log`·`thread` 포함). 내가 받은 티켓의 `refs`에 든 티켓도 읽기 전용으로 연다(issue #343) |
@@ -356,7 +379,7 @@ T′ done → 연결부가 T를 done (결과·첨부 그대로) → 바깥에서
 
 | 연결부 규칙 | 내용 |
 |---|---|
-| 상태는 거울 | T′가 todo·doing·done·dropped면 T도 같다. 바깥은 T의 상태만 보고 t1·t2는 보지 않는다 |
+| 상태는 거울 | T′가 todo·doing·done·dropped면 T도 같다. 바깥은 T의 상태만 보고 t1·t2는 보지 않는다. 멈춤은 바깥에서 안으로 — T가 paused면 T′도, T가 다시 진행되면 고친 글을 옮겨 T′도(4-3) |
 | 생존 신호 | 안쪽 런타임이 돌고 있는 동안 연결부가 바깥에 생존 신호를 보낸다. 안쪽이 멈추면 신호가 끊겨 바깥 규칙(실패 1회 → 2회째 incident)이 걸린다 |
 | 바깥 쪽 사건은 안으로 | 바깥에서 T가 취소되면 연결부가 T′를 취소한다. T의 기한 초과도 T′ log에 그대로 전달된다 — 정리는 안쪽 Leader 몫 |
 | 우선순위 | 바깥 에이징으로 T가 올라가면 T′도 올라간다. 안쪽 순서는 안쪽 Leader가 정한다 |
