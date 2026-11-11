@@ -117,6 +117,22 @@ class GrowthGate(unittest.TestCase):
         self.assertNotEqual(g.returncode, 0, g.stdout)
         self.assertEqual(self.sent(), [])
 
+    def test_empty_input_fails(self):
+        # 입력을 못 읽어 비었으면 "새 신호 없음"(0)이 아니라 실패(1)로 claude에게 넘긴다
+        good = (self.stats, self.created, self.dir)
+        for name, change in [("stats 빔", lambda: setattr(self, "stats", {})),
+                             ("groups 없음", lambda: setattr(self, "stats", {"groups": []})),
+                             ("run_min 합 0", lambda: setattr(self, "stats", {"groups": [group("/DV", "build")]})),
+                             ("created 빔", lambda: setattr(self, "created", [])),
+                             ("dir 빔", lambda: setattr(self, "dir", []))]:
+            with self.subTest(name):
+                self.stats, self.created, self.dir = good
+                change()
+                g = self.gate()
+                self.assertEqual(g.returncode, 1, g.stdout)
+                self.assertNotIn("새 신호 없음", g.stdout)
+                self.assertEqual(self.sent(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
