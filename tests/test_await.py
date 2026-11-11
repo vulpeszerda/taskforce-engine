@@ -113,6 +113,29 @@ class Await(Base):
         with self.assertRaisesRegex(TFError, "모듈만"):
             self.e.await_("@outer", tid, ["true"])
 
+    def test_rejects_tf_inside_command(self):
+        # issue #374 — 명령엔 토큰이 없어 tf가 늘 거절된다. 맡길 때 막고 tf block을 안내한다
+        tid = self.doing()
+        loop = "until tf show T-1 | grep -q done; do sleep 60; done"
+        for cmd in (["tf", "show", "T-1"], ["/x/.venv/bin/tf", "show", "T-1"], ["sh", "-c", loop],
+                    ["bash", "-lc", "make && tf done T-1 ok"], ["sh", "-c", "echo $(tf show T-1)"]):
+            with self.assertRaisesRegex(TFError, "tf block"):
+                self.e.await_("/A", tid, cmd)
+        for cmd in (["sh", "-c", "python3 tools/engine-fix.py test 374"], ["grep", "tf ", "notes.md"],
+                    ["sh", "-c", "cd tftf && make"]):
+            self.e.await_("/A", self.doing(), cmd)  # tf를 부르지 않는 명령은 그대로 맡는다
+
+    def test_tf_call_ends_await_at_once(self):
+        # issue #374 — 1로 못 잡은 tf 호출(여기선 파이썬으로 부름)은 폴링 루프째 바로 실패로 끝낸다
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        call = (f"import sys; sys.path.insert(0, {root!r}); from taskforce.cli import tf_main; "
+                "sys.exit(tf_main(['show', 'T-1']))")
+        script = f"until {sys.executable} -c \"{call}\"; do sleep 0.1; done"
+        t = self.finish(self.e.await_("/A", self.doing(), ["sh", "-c", script], timeout="20s"))
+        self.assertEqual(t["status"], "dropped")
+        self.assertIn("tf block", t["result"])
+        self.assertNotIn("실행 시간 제한", t["result"])
+
 
 class Groups(Base):
     def test_group_limit_and_ungrouped(self):

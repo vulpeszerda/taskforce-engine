@@ -42,6 +42,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
           [--close-on-done]                                             # --blocks와 함께: 이 티켓이 done이면 그 결과로 ID를 닫음
   tf block <id> <blocker> [--close-on-done] · tf unblock <id> <blocker>
   tf await <id> [--group G] [--timeout 30m] [--then "깨어나면 할 일"] -- <명령…>   # 긴 비LLM 명령을 엔진에 맡기고 쉼(issue #330)
+                                                                    # 명령 안에서 tf는 못 씀 — 티켓 대기는 tf block(issue #374)
   tf amend <id> [--title T] [--body MD|--body-file F] [--data JSON] [--priority P1] [--refs A,B] [--attach R]
                                                                         # refs·첨부는 준 목록으로 통째로 바꿈
   tf cancel <id> [reason] · tf supersede <id> [--kind K] [--title T] [--body MD] [--data JSON] [--to ADDR]
@@ -59,6 +60,7 @@ import argparse
 import base64
 import json
 import os
+import signal
 import sys
 
 from .client import APIError, Client
@@ -406,7 +408,8 @@ def tf_main(argv=None):
     for n in ("block", "unblock"):
         q = sub.add_parser(n); q.add_argument("id"); q.add_argument("blocker")
     sub.choices["block"].add_argument("--close-on-done", action="store_true", help=CLOSE_ON_DONE)
-    p = sub.add_parser("await", help="긴 비LLM 명령을 엔진에 맡기고 이 티켓은 쉰다 — 끝나면 결과와 함께 깨움(issue #330)")
+    p = sub.add_parser("await", help="긴 비LLM 명령을 엔진에 맡기고 이 티켓은 쉰다 — 끝나면 결과와 함께 깨움(issue #330). "
+                                     "명령 안에서는 tf를 못 쓴다 — 티켓 대기는 tf block <id> <blocker>(issue #374)")
     p.add_argument("id"); p.add_argument("--group", help="같은 자원을 쓰는 명령끼리 줄 세움 — 동시 수는 층 config [await.groups](없으면 1)")
     p.add_argument("--timeout", help="제한 시간(예: 20m, 기본 30m) — 넘으면 끊고 실패로 깨움")
     p.add_argument("--then", help="깨어나면 할 일 — 결과 맨 위에 둔다(세션을 못 이어 붙여도 바로 이어 하게)")
@@ -584,6 +587,12 @@ def tf_main(argv=None):
         _print(r)
     except (APIError, OSError) as ex:
         print(f"거절: {ex}", file=sys.stderr)
+        if os.environ.get("TF_AWAIT") and not os.environ.get("TF_API"):
+            # tf await 명령 안의 tf — 토큰이 없어 다시 불러도 계속 실패한다. 폴링 루프가 제한 시간을 다 쓰지 않게
+            # await 명령의 프로세스 그룹을 통째로 끝내 바로 실패로 깨운다(issue #374)
+            print("tf await 명령 안에서는 tf를 못 써요 — 이 await를 실패로 끝내요. "
+                  "티켓을 기다리려면 tf block <id> <blocker>", file=sys.stderr, flush=True)
+            os.killpg(os.getpgrp(), signal.SIGTERM)
         return 2
     return 0
 
