@@ -143,7 +143,8 @@ class Upgrade(unittest.TestCase):
             self.e.store.meta_set("pack_files:DV", {"MODULE.md": self.e._file_hash(os.path.join(root, "MODULE.md")),
                                                     "RULES.md": "옛 해시"})
         sent = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "MODULE.md", "patch": "+a"},
-                                                               {"file": "RULES.md", "patch": "+b"}]})
+                                                               {"file": "RULES.md", "patch": "+b"},
+                                                               {"file": "skills/new/SKILL.md", "patch": "+c"}]})  # 새 파일도 sync가 복사(issue #376)
         self.assertEqual(len(sent), 1)
         t = self.e.store.ticket(sent[0])
         self.assertEqual(json.loads(t["data"])["files"], ["RULES.md"])

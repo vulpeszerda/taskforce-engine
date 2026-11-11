@@ -95,8 +95,8 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
   팩의 스키마 파일을 홈에 복사하고 등록본도 맞춘 뒤, Leader에 incident(`data.kind = "pack_contract"`) 하나로 알린다.
   받는 종류 추가·빼기·secrets와 모듈이 다르게 둔 종류는 위 표의 승인 절차를 그대로 따른다. 처음 시작할 때는 지금 팩을 기록만 한다.
   계약 밖 팩 파일(MODULE.md·skills/·tools/ 등)도 같다(issue #317): 팩이 바꾼 파일 가운데 홈 파일이 지난 팩과 그대로 같은 것은
-  엔진이 새 팩 내용으로 덮어쓰고, 업그레이드 티켓의 `## 바뀐 코어 팩 파일`에 "엔진이 홈에 반영함"으로 적는다(업그레이드 티켓이 없으면
-  incident `data.kind = "pack_files"` 알림). `CHARTER.md`·`schemas/`·설정(`agent.toml`·`module.toml`, issue #314), 새로 생긴 파일, 모듈이 고친 파일은 건드리지 않는다.
+  엔진이 새 팩 내용으로 덮어쓰고, 지난 팩에도 홈에도 없던 새 파일은 홈에 복사한다(issue #376). 업그레이드 티켓의 `## 바뀐 코어 팩 파일`에 "엔진이 홈에 반영함"으로 적는다(업그레이드 티켓이 없으면
+  incident `data.kind = "pack_files"` 알림). `CHARTER.md`·`schemas/`·설정(`agent.toml`·`module.toml`, issue #314), 모듈이 고치거나 지운 파일은 건드리지 않는다.
 
   **코어 팩의 설정 파일(`agent.toml`·`module.toml`) 변경은 묻기만 한다**(issue #314). 엔진·SDK는 홈의 파일만 읽어서 팩에 새로 생긴
   `[gates]`·모델·도구는 저절로 들어가지 않는다. `tf engine-upgrade`(주기 업그레이드 포함)가 base를 옮길 때, base 뒤로 팩 파일(CHARTER.md 밖 —
