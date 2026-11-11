@@ -385,7 +385,8 @@ class Runner:
         # 환경은 그 모듈의 실행과 같게(비밀 값도 그 모듈 매니페스트대로) — 다만 토큰은 주지 않는다(명령은 티켓을 다루지 않는다)
         env = {k: v for k, v in os.environ.items() if not k.startswith("TF_")}
         env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", "")
-        env.update({"TF_HOME": e.home(d["module"]), "TF_LAYER": e.cfg["layer"], "TF_RUN": rid})
+        env.update({"TF_HOME": e.home(d["module"]), "TF_LAYER": e.cfg["layer"], "TF_RUN": rid,
+                    "TF_AWAIT": tid})  # 명령 안의 tf가 이 await를 바로 실패로 끝내게(issue #374)
         env.update(self._secrets(m["manifest"]["run"]["secrets"] if m else []))
         out_path = os.path.join(e.dir, "runs", rid + ".out")
         out = open(out_path, "wb")

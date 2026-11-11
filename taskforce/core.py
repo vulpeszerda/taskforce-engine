@@ -45,6 +45,17 @@ USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache
 UP_KINDS = ("decision", "report")  # 바깥(사람)이 받는 종류(DATA 5절)
 AWAIT_ADDR = "@await"  # tf await의 명령을 돌리는 엔진 내장 스크립트 워커(issue #330)
 AWAIT_TIMEOUT = "30m"  # tf await 제한 시간 기본값
+_SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+_TF_IN_SCRIPT = re.compile(r"(?:^|[\s;&|(`/])tf(?:\s|$)")
+
+
+def _calls_tf(command):
+    """tf await 명령이 tf를 부르나 — 첫 토큰이 tf이거나, 셸(sh -c …)에 준 글 안에 tf 호출이 있으면(issue #374).
+    await 명령엔 토큰이 없어 tf가 늘 거절되니, 폴링 루프가 제한 시간을 다 쓰기 전에 맡길 때 막는다."""
+    first = os.path.basename(command[0])
+    if first == "tf":
+        return True
+    return first in _SHELLS and any(_TF_IN_SCRIPT.search(x) for x in command[1:])
 UPGRADE_CRON = "*/5 * * * *"  # 자동 업그레이드 기본 주기 — 5분(확인은 git ls-remote 한 번, issue #122·#130)
 ISSUE_IN_TITLE = re.compile(r"issue #(\d+)")
 
@@ -2147,6 +2158,9 @@ class Engine:
             raise TFError("tf await는 모듈만 쓸 수 있어요")
         if not (isinstance(command, list) and command and all(isinstance(x, str) and x for x in command)):
             raise TFError("tf await에 돌릴 명령이 없어요 — `tf await <티켓> -- <명령…>`")
+        if _calls_tf(command):
+            raise TFError("tf await 명령 안에서는 tf를 못 써요(토큰이 없어 계속 실패해요) — "
+                          "티켓을 기다리려면 `tf block <id> <blocker>`(issue #374)")
         if group is not None and not (isinstance(group, str) and group.strip()):
             raise TFError("--group 이름이 비어 있어요")
         try:
