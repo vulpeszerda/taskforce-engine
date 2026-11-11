@@ -113,6 +113,7 @@
 | `alarm.sent` | key(넘은 기준) · note(집계) — 사건 경보로 /LN에 signal을 보냄(issue #341) |
 | `module.registered` · `module.installed` · `module.deactivated` | module · version (pack · replaced · schema_warnings) |
 | `module.paused` · `module.resumed` | module · by · reason |
+| `module.model_set` | module · by(`@outer`) · before · model(None = 기본) · user · via. 사람이 `taskforce human set-model`로 agent.toml의 model을 바꿈(issue #382) |
 | `module.refreshed` · `module.contract_drift` · `module.contract_updated` · `module.upgraded` | module · (fields · by · reason · approval · schema_warnings) |
 | `module.pack_files_updated` | module · files · by — 코어 팩이 바꾼 파일을 팩 그대로인 홈에 덮어씀(issue #317) |
 | `attachment.stored` | ref · size · by · new (내용은 싣지 않음) |

@@ -30,8 +30,10 @@ board·summary·act는 명령줄 `taskforce human … board|summary|cancel`(issu
 """
 import base64
 import json
+import os
 import re
 import time
+import tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -234,6 +236,73 @@ def ticket(e, tid):
     """티켓 상세 — 화면이 그리도록 body·result의 마크다운을 HTML로 바꾼 것(md·result_md)도 싣는다."""
     t = e.get("@outer", tid)
     return {**t, "md": md(t["body"]), "result_md": md(t["result"]) if t["result"] else ""}
+
+
+AGENT_MODULE = "taskforce.sdk.agent_module"
+
+
+def _agent_conf(e, mid):
+    m = e.store.module(mid)
+    if not m:
+        raise TFError(f"{mid} 모듈이 없어요")
+    p = os.path.join(m["root"], "agent.toml")
+    conf = {}
+    if os.path.exists(p):
+        with open(p, "rb") as f:
+            conf = tomllib.load(f)
+    return m, p, conf
+
+
+def module_info(e, mid):
+    """사람 창구가 보는 모듈 하나의 설정과 시스템 프롬프트(issue #382) — 실행 때 SDK가 만드는 것과 같다.
+    models: 받는 종류별로 실제 쓸 backend·모델(model None = 인스턴스 기본 TF_AGENT_MODEL 또는 CLI 기본).
+    SDK 에이전트 모듈이 아니면(run.command가 다름) agent·models·system_prompt는 None."""
+    from .sdk import agent_module as am
+    m, _, conf = _agent_conf(e, mid)
+    run = m["manifest"]["run"]
+    out = {"module": mid, "home": m["root"], "run": {k: run.get(k) for k in ("command", "mode", "timeout", "concurrency")},
+           "accepts": sorted(m["manifest"]["accepts"]), "timers": e.timers(mid), "paused": e.paused(mid),
+           "agent": None, "models": None, "system_prompt": None}
+    if AGENT_MODULE not in run["command"]:
+        return out
+    p, role = os.path.join(m["root"], "MODULE.md"), ""
+    if os.path.exists(p):  # SDK main()처럼 그대로 읽는다(다듬지 않음)
+        with open(p, encoding="utf-8") as f:
+            role = f.read()
+    models = {}
+    for k in out["accepts"]:
+        backend = am.backend_for(conf, k)
+        models[k] = {"backend": backend, "model": (conf.get("models") or {}).get(k)
+                     or (conf.get("model") if backend == conf.get("backend", "claude") else None)}
+    return {**out, "agent": conf, "models": models,
+            "system_prompt": am.system_prompt(role, e.rules("/" + mid)["text"])}
+
+
+def set_model(e, mid, model, user=None, via=None):
+    """사람 권한으로 agent.toml의 맨 위 model을 바꾼다(issue #382) — 빈 값이면 줄을 지워 기본으로.
+    다음 실행부터 적용된다(SDK가 실행마다 agent.toml을 읽는다). module.model_set에 누가·전·후를 남긴다."""
+    m, p, conf = _agent_conf(e, mid)
+    if AGENT_MODULE not in m["manifest"]["run"]["command"]:
+        raise TFError(f"{mid}는 SDK 에이전트 모듈이 아니라 모델을 바꿀 수 없어요")
+    if not re.fullmatch(r"[\w.:\[\]/-]*", model):
+        raise TFError(f"모델 이름 {model!r}에 쓸 수 없는 글자가 있어요")
+    old = conf.get("model")
+    lines = open(p, encoding="utf-8").read().splitlines() if os.path.exists(p) else []
+    top = next((i for i, x in enumerate(lines) if x.lstrip().startswith("[")), len(lines))
+    lines = [x for i, x in enumerate(lines) if i >= top or not re.match(r"\s*model\s*=", x)]
+    top = next((i for i, x in enumerate(lines) if x.lstrip().startswith("[")), len(lines))
+    if model:
+        lines.insert(top, f'model = "{model}"')
+    text = "\n".join(lines) + "\n"
+    if tomllib.loads(text).get("model") != (model or None):
+        raise TFError("agent.toml을 고친 결과를 읽을 수 없어 바꾸지 않았어요")
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(p + ".tmp", p)
+    e.event("module.model_set", module=mid, by="@outer", before=old, model=model or None, user=user or None, via=via)
+    kinds = sorted((conf.get("models") or {}))
+    return {"module": mid, "before": old, "model": model or None, "applies": "다음 실행부터",
+            "kept_by_kind": kinds}  # [models]에 따로 적힌 종류는 그 모델 그대로
 
 
 def _brief(n):
