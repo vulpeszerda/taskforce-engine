@@ -1728,6 +1728,14 @@ class Engine:
                 after = resolved_after
                 refs = [self._need_ticket(r)["id"] for r in refs]
                 self._check_attachments(attachments)
+                if not _trusted and kind == "ops" and isinstance(data, dict) \
+                        and data.get("action") in ("update_charter", "update_contract") and data.get("approval"):
+                    # 승인 전에 보낸 반영 요청은 등록 담당이 받아 봐야 거절된다 — 보내는 자리에서 막는다(issue #362).
+                    # 실행 때의 _check_approval은 그대로 — 그 사이 상태가 바뀔 수 있다.
+                    at = self._need_ticket(data["approval"])
+                    if at["status"] != "done":
+                        raise TFError(f"승인 티켓 {at['id']}가 {at['status']} 상태예요 — "
+                                      f"decision을 done 한 뒤 {data['action']} ops를 보내세요")
             except TFError as e:
                 self.event("ticket.rejected", **{"from": actor, "to": to, "kind": kind, "reason": str(e)})
                 raise

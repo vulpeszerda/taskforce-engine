@@ -160,6 +160,18 @@ class Guard(Base):
         self.e.refresh("ST")
         self.assertEqual(len(self.drift_incidents()), 1)
 
+    def test_registrar_ops_rejects_open_approval_at_send(self):
+        """승인 decision이 done 되기 전의 반영 ops는 보내는 자리에서 거절한다(issue #362)."""
+        d = self.e.send("/ST", "/Leader", "decision", {"question": "R&R 변경", "module": "ST"})
+        for action in ("update_charter", "update_contract"):
+            with self.assertRaisesRegex(TFError, "done 한 뒤"):
+                self.e.send("/Leader", "/DV", "ops", {"action": action, "target": "ST", "approval": d})
+        self.assertEqual([x for x in self.e.queue("/DV") if x["kind"] == "ops"], [])
+        self.e.take("/Leader", d)
+        self.e.done("/Leader", d, "승인")
+        self.e.send("/Leader", "/DV", "ops", {"action": "update_charter", "target": "ST", "approval": d})
+        self.assertEqual(len([x for x in self.e.queue("/DV") if x["kind"] == "ops"]), 1)
+
     def test_done_approval_matching_home_skips_charter_incident(self):
         """승인(done) 뒤 등록 전 틈 — 승인한 해시가 지금 홈과 같으면 헛알림이 아니다. 홈이 또 바뀌면 알린다(issue #296)."""
         new = "미션: 기록과 회상을 맡는다."
