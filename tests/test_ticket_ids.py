@@ -83,6 +83,19 @@ class TicketIds(unittest.TestCase):
         self.e.take("/AU", local)
         self.assertEqual(self.e.done("/AU", local, "끝")["id"], tid)
 
+    def test_old_id_found_with_instance_prefix(self):
+        # 접두어 전에 만든 옛 번호("AU-627")에 지금 인스턴스 접두어를 붙여 와도 같은 티켓(issue #366)
+        now = time.time()
+        self.e.store.db.execute(
+            "INSERT INTO tickets(id,from_addr,to_addr,queue,kind,priority,status,body,trace,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            ("AU-627", "/Leader", "/AU", "inbox", "audit-request", "P2", "todo", json.dumps({}), ":AU-627", now, now))
+        self.assertEqual(self.e.get("/AU", "t.AU-627")["id"], "AU-627")
+        self.assertEqual(self.e.store.ticket(self.e.send("/AU", "/ST", "record", {}, blocks="t.AU-627"))["trace"],
+                         ":AU-627")
+        with self.assertRaisesRegex(Exception, "다른 인스턴스"):  # 다른 인스턴스 접두어는 여전히 거절
+            self.e.take("/AU", "x.AU-627")
+
     def test_rejects_other_instance_ticket(self):
         tid = self.e.send("/Leader", "/AU", "audit-request", {})  # "t.AU-1"
         other = "x" + tid[1:]  # 같은 번호, 다른 인스턴스 접두어("x.AU-1")
