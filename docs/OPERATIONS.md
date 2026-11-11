@@ -13,7 +13,7 @@
 | 꺼내는 순서 | 블로커 남은 티켓은 건너뜀 → 우선순위 → 이미 시작한 일 → inbox → backlog → 오래된 것 | INTERFACE 3-1 |
 | 남에게 맡기기 | 별도 티켓을 만들어 던지고 내 티켓의 블로커로 건다. 결과는 내 티켓 log로 | INTERFACE 3-1 |
 | 시간 | 엔진은 "죽었나"만, "늦었나"는 deadline을 보고 기다리는 쪽이 | INTERFACE 4-1 |
-| 낡은 티켓 | 보낸 쪽·주인·Leader가 amend·cancel·supersede, refs로 전제 변경 알림 | INTERFACE 4-2 |
+| 낡은 티켓 | 보낸 쪽·주인·Leader가 pause·edit·resume·cancel·supersede, refs로 전제 변경 알림 | INTERFACE 4-2 |
 | 분배·결정 | Leader가 지시를 쪼개 배정, 위임 범위 밖은 `@up` | MODULES 1절, T-0045 |
 | 정기 보고 | Leader가 매일 층 전체 보고(`report`, 직접 결정 목록 포함) → `@up` | MODULES 1절 |
 | 회고 | 각 모듈 리더가 timer로 회고 → 자기 개선점은 `improve`로 자기 backlog | MODULES 0-2 |

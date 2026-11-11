@@ -24,7 +24,9 @@ OPS = {
     "block": ("block", {"id", "blocker", "close_on_done"}),
     "unblock": ("unblock", {"id", "blocker"}),
     "await": ("await_", {"id", "command", "group", "timeout", "then", "cwd"}),  # issue #330
-    "amend": ("amend", {"id", "title", "body", "data", "priority", "deadline", "refs", "attachments"}),
+    "edit": ("edit", {"id", "title", "body", "data", "priority", "deadline", "refs", "attachments"}),  # issue #384
+    "pause_ticket": ("pause_ticket", {"id", "reason"}),
+    "resume_ticket": ("resume_ticket", {"id", "reason"}),
     "cancel": ("cancel", {"id", "reason"}),
     "supersede": ("supersede", {"id", "kind", "title", "body", "data", "to", "priority"}),
     "get": ("get", {"id"}),

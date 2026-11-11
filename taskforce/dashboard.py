@@ -142,10 +142,10 @@ def _row(e, r):
 
 
 def column(t):
-    """보드의 열 — todo / doing / blocked(막힘) / closed(끝남)."""
+    """보드의 열 — todo / doing / blocked(막힘·멈춤) / closed(끝남)."""
     if t["status"] in TERMINAL:
         return "closed"
-    if t["status"] == "todo" and t["blocked_by"]:
+    if t["status"] == "paused" or t["status"] == "todo" and t["blocked_by"]:
         return "blocked"
     return t["status"]
 
@@ -159,7 +159,7 @@ def board(e):
     for d in e.directory():
         if d["address"] in mods:
             mods[d["address"]].update({k: d[k] for k in ("concurrency", "backoff_until", "backoff_attempt") if k in d})
-    for r in db.execute("SELECT * FROM tickets WHERE status IN ('todo','doing') AND to_addr NOT IN ('@up','@up:AU') "
+    for r in db.execute("SELECT * FROM tickets WHERE status IN ('todo','doing','paused') AND to_addr NOT IN ('@up','@up:AU') "
                         "ORDER BY priority, created_at"):
         t = _row(e, r)
         # 모듈이 아닌 주소(빠진 모듈 등)도 보이게 — 멈춤 버튼은 없다(paused=None)
@@ -186,7 +186,7 @@ def board(e):
             "claude_quota": claude_quota()}  # 같은 계정 claude 사용량 — 없으면 None(issue #186)
 
 
-STATUS_GROUPS = {"open": ("todo", "doing"), "closed": TERMINAL}
+STATUS_GROUPS = {"open": ("todo", "doing", "paused"), "closed": TERMINAL}
 TICKETS_LIMIT, TICKETS_MAX = 20, 100
 
 
@@ -206,7 +206,7 @@ def tickets(e, to=None, statuses=None, before=None, limit=TICKETS_LIMIT):
     if statuses:
         want = set()
         for s in statuses:
-            if s not in STATUS_GROUPS and s not in ("todo", "doing") + TERMINAL:
+            if s not in STATUS_GROUPS and s not in STATUS_GROUPS["open"] + TERMINAL:
                 raise TFError(f"모르는 상태예요: {s}")
             want.update(STATUS_GROUPS.get(s, (s,)))
         where.append(f"status IN ({','.join('?' * len(want))})")
@@ -617,7 +617,7 @@ function renderBoard(mods,n){return mods.map(m=>{const p=m.paused;
   COLS.map(([c,l])=>`<div>${m[c].length?`<span class="colh">${l} ${m[c].length}</span>`+m[c].map(t=>chip(t,n)).join(''):''}</div>`).join('')+'</div>'}).join('')}
 function renderMine(rows){document.getElementById('mine').innerHTML=rows.length?rows.map(t=>`<div class="mine"><div>${idl(t.id)}</div>
  <div>${esc(t.title)}${t.progress?`<span class="pg">▶ ${esc(t.progress)}</span>`:''}</div><div><span class="tag">${esc(t.status)}</span>${t.blocked_by.length?' · 막힘':''}</div><div class="sub">${esc(t.result)}</div>
- <div>${['todo','doing'].includes(t.status)?`<button class="ghost" onclick="cancelTicket('${esc(t.id)}')">취소</button>`:''}</div></div>`).join(''):'<p class="sub">보낸 지시가 없어요.</p>'}
+ <div>${['todo','doing','paused'].includes(t.status)?`<button class="ghost" onclick="cancelTicket('${esc(t.id)}')">취소</button>`:''}</div></div>`).join(''):'<p class="sub">보낸 지시가 없어요.</p>'}
 async function refresh(){try{const r=await fetch(B+'/api/board',{credentials:'same-origin'});if(!r.ok)throw new Error(r.status);const d=await r.json();
  document.getElementById('layer').textContent=d.layer+' 층';document.getElementById('leader').textContent=d.leader;
  document.getElementById('upd').textContent='갱신 '+ts(d.now);renderCounts(d);renderInbox(d.inbox);renderDoing(d.modules);document.getElementById('board').innerHTML=renderBoard(d.modules);renderMine(d.mine);loadNodes()}

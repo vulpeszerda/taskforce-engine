@@ -58,7 +58,9 @@
 | `blocker_resolved` | 블로커 하나가 끝남 | 블로커 ID · outcome · result · 첨부 참조 |
 | `deadline_passed` | 이 티켓 또는 블로커의 기한이 지남 | 대상 ID |
 | `premise_changed` | refs가 가리키는 티켓이 취소·포기·대체됨 | 대상 ID · 무엇이 바뀌었나 |
-| `change_request` | doing 중에 보낸 쪽·Leader가 `amend` | 바뀐 필드 |
+| `paused` | 보낸 쪽·Leader·사람이 `pause`(issue #384) | by · reason · parent(함께 멈춘 하위 티켓이면 그 위 티켓) |
+| `resumed` | 같은 쪽이 `resume` | by · reason · paused_sub_tickets(아직 멈춘 하위 티켓) |
+| `edited` | 같은 쪽이 `edit`(옛 `amend` 대신) | by · fields · before(고치기 전 값) |
 | `cancel_request` | doing 중에 `cancel` | 이유 |
 | `run_failed` | 잡고 있던 실행이 비정상 종료·생존 끊김 | 실행 ID · 종료 코드 · `failure`(실행 요약의 실패 종류, 없으면 null) |
 | `progress` | 주인이 진행 상태를 갱신함 — 갱신마다 하나씩 쌓여 이력이 된다 | `text`(그때의 한 줄) |
@@ -99,7 +101,7 @@
 | `ticket.created` | ticket · from · to · kind · priority · trace |
 | `ticket.rejected` | from · to · kind · reason(검사기가 거절한 이유) |
 | `ticket.transition` | ticket · from · to(상태) · by · run |
-| `ticket.changed` | ticket · by · fields(amend·supersede·에이징) |
+| `ticket.changed` | ticket · by · fields(edit·supersede·에이징) |
 | `ticket.progress` | ticket · by (한 줄 내용은 싣지 않음 — 티켓의 `progress`·log에서 읽는다) |
 | `ticket.note` | ticket · thread_seq · author · note_type(`note`·`error`) · first_line(첫 줄, 120자까지 — 전문은 저장소의 thread). `system`·`progress` 항목은 이미 같은 사건(`ticket.transition`·`ticket.progress` 등)이 있어 내지 않는다(issue #46) |
 | `blocker.resolved` | ticket · blocker · outcome |
@@ -121,7 +123,7 @@
 | `engine.started` · `engine.stopped` · `engine.restart_requested` · `engine.restarting` | (layer · hooks · by · reason · signal) |
 | `engine.housekept` · `engine.backup` | (정리 수 · file) |
 | `hook.failed` · `hook.paused` · `hook.resumed` | hook · (event_type · ticket · reason · failures · seconds · skipped) |
-| `human.via_hub` | via(`hub`, 또는 `taskforce human --via <이름>`의 이름) · action(answer·send·cancel·note·pause·resume) · ticket · module · user(허브 로그인 — 비밀번호면 `password`, Cloudflare Access면 이메일 / `--user` 값). 다른 창구를 거친 사람 처리 — 대시보드 허브(issue #49)·명령줄을 부르는 다른 프로그램(issue #79) |
+| `human.via_hub` | via(`hub`, 또는 `taskforce human --via <이름>`의 이름) · action(answer·send·cancel·note·pause·resume·edit) · ticket · module · user(허브 로그인 — 비밀번호면 `password`, Cloudflare Access면 이메일 / `--user` 값). 다른 창구를 거친 사람 처리 — 대시보드 허브(issue #49)·명령줄을 부르는 다른 프로그램(issue #79) |
 
 - 내용(body·result)은 기록하지 않는다 — 크기·비밀 노출을 피하고, 필요하면 티켓 ID로 저장소에서 읽는다.
 - **흐름 지표**(issue #179): `tf observe --stats [--since ISO] [--until ISO]`(Leader·AU, API `flow(since?, until?)`)는 이 기록을

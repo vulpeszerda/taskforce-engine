@@ -223,11 +223,11 @@ class StaleTickets(Base):
         self.assertEqual(full["status"], "doing")
         self.assertEqual(full["log"][-1]["type"], "cancel_request")
 
-    def test_amend_permissions(self):
+    def test_edit_permissions(self):
         t = self.e.send("/Leader", "/ST", "record", {})
         with self.assertRaisesRegex(TFError, "보낸 쪽"):
-            self.e.amend("/DV", t, priority="P1")
-        self.e.amend("/Leader", t, priority="P1")
+            self.e.edit("/DV", t, priority="P1")
+        self.e.edit("/Leader", t, priority="P1")
         self.assertEqual(self.e.store.ticket(t)["priority"], "P1")
 
 
