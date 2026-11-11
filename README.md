@@ -53,10 +53,11 @@ taskforce init <project> [--profile full|worker]  # <project>/.taskforce/ 생성
 taskforce install <project> Leader                # 코어 팩은 이름만으로(Leader·AU·AR·DV·ST·LN), 다른 팩은 경로로
 taskforce register <project> modules/Leader/module.toml
 taskforce run <project>                           # 엔진 시작(한 층 = 프로세스 하나)
-taskforce human <project> send "시장 조사해줘"     # 사람 → Leader (directive)
-taskforce human <project> inbox                   # 최상위 @up이 사람에게 온 것
-taskforce human <project> answer T-000012 "채택"   # 답하면 기다리던 티켓의 블로커가 풀림
-taskforce human <project> apply answers.txt       # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
+taskforce ticket send <project> "시장 조사해줘"     # 바깥(사람) → Leader (directive)
+taskforce ticket inbox <project>                   # 최상위 @up이 바깥에 보낸 것
+taskforce ticket answer <project> T-000012 "채택"   # 답하면 기다리던 티켓의 블로커가 풀림
+taskforce ticket apply <project> answers.txt       # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
+taskforce module pause <project> <module>          # 모듈 멈추기(다시 켜기는 resume)
 taskforce dashboard <project> [--port 8787]       # 티켓 대시보드 — http://127.0.0.1:8787/
 taskforce hub serve [--port 8700]                 # 대시보드 허브 — 로그인 + 여러 인스턴스를 한 주소에서
 taskforce nodes [--all] [--tree]                  # 이 기계에서 도는 tf 노드(루트·안쪽 층) — 트리로
@@ -108,7 +109,7 @@ flowchart TD
 
 | 화면 | 할 수 있는 것 |
 |---|---|
-| 사람 inbox | Leader·AU가 올린 결정(`decision`)·보고(`report`)에 답한다 — 결정은 채택·수정 채택·기각·보류, 보고는 확인 + 코멘트. 답하면 기다리던 티켓의 블로커가 풀린다(`human apply`와 같은 규칙, 보류는 코멘트만 남김) |
+| 사람 inbox | Leader·AU가 올린 결정(`decision`)·보고(`report`)에 답한다 — 결정은 채택·수정 채택·기각·보류, 보고는 확인 + 코멘트. 답하면 기다리던 티켓의 블로커가 풀린다(`ticket apply`와 같은 규칙, 보류는 코멘트만 남김) |
 | 새 지시 | Leader에게 `directive`를 보낸다(참고 티켓·우선순위 선택) |
 | 보드 | 모듈마다 한 줄, 열은 할 일(todo)·하는 중(doing)·막힘(블로커가 남은 todo)·끝남(최근 5개). doing 티켓은 `progress` 한 줄이 3초마다 갱신된다. 모듈 멈춤·재개 버튼 |
 | 내가 보낸 지시 | 상태·결과를 보고, 끝나지 않은 지시를 취소한다(doing이면 취소 요청만 남김) |
@@ -170,36 +171,41 @@ tf를 import하지 않으니 인스턴스마다 tf 버전이 달라도 된다 �
 
 | 하고 싶은 일 | 명령 | 결과 |
 |---|---|---|
-| 보드(모듈별 티켓·진행 한 줄·사람 inbox) | `taskforce human <인스턴스> board` | 대시보드 `/api/board`와 같은 JSON |
-| 요약(사람 대기·처리 중 수) | `taskforce human <인스턴스> summary` | `/api/summary`와 같은 JSON |
-| 티켓 목록(페이지 · 더 보기) | `human … tickets [--to /M] [--status 상태…] [--before 커서] [--limit N]` | `{"tickets": [...], "next": 커서 \| null}` |
-| 사람 inbox · 티켓 하나 | `human … inbox` · `human … show <id>` | JSON |
-| 지시 보내기 · 취소 | `human … send <text> [--attach 파일]` · `human … cancel <id> [이유]` | `{"id": …}` · 취소된 티켓 |
-| 멈추기 · 고치기 · 다시 진행 | `human … pause <id>` · `human … edit <id> [--title T] [--body MD]` · `human … resume <id>` — 하위 티켓까지 멈춤(INTERFACE 4-3) | 그 티켓(`paused_sub_tickets` 포함) |
-| 답하기 · 스레드에 쓰기 | `human … answer <id> <결과> [--drop] [--attach 파일]` · `human … note <id> <text>` | JSON |
-| 첨부 꺼내기 | `human … attachment <sha256:…>` | `{"ref", "name", "size", "mime", "path"}` — path는 읽기 전용 원본 |
-| 모듈 멈춤·재개 | `taskforce pause <인스턴스> <모듈>` · `taskforce resume …` | JSON |
+| 보드(모듈별 티켓·진행 한 줄·사람 inbox) | `taskforce ticket board <인스턴스>` | 대시보드 `/api/board`와 같은 JSON |
+| 요약(사람 대기·처리 중 수) | `taskforce ticket summary <인스턴스>` | `/api/summary`와 같은 JSON |
+| 티켓 목록(페이지 · 더 보기) | `ticket list … [--to /M] [--status 상태…] [--before 커서] [--limit N]` | `{"tickets": [...], "next": 커서 \| null}` |
+| 사람 inbox · 티켓 하나 | `ticket inbox …` · `ticket show … <id>` | JSON |
+| 지시 보내기 · 취소 | `ticket send … <text> [--attach 파일]` · `ticket cancel … <id> [이유]` | `{"id": …}` · 취소된 티켓 |
+| 멈추기 · 고치기 · 다시 진행 | `ticket pause … <id>` · `ticket edit … <id> [--title T] [--body MD]` · `ticket resume … <id>` — 하위 티켓까지 멈춤(INTERFACE 4-3) | 그 티켓(`paused_sub_tickets` 포함) |
+| 답하기 · 스레드에 쓰기 | `ticket answer … <id> <결과> [--drop] [--attach 파일]` · `ticket note … <id> <text>` | JSON |
+| 첨부 꺼내기 | `ticket attachment … <sha256:…>` | `{"ref", "name", "size", "mime", "path"}` — path는 읽기 전용 원본 |
+| 모듈 멈춤·재개 | `taskforce module pause <인스턴스> <모듈>` · `module resume …` | JSON |
+| 모듈 설정 보기 · 모델 바꾸기 | `module show … <모듈>` · `module set-model … <모듈> <model>` | JSON |
 | 실시간 사건 | `taskforce watch <인스턴스> [--since-seq N]` | 한 줄에 JSON 하나씩 계속 |
 | 상태 · 실행 로그 | `taskforce status <인스턴스>` · `taskforce logs <인스턴스> <R-…>` | JSON · 로그 전문 |
 
-- `tickets`(issue #87)는 `updated_at` 최신순(같으면 id)으로 `--limit`건(기본 20, 최대 100)을 준다. 항목 모양은 `board`의 티켓과 같다.
+명령은 대상(`ticket`·`module`) 다음에 동작, 그다음 인스턴스를 쓴다(issue #387). 누가 한 일인지는 부른 곳으로 정해진다 — 모듈 실행 밖이면 바깥(`@outer`).
+옛 `taskforce human <인스턴스> <명령>`(`tickets`는 `ticket list`, `module`은 `module show`)과 `taskforce pause|resume <인스턴스> <모듈>`은
+새 명령의 별칭으로 남아 있고, 쓰면 stderr에 새 이름을 알린다. tf가 2버전 오른 뒤 없앤다.
+
+- `ticket list`(issue #87)는 `updated_at` 최신순(같으면 id)으로 `--limit`건(기본 20, 최대 100)을 준다. 항목 모양은 `board`의 티켓과 같다.
   `--status`는 여러 개 가능하고 `open`(todo·doing)·`closed`(done·dropped·cancelled) 묶음도 된다.
   다음 페이지는 받은 `next`를 `--before`로 넘긴다 — 더 없으면 `next`가 `null`. 커서가 (updated_at, id) 기준이라 그 사이 새 티켓이 생겨도 겹치거나 빠지지 않는다.
 - `--attach`(issue #143)는 모듈 `tf send --attach`와 같다 — 파일 경로는 내용 해시로 올리고, `sha256:<해시>`는 그대로 싣고, 없는 파일은 거절한다. 여러 번 줄 수 있다.
   `show`의 `attachments[]`에는 `hash`와 함께 `name`·`size`·`mime`이 온다.
-- `human` 명령은 성공하면 stdout에 JSON 하나, 실패하면 **종료 코드 1**과 stderr에 `{"error": "…"}`.
-- `--via <이름> --user <누구>`(명령 이름 앞)를 주면 허브와 같은 방식으로 기록이 남는다 — 처리한 티켓 스레드에 "<이름> 경유로 처리", 관찰 기록 `human.via_hub`(via 필드에 이름).
+- `ticket`·`module` 명령은 성공하면 stdout에 JSON 하나, 실패하면 **종료 코드 1**과 stderr에 `{"error": "…"}`(`module pause|resume`의 거절은 종료 2).
+- `--via <이름> --user <누구>`를 주면 허브와 같은 방식으로 기록이 남는다 — 처리한 티켓 스레드에 "<이름> 경유로 처리", 관찰 기록 `human.via_hub`(via 필드에 이름). 누가 했는지를 바꾸지는 않는 기록용 메모다.
 
 ```sh
-taskforce human ~/workspace/tftf --via moonlet --user roy send "시장 조사해 줘"
+taskforce ticket send ~/workspace/tftf --via moonlet --user roy "시장 조사해 줘"
 # {"id": "T-000321"}
-taskforce human ~/workspace/tftf summary
+taskforce ticket summary ~/workspace/tftf
 # {"layer": "/", "now": 1793163908.1, "inbox": 2, "doing": 1}
-taskforce human ~/workspace/tftf tickets --to /DV --status closed --limit 2
+taskforce ticket list ~/workspace/tftf --to /DV --status closed --limit 2
 # {"tickets": [{"id": "DV-47", "from": "/EW", "to": "/DV", "status": "done", …}, {"id": "DV-46", …}], "next": "WzE3OTMx…"}
-taskforce human ~/workspace/tftf tickets --to /DV --status closed --limit 2 --before WzE3OTMx…
+taskforce ticket list ~/workspace/tftf --to /DV --status closed --limit 2 --before WzE3OTMx…
 # 이어서 다음 2건 — 마지막 페이지면 "next": null
-taskforce human ~/workspace/tftf cancel T-999999
+taskforce ticket cancel ~/workspace/tftf T-999999
 # (종료 코드 1, stderr) {"error": "T-999999 티켓이 없어요"}
 ```
 
@@ -213,7 +219,7 @@ taskforce human ~/workspace/tftf cancel T-999999
 ```sh
 tf note DV-12 "테스트 3개 실패 — 원인: 순번 초기화 누락
 고친 뒤 다시 돌릴 예정"                                  # 모듈(그 티켓의 주인·보낸 쪽)
-taskforce human . note DV-12 "급하지 않으니 천천히"       # 사람(대시보드 티켓 상세에서도)
+taskforce ticket note . DV-12 "급하지 않으니 천천히"       # 사람(대시보드 티켓 상세에서도)
 tf show DV-12                                             # thread에 시간순으로
 taskforce logs . R-000120                                 # 실행 로그 전문(stdout·stderr)
 ```

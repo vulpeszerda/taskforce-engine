@@ -70,7 +70,7 @@
 
 | type | author | 언제 |
 |---|---|---|
-| `note` | 주인·보낸 쪽 모듈, 사람(`@outer`) | `tf note` · `taskforce human note` · 대시보드 |
+| `note` | 주인·보낸 쪽 모듈, 사람(`@outer`) | `tf note` · `taskforce ticket note` · 대시보드 |
 | `progress` | 주인 | `tf progress` 할 때마다 같은 한 줄이 붙는다 |
 | `system` | `@engine` | 꺼냄(실행 시작), 실행이 끝났는데 doing이라 내려놓음, 끝남(상태 전이·결과), 블로커가 걸림·풀림, 기한 지남, 참고 티켓 취소, 취소 요청, 실패 n회째·포기, 엔진 재시작으로 실행 잃음 |
 | `error` | `@engine` | 잡고 있던 실행이 실패함 — 실행 ID · 종료 코드 · 실패 종류(실행 요약의 `failure`, 없으면 "알 수 없음") · 에러 메시지(실행 요약의 `error`, 없으면 stderr 끝부분, 최대 2000자). 엔진이 끊었으면(시간 제한·생존 신호) 그 이유가 앞에 붙는다 |
@@ -115,7 +115,7 @@
 | `alarm.sent` | key(넘은 기준) · note(집계) — 사건 경보로 /LN에 signal을 보냄(issue #341) |
 | `module.registered` · `module.installed` · `module.deactivated` | module · version (pack · replaced · schema_warnings) |
 | `module.paused` · `module.resumed` | module · by · reason |
-| `module.model_set` | module · by(`@outer`) · before · model(None = 기본) · user · via. 사람이 `taskforce human set-model`로 agent.toml의 model을 바꿈(issue #382) |
+| `module.model_set` | module · by(`@outer`) · before · model(None = 기본) · user · via. 사람이 `taskforce module set-model`로 agent.toml의 model을 바꿈(issue #382) |
 | `module.refreshed` · `module.contract_drift` · `module.contract_updated` · `module.upgraded` | module · (fields · by · reason · approval · schema_warnings) |
 | `module.pack_files_updated` | module · files · by — 코어 팩이 바꾼 파일을 팩 그대로인 홈에 덮어씀(issue #317) |
 | `attachment.stored` | ref · size · by · new (내용은 싣지 않음) |
@@ -123,7 +123,7 @@
 | `engine.started` · `engine.stopped` · `engine.restart_requested` · `engine.restarting` | (layer · hooks · by · reason · signal) |
 | `engine.housekept` · `engine.backup` | (정리 수 · file) |
 | `hook.failed` · `hook.paused` · `hook.resumed` | hook · (event_type · ticket · reason · failures · seconds · skipped) |
-| `human.via_hub` | via(`hub`, 또는 `taskforce human --via <이름>`의 이름) · action(answer·send·cancel·note·pause·resume·edit) · ticket · module · user(허브 로그인 — 비밀번호면 `password`, Cloudflare Access면 이메일 / `--user` 값). 다른 창구를 거친 사람 처리 — 대시보드 허브(issue #49)·명령줄을 부르는 다른 프로그램(issue #79) |
+| `human.via_hub` | via(`hub`, 또는 `taskforce ticket … --via <이름>`의 이름) · action(answer·send·cancel·note·pause·resume·edit) · ticket · module · user(허브 로그인 — 비밀번호면 `password`, Cloudflare Access면 이메일 / `--user` 값). 다른 창구를 거친 사람 처리 — 대시보드 허브(issue #49)·명령줄을 부르는 다른 프로그램(issue #79) |
 
 - 내용(body·result)은 기록하지 않는다 — 크기·비밀 노출을 피하고, 필요하면 티켓 ID로 저장소에서 읽는다.
 - **흐름 지표**(issue #179): `tf observe --stats [--since ISO] [--until ISO]`(Leader·AU, API `flow(since?, until?)`)는 이 기록을

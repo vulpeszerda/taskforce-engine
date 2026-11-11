@@ -29,23 +29,23 @@ class HumanModule(unittest.TestCase):
     def run_cli(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = cli.engine_main(["human", self.dir, *args])
+            code = cli.engine_main(["module", args[0], self.dir, *args[1:]])
         return code, (json.loads(out.getvalue()) if out.getvalue() else None), err.getvalue()
 
     def test_module_shows_config_and_prompt(self):
-        code, r, _ = self.run_cli("module", "/DV")
+        code, r, _ = self.run_cli("show", "/DV")
         self.assertEqual(code, 0)
         self.assertEqual(r["home"], self.home)
         self.assertEqual(r["models"]["ops"], {"backend": "claude", "model": "sonnet"})
         self.assertEqual(r["models"]["report"], {"backend": "claude", "model": "haiku"})
         self.assertEqual(r["system_prompt"], am.system_prompt("# DV 플레이북\n", self.e.rules("/DV")["text"]))
         self.assertIn("일하는 법 (taskforce 모듈)", r["system_prompt"])
-        code, r, _ = self.run_cli("module", "Leader")  # SDK 에이전트 모듈이 아니면 설정만
+        code, r, _ = self.run_cli("show", "Leader")  # SDK 에이전트 모듈이 아니면 설정만
         self.assertEqual((code, r["system_prompt"], r["models"]), (0, None, None))
 
     def test_set_model_rewrites_top_level_only(self):
         seq = self.e.last_seq()
-        code, r, _ = self.run_cli("--via", "moonlet", "--user", "roy", "set-model", "DV", "opus")
+        code, r, _ = self.run_cli("set-model", "DV", "opus", "--via", "moonlet", "--user", "roy")
         self.assertEqual(code, 0)
         self.assertEqual((r["before"], r["model"], r["applies"], r["kept_by_kind"]),
                          ("sonnet", "opus", "다음 실행부터", ["report"]))

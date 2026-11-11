@@ -23,7 +23,7 @@ class HumanCLI(unittest.TestCase):
     def run_cli(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = cli.engine_main(["human", self.dir, *args])
+            code = cli.engine_main(["ticket", args[0], self.dir, *args[1:]])
         return code, (json.loads(out.getvalue()) if out.getvalue() else None), err.getvalue()
 
     def test_board_summary_same_as_dashboard(self):
@@ -40,10 +40,10 @@ class HumanCLI(unittest.TestCase):
 
     def test_send_cancel_with_via(self):
         seq = self.e.last_seq()
-        code, r, _ = self.run_cli("--via", "moonlet", "--user", "roy", "send", "시장 조사")
+        code, r, _ = self.run_cli("send", "--via", "moonlet", "--user", "roy", "시장 조사")
         self.assertEqual(code, 0)
         tid = r["id"]
-        code, c, _ = self.run_cli("--via", "moonlet", "--user", "roy", "cancel", tid, "필요 없어짐")
+        code, c, _ = self.run_cli("cancel", "--via", "moonlet", "--user", "roy", tid, "필요 없어짐")
         self.assertEqual((code, c["id"], c["status"]), (0, tid, "cancelled"))
         t = self.e.get("@outer", tid)
         self.assertTrue(any("moonlet 경유로 처리: send — roy" in x["text"] for x in t["thread"]))
@@ -67,7 +67,7 @@ class HumanCLI(unittest.TestCase):
             ids.append(tid)
         got, before = [], []
         for page in range(3):
-            code, r, _ = self.run_cli("tickets", "--to", "/DV", "--status", "closed", "--limit", "10", *before)
+            code, r, _ = self.run_cli("list", "--to", "/DV", "--status", "closed", "--limit", "10", *before)
             self.assertEqual((code, len(r["tickets"])), (0, 10))
             got += r["tickets"]
             before = ["--before", r["next"]] if r["next"] else []
@@ -84,14 +84,14 @@ class HumanCLI(unittest.TestCase):
         o = self.e.send("/Leader", "/DV", "ops", {"action": "열림"})
         c = self.e.send("/Leader", "/DV", "ops", {"action": "닫힘"})
         self.e.drop("/DV", c, "끝")
-        code, r, _ = self.run_cli("tickets", "--status", "open")
+        code, r, _ = self.run_cli("list", "--status", "open")
         self.assertEqual(([t["id"] for t in r["tickets"]], r["next"]), ([o], None))
-        code, r, _ = self.run_cli("tickets", "--to", "/DV", "--status", "todo", "dropped")
+        code, r, _ = self.run_cli("list", "--to", "/DV", "--status", "todo", "dropped")
         self.assertEqual({t["id"] for t in r["tickets"]}, {o, c})
-        code, r, _ = self.run_cli("tickets", "--to", "/Leader")
+        code, r, _ = self.run_cli("list", "--to", "/Leader")
         self.assertEqual(r, {"tickets": [], "next": None})
         for bad in (["--before", "엉터리"], ["--status", "없는상태"], ["--limit", "101"], ["--limit", "0"]):
-            code, out, err = self.run_cli("tickets", *bad)
+            code, out, err = self.run_cli("list", *bad)
             self.assertEqual((code, out), (1, None), bad)
             self.assertIn("error", last_json(err))
 
@@ -131,8 +131,24 @@ class HumanCLI(unittest.TestCase):
         self.assertIn("error", last_json(err))
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            self.assertEqual(cli.engine_main(["human", self.dir + "/없음", "board"]), 1)
+            self.assertEqual(cli.engine_main(["ticket", "board", self.dir + "/없음"]), 1)
         self.assertIn("error", last_json(err.getvalue()))
+
+    def test_old_commands_are_aliases(self):
+        """옛 `human <project> …`·`pause <project> <module>`은 새 명령으로 바뀌어 돌고 stderr에 새 이름을 알린다(issue #387)."""
+        self.assertEqual(cli.old_alias(["human", "p", "--via", "moonlet", "--user=roy", "tickets", "--to", "/DV"]),
+                         ["ticket", "list", "p", "--via", "moonlet", "--user=roy", "--to", "/DV"])
+        self.assertEqual(cli.old_alias(["human", "p", "set-model", "DV", "opus"]), ["module", "set-model", "p", "DV", "opus"])
+        self.assertEqual(cli.old_alias(["human", "p", "module", "DV"]), ["module", "show", "p", "DV"])
+        self.assertEqual(cli.old_alias(["resume", "p", "DV"]), ["module", "resume", "p", "DV"])
+        self.assertEqual(cli.old_alias(["ticket", "show", "p", "T-1"]), ["ticket", "show", "p", "T-1"])
+        for argv, new in ((["human", self.dir, "send", "옛 명령으로 보냄"], "taskforce ticket send"),
+                          (["pause", self.dir, "DV"], "taskforce module pause")):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertEqual(cli.engine_main(argv), 0)
+            self.assertIn(new, err.getvalue())
+        self.assertTrue(self.e.paused("DV"))
 
 
 if __name__ == "__main__":

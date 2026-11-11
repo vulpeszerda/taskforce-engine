@@ -100,7 +100,7 @@ class CliNoteAttach(unittest.TestCase):
         self.assertEqual(atts[0]["name"], "memo.md")
 
     def test_human_note_attach(self):
-        self.run_cli(cli.engine_main, ["human", self.dir, "note", self.tid, "사진", "--attach", "memo.md"])
+        self.run_cli(cli.engine_main, ["ticket", "note", self.dir, self.tid, "사진", "--attach", "memo.md"])
         x = self.e.store.thread(self.tid)[-1]
         self.assertEqual((x["author"], x["text"], x["attachments"][0]["name"]), ("@outer", "사진", "memo.md"))
 

@@ -4,20 +4,24 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce init <project> [--layer /]
   taskforce register <project> <module.toml>
   taskforce run <project> [--beat 30]
-  taskforce human <project> [--via 이름 --user 누구] <명령> …            # 사람 창구 — 결과는 JSON, 실패는 종료 1 + stderr {"error"}
-  taskforce human <project> send <text|-> [--title T] [--refs T-..] [--priority P2] [--attach 파일]   # 사람 → Leader directive(text = 마크다운 본문)
-  taskforce human <project> inbox                                       # 최상위 @up이 사람에게 온 것
-  taskforce human <project> board · summary                             # 대시보드 /api/board · /api/summary와 같은 JSON
-  taskforce human <project> cancel <id> [reason]                        # 내가 보낸 지시 취소(doing이면 취소 요청)
-  taskforce human <project> pause|resume <id> [--reason ..]             # 티켓(과 하위 티켓) 멈추기·다시 진행 — issue #384
-  taskforce human <project> edit <id> [--title T] [--body MD|--body-file F] [--data JSON] [--priority P1]   # 멈춘·todo 티켓 고치기
-  taskforce human <project> answer <id> <result> [--drop] [--attach 파일]  # 결정·보고 처리 → 기다리던 블로커가 풀림
-  taskforce human <project> show <id>
-  taskforce human <project> attachment <sha256:…>                       # 첨부의 name·size·mime·path(읽기 전용 원본)
-  taskforce human <project> note <id> <text> [--attach 파일]            # 티켓 진행 스레드에 글 이어 쓰기(첨부는 그 글에)
-  taskforce human <project> apply [file]                                # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
-  taskforce human <project> module <module>                             # 홈·실행 설정·종류별 모델·시스템 프롬프트 전문(실행 때와 같음)
-  taskforce human <project> set-model <module> <model|"">               # agent.toml 맨 위 model 바꾸기("" = 기본) — 다음 실행부터
+  티켓·모듈 명령은 대상 기준(issue #387) — 행위자는 바깥(@outer). 결과는 JSON, 실패는 종료 1 + stderr {"error"}.
+  옵션 [--via 이름 --user 누구]는 거친 창구 기록용(issue #79). 옛 `human <project> <명령>`·`pause|resume <project> <module>`은
+  새 명령의 별칭(stderr에 새 이름을 알림) — tf가 2버전 오른 뒤 없앤다.
+  taskforce ticket send <project> <text|-> [--title T] [--refs T-..] [--priority P2] [--attach 파일]   # 바깥 → Leader directive(text = 마크다운 본문)
+  taskforce ticket inbox <project>                                      # 최상위 @up이 바깥에 보낸 것
+  taskforce ticket board|summary <project>                              # 대시보드 /api/board · /api/summary와 같은 JSON
+  taskforce ticket list <project> [--to /M] [--status ..] [--before 커서] [--limit 20]   # 티켓 페이지 목록
+  taskforce ticket cancel <project> <id> [reason]                       # 내가 보낸 지시 취소(doing이면 취소 요청)
+  taskforce ticket pause|resume <project> <id> [--reason ..]            # 티켓(과 하위 티켓) 멈추기·다시 진행 — issue #384
+  taskforce ticket edit <project> <id> [--title T] [--body MD|--body-file F] [--data JSON] [--priority P1]   # 멈춘·todo 티켓 고치기
+  taskforce ticket answer <project> <id> <result> [--drop] [--attach 파일]  # 결정·보고 처리 → 기다리던 블로커가 풀림
+  taskforce ticket show <project> <id>
+  taskforce ticket attachment <project> <sha256:…>                      # 첨부의 name·size·mime·path(읽기 전용 원본)
+  taskforce ticket note <project> <id> <text> [--attach 파일]           # 티켓 진행 스레드에 글 이어 쓰기(첨부는 그 글에)
+  taskforce ticket apply <project> [file]                               # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
+  taskforce module show <project> <module>                              # 홈·실행 설정·종류별 모델·시스템 프롬프트 전문(실행 때와 같음)
+  taskforce module set-model <project> <module> <model|"">              # agent.toml 맨 위 model 바꾸기("" = 기본) — 다음 실행부터
+  taskforce module pause|resume <project> <module> [--reason ..]        # 모듈 멈추기·다시 켜기(결과 JSON, 거절은 종료 2)
   taskforce dashboard <project> [--port 8787] [--base-path /x] [--allow-host H]   # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
   taskforce hub [--config F] serve [--port 8700] [--host H] · add <이름> --url U · remove <이름> · list · passwd · cf-email add|remove <메일>
   taskforce status <project>
@@ -25,7 +29,6 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce watch <project> [--on 접두어 …] [--since-seq N]           # 엔진 사건을 한 줄(JSON)씩 계속 출력 — 순번으로 이어 받기
   taskforce logs <project> <R-…> [--stream out|err]                    # 실행 로그 전문(stdout·stderr)
   taskforce housekeep <project>                                     # 보존 정리·tickets.db 사본을 지금 바로
-  taskforce pause <project> <module> [--reason ..] · taskforce resume <project> <module>   # 모듈 멈추기·다시 켜기
   taskforce restart <project> [--reason ..]                             # 도는 실행이 끝나면 엔진이 스스로 다시 뜸
   taskforce upgrade <project> [--check]                                 # tf 새 버전 확인(할 것이 있으면 종료 3) / 다시 설치·확인·재시작
   taskforce rules <project> [module]                                    # 그 모듈 기준으로 쌓은 규칙(위가 우선)
@@ -92,7 +95,32 @@ def watch(engine, on=None, since_seq=None, out=None, until=None, poll=1.0):
         cur = r["seq"]
 
 
+HUMAN_ALIAS = {"tickets": ("ticket", "list"), "module": ("module", "show"), "set-model": ("module", "set-model")}
+
+
+def old_alias(argv):
+    """옛 명령을 새 명령으로 바꾼다(issue #387) — `human <project> [--via X --user Y] <명령> …` → `ticket <명령> <project> …`,
+    `pause|resume <project> <module>` → `module pause|resume …`. 바꿨으면 stderr에 새 이름을 알린다. tf 2버전 뒤 없앤다."""
+    if argv[:1] in (["pause"], ["resume"]):
+        new = ["module"] + argv
+    elif argv[:1] == ["human"] and len(argv) > 1:
+        rest, opts = argv[2:], []
+        while rest and rest[0].startswith(("--via", "--user")):
+            n = 1 if "=" in rest[0] else 2
+            opts, rest = opts + rest[:n], rest[n:]
+        if not rest:
+            return argv
+        noun, verb = HUMAN_ALIAS.get(rest[0], ("ticket", rest[0]))
+        new = [noun, verb, argv[1]] + opts + rest[1:]
+    else:
+        return argv
+    print(f"알림: 옛 명령이에요 — 앞으로는 `taskforce {' '.join(new[:2])} …`를 쓰세요(옛 이름은 tf 2버전 뒤 없어져요)",
+          file=sys.stderr)
+    return new
+
+
 def engine_main(argv=None):
+    argv = old_alias(list(sys.argv[1:] if argv is None else argv))
     ap = argparse.ArgumentParser(prog="taskforce", description="taskforce 엔진")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("init"); p.add_argument("project"); p.add_argument("--layer", default="/")
@@ -107,8 +135,6 @@ def engine_main(argv=None):
     p = sub.add_parser("housekeep"); p.add_argument("project")
     p = sub.add_parser("logs"); p.add_argument("project"); p.add_argument("run")
     p.add_argument("--stream", choices=("out", "err"), default=None)
-    for n in ("pause", "resume"):
-        p = sub.add_parser(n); p.add_argument("project"); p.add_argument("module"); p.add_argument("--reason", default="")
     p = sub.add_parser("restart"); p.add_argument("project"); p.add_argument("--reason", default="")
     p = sub.add_parser("upgrade"); p.add_argument("project"); p.add_argument("--check", action="store_true")
     p = sub.add_parser("rules"); p.add_argument("project"); p.add_argument("module", nargs="?")
@@ -126,30 +152,34 @@ def engine_main(argv=None):
     hb.add_parser("list")
     hb.add_parser("passwd").add_argument("--stdin", action="store_true")
     q = hb.add_parser("cf-email"); q.add_argument("op", choices=("add", "remove")); q.add_argument("email")
-    p = sub.add_parser("human"); p.add_argument("project")
-    p.add_argument("--via", default=None); p.add_argument("--user", default="")  # 거친 창구·누가(issue #79)
-    hs = p.add_subparsers(dest="hcmd", required=True)
-    q = hs.add_parser("send"); q.add_argument("text"); q.add_argument("--refs", default=""); q.add_argument("--priority")
+    def verb(sp, name):  # 대상 기준 명령(issue #387): <대상> <동작> <project> … [--via 이름 --user 누구]
+        q = sp.add_parser(name); q.add_argument("project")
+        q.add_argument("--via", default=None); q.add_argument("--user", default="")  # 거친 창구·누가(issue #79)
+        return q
+    ts = sub.add_parser("ticket").add_subparsers(dest="hcmd", required=True)
+    q = verb(ts, "send"); q.add_argument("text"); q.add_argument("--refs", default=""); q.add_argument("--priority")
     q.add_argument("--title")  # 한 줄 요약(없으면 text 첫 줄) — issue #105
     q.add_argument("--attach", action="append", default=[], help=ATTACH)  # issue #143
-    hs.add_parser("inbox")
-    hs.add_parser("board")
-    hs.add_parser("summary")
-    q = hs.add_parser("tickets"); q.add_argument("--to"); q.add_argument("--before")  # 페이지 목록(issue #87)
+    for n in ("inbox", "board", "summary"):
+        verb(ts, n)
+    q = verb(ts, "list"); q.add_argument("--to"); q.add_argument("--before")  # 페이지 목록(issue #87)
     q.add_argument("--status", nargs="+", action="extend"); q.add_argument("--limit", type=int, default=20)
-    q = hs.add_parser("cancel"); q.add_argument("id"); q.add_argument("reason", nargs="?", default="")
-    for n in ("pause", "resume"):  # 티켓 멈추기·다시 진행(issue #384) — 모듈은 taskforce pause <project> <module>
-        q = hs.add_parser(n); q.add_argument("id"); q.add_argument("--reason", default="")
-    q = hs.add_parser("edit"); q.add_argument("id"); text_args(q); q.add_argument("--priority")
-    q = hs.add_parser("answer"); q.add_argument("id"); q.add_argument("result"); q.add_argument("--drop", action="store_true")
+    q = verb(ts, "cancel"); q.add_argument("id"); q.add_argument("reason", nargs="?", default="")
+    for n in ("pause", "resume"):  # 티켓 멈추기·다시 진행(issue #384)
+        q = verb(ts, n); q.add_argument("id"); q.add_argument("--reason", default="")
+    q = verb(ts, "edit"); q.add_argument("id"); text_args(q); q.add_argument("--priority")
+    q = verb(ts, "answer"); q.add_argument("id"); q.add_argument("result"); q.add_argument("--drop", action="store_true")
     q.add_argument("--attach", action="append", default=[], help=ATTACH)
-    q = hs.add_parser("show"); q.add_argument("id")
-    q = hs.add_parser("attachment"); q.add_argument("ref")  # 이름·크기·MIME·저장 경로(issue #143)
-    q = hs.add_parser("note"); q.add_argument("id"); q.add_argument("text")
+    verb(ts, "show").add_argument("id")
+    verb(ts, "attachment").add_argument("ref")  # 이름·크기·MIME·저장 경로(issue #143)
+    q = verb(ts, "note"); q.add_argument("id"); q.add_argument("text")
     q.add_argument("--attach", action="append", default=[], help=ATTACH)  # issue #292
-    q = hs.add_parser("apply"); q.add_argument("file", nargs="?", default="-")
-    hs.add_parser("module").add_argument("module")  # 설정·시스템 프롬프트 전문(issue #382)
-    q = hs.add_parser("set-model"); q.add_argument("module"); q.add_argument("model")  # ""면 기본으로(issue #382)
+    verb(ts, "apply").add_argument("file", nargs="?", default="-")
+    ms = sub.add_parser("module").add_subparsers(dest="mcmd", required=True)
+    verb(ms, "show").add_argument("module")  # 설정·시스템 프롬프트 전문(issue #382)
+    q = verb(ms, "set-model"); q.add_argument("module"); q.add_argument("model")  # ""면 기본으로(issue #382)
+    for n in ("pause", "resume"):
+        q = verb(ms, n); q.add_argument("module"); q.add_argument("--reason", default="")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "init":
@@ -170,8 +200,8 @@ def engine_main(argv=None):
                       + (" · 앞부분 잘림" if r["truncated"] else ""))
                 print("## stdout\n" + r["stdout"].rstrip("\n"))
                 print("## stderr\n" + r["stderr"].rstrip("\n"))
-        elif a.cmd in ("pause", "resume"):
-            _print(getattr(Engine(a.project), a.cmd)("@outer", a.module, a.reason))
+        elif a.cmd == "module" and a.mcmd in ("pause", "resume"):
+            _print(getattr(Engine(a.project), a.mcmd)("@outer", a.module, a.reason))
         elif a.cmd == "restart":
             _print(Engine(a.project).request_restart("@outer", a.reason))
         elif a.cmd == "upgrade":
@@ -228,16 +258,16 @@ def engine_main(argv=None):
                 _print(rows)
         elif a.cmd == "hub":
             return hub_main(a)
-        elif a.cmd == "human":
-            return human_main(a)
+        elif a.cmd in ("ticket", "module"):
+            return ticket_main(a)
     except TFError as ex:
         print(f"거절: {ex}", file=sys.stderr)
         return 2
     return 0
 
 
-def human_main(a):
-    """taskforce human — 사람 창구. 다른 프로그램이 부를 수 있게(issue #79) 성공하면 stdout에 JSON 하나,
+def ticket_main(a):
+    """taskforce ticket·module — 바깥(@outer) 창구. 다른 프로그램이 부를 수 있게(issue #79) 성공하면 stdout에 JSON 하나,
     실패하면 종료 코드 1과 stderr에 {"error": "…"}. --via가 있으면 처리한 티켓·관찰 기록에 "<via> 경유"를 남긴다."""
     from . import dashboard
     try:
@@ -257,7 +287,13 @@ def human_main(a):
                     raise TFError(f"첨부 {x!r}: 파일이 없고 sha256:<해시>도 아니에요")
             return out
 
-        if a.hcmd == "send":
+        if a.cmd == "module":
+            if a.mcmd == "show":
+                r = dashboard.module_info(e, a.module.lstrip("/"))
+            else:
+                r = dashboard.set_model(e, a.module.lstrip("/"), a.model, a.user, a.via)
+                via("set-model", r)
+        elif a.hcmd == "send":
             text = sys.stdin.read() if a.text == "-" else a.text
             r = dashboard.act(e, "send", {"text": text, "title": a.title, "priority": a.priority,
                                           "refs": [x for x in a.refs.split(",") if x],
@@ -269,7 +305,7 @@ def human_main(a):
             r = dashboard.board(e)
         elif a.hcmd == "summary":
             r = dashboard.summary(e)
-        elif a.hcmd == "tickets":
+        elif a.hcmd == "list":
             r = dashboard.tickets(e, a.to, a.status, a.before, a.limit)
         elif a.hcmd == "cancel":
             r = dashboard.act(e, "cancel", {"id": a.id, "reason": a.reason})
@@ -292,11 +328,6 @@ def human_main(a):
         elif a.hcmd == "note":
             r = e.note("@outer", a.id, a.text, attach_refs(a.attach))
             via("note", r)
-        elif a.hcmd == "module":
-            r = dashboard.module_info(e, a.module.lstrip("/"))
-        elif a.hcmd == "set-model":
-            r = dashboard.set_model(e, a.module.lstrip("/"), a.model, a.user, a.via)
-            via("set-model", r)
         elif a.hcmd == "apply":
             from .humanboard import apply
             text = sys.stdin.read() if a.file == "-" else open(a.file, encoding="utf-8").read()

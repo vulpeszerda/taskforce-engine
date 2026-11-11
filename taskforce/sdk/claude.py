@@ -320,7 +320,7 @@ def _save_usage(windows):
 
 
 def claude_quota(now=None):
-    """사람 창구(`tf human board`)에 보일 사용량 상태 — 창별 마지막 값과 한도가 풀리는 시각(issue #186).
+    """사람 창구(`taskforce ticket board`)에 보일 사용량 상태 — 창별 마지막 값과 한도가 풀리는 시각(issue #186).
     한도 파일의 seen(에러 원문)은 내보내지 않는다. 둘 다 없으면 None."""
     windows = usage_windows()
     q = quota_left(now)

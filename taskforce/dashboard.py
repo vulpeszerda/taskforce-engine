@@ -11,7 +11,7 @@ inbox 카드는 첫 줄 요약으로 접어 두고, 펼치면 본문을 마크�
     GET  /api/ticket/<id>      티켓 상세(title·body·data·blockers·refs·thread·log, md = body를 그린 HTML)
     GET  /api/attachment/sha256:<해시>  첨부 보기 — HTML은 sandbox로 열고, 나머지는 내려받기(issue #102)
     GET  /api/events?since=N  seq N 다음 사건(없으면 최대 25초 기다림, since가 없으면 지금 위치만)
-    POST /api/answer           {id, choice, note}      사람에게 온 결정·보고에 답하기(human apply와 같은 규칙)
+    POST /api/answer           {id, choice, note}      사람에게 온 결정·보고에 답하기(ticket apply와 같은 규칙)
     POST /api/send             {text, title?, refs, priority}  Leader에게 새 지시(title 없으면 text 첫 줄)
     POST /api/cancel           {id, reason}            내가 보낸 지시 취소
     POST /api/note             {id, text}              티켓 진행 스레드에 글 이어 쓰기(issue #46)
@@ -26,7 +26,7 @@ POST는 X-Taskforce 헤더와 JSON 본문을 요구하고 Host를 확인한다(�
 하위 경로(issue #49): `--base-path /tftf`나 앞단이 주는 `X-Forwarded-Prefix`가 있으면 화면의 API 주소가 그 아래에 붙는다.
 요청 경로는 그 접두어가 붙어 와도(앞단이 그대로 넘김) 떼어 와도(허브) 된다. `--allow-host`로 허용 Host를 더한다.
 허브를 거친 처리(X-Taskforce-Via: hub)는 티켓 진행 스레드와 관찰 기록(human.via_hub)에 "허브 경유"로 남긴다.
-board·summary·act는 명령줄 `taskforce human … board|summary|cancel`(issue #79)도 그대로 쓴다.
+board·summary·act는 명령줄 `taskforce ticket board|summary|cancel …`(issue #79)도 그대로 쓴다.
 """
 import base64
 import json

@@ -1,6 +1,6 @@
 """사람의 답 처리 — 최상위 @up 티켓에 사람(@outer) 이름으로 답한다(OPERATIONS D10, issue #4).
 
-대시보드(dashboard.py, issue #39)의 답하기와 `taskforce human apply`가 같은 규칙(answer)을 쓴다.
+대시보드(dashboard.py, issue #39)의 답하기와 `taskforce ticket apply`가 같은 규칙(answer)을 쓴다.
 apply는 이 형식의 텍스트를 받는다(옛 결정 보드의 '답변 모아 복사'와 같은 형식):
     결정 보드 답변
     - UP-12 | 채택 | 코멘트        (옛 번호 T-000012도 그대로 받는다)
