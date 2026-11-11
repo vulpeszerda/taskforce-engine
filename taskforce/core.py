@@ -1033,7 +1033,8 @@ class Engine:
             seen = self.store.meta_get(f"pack_files:{mid}") or {}
             home = lambda f: self._file_hash(os.path.join(m["root"], f))
             files = [f for f in files if home(f["file"]) != self._file_hash(os.path.join(self.PACKS_DIR, mid, f["file"]))
-                     and not (f["file"] in seen and home(f["file"]) == seen[f["file"]])]
+                     and not (seen and f["file"].split("/")[0] not in self.PACK_FILES_SKIP
+                              and home(f["file"]) == seen.get(f["file"]))]  # 새 파일도 sync가 복사(issue #376)
             if not files:
                 continue
             title = f"/{mid} 코어 팩 파일({', '.join(f['file'] for f in files)})이 바뀜 — 홈에 반영할지 판단"
@@ -1192,8 +1193,9 @@ class Engine:
     def sync_pack_files(self):
         """엔진 시작 때 — 코어 팩에서 바뀐 계약 밖 파일(MODULE.md·skills·스크립트 등)을 팩 그대로 쓰던 홈에 복사한다(issue #317).
         모듈마다 지난번에 본 팩 파일의 해시(meta pack_files:<ID>)와 지금 팩을 비교해, 팩이 바꾼 파일 가운데 홈 파일이
-        지난 팩과 같은 것(모듈이 고치지 않음)만 덮어쓴다. CHARTER.md·schemas/·agent.toml·module.toml, 새로 생기거나 빠진 파일,
-        모듈이 고친 파일은 건드리지 않는다(기존 절차). 처음에는 지금 팩을 기록만 한다. {모듈: [파일]}을 돌려준다."""
+        지난 팩과 같은 것(모듈이 고치지 않음)만 덮어쓴다. 지난 팩에도 홈에도 없던 새 파일도 복사한다(issue #376).
+        CHARTER.md·schemas/·agent.toml·module.toml, 팩에서 빠진 파일, 모듈이 고치거나 지운 파일은 건드리지 않는다(기존 절차).
+        처음에는 지금 팩을 기록만 한다. {모듈: [파일]}을 돌려준다."""
         applied = {}
         for m in self.store.modules():
             mid, src = m["id"], os.path.join(self.PACKS_DIR, m["id"])
@@ -1207,9 +1209,10 @@ class Engine:
                 self.store.meta_set(f"pack_files:{mid}", now)
             if base is None:
                 continue
-            files = sorted(f for f, h in now.items() if base.get(f) not in (None, h)
-                           and self._file_hash(os.path.join(m["root"], f)) == base[f])
+            files = sorted(f for f, h in now.items() if base.get(f) != h
+                           and self._file_hash(os.path.join(m["root"], f)) == base.get(f))  # 새 파일: 둘 다 None
             for f in files:
+                os.makedirs(os.path.dirname(os.path.join(m["root"], f)), exist_ok=True)
                 shutil.copy2(os.path.join(src, f), os.path.join(m["root"], f))
             if files:
                 self.event("module.pack_files_updated", module=mid, by="@engine", files=files)
@@ -1244,7 +1247,7 @@ class Engine:
         body = ("tf의 코어 팩이 아래 파일을 바꿨고, 모듈 홈의 그 파일은 지난 팩 그대로였어요(모듈이 고치지 않음). "
                 "엔진이 새 팩 내용으로 덮어썼어요 — 홈에 반영하라는 improve는 필요 없어요(issue #317).\n\n"
                 + "".join(f"- /{mid}: {', '.join(fs)}\n" for mid, fs in synced.items())
-                + "\n모듈이 고친 파일, 새로 생긴 파일, CHARTER.md·schemas/·agent.toml·module.toml은 반영하지 않았어요 — 필요하면 기존 절차로 해요.\n")
+                + "\n모듈이 고치거나 지운 파일, CHARTER.md·schemas/·agent.toml·module.toml은 반영하지 않았어요 — 필요하면 기존 절차로 해요.\n")
         return self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
                                 {"module": ", ".join(synced), "reason": title, "kind": "pack_files"}, fyi=True)
 

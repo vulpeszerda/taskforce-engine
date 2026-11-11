@@ -264,15 +264,19 @@ class Contract(unittest.TestCase):
         self.assertEqual(self.e.sync_pack_files(), {})              # 처음에는 지금 팩을 기록만 한다
         self._write(home, "tools/own.py", "mine\n")                  # 모듈이 고친 파일
         os.remove(os.path.join(home, "notes/x.md"))                  # 모듈이 지운 파일
-        for f in ("MODULE.md", "skills/a/SKILL.md", "tools/own.py", "CHARTER.md", "notes/x.md", "tools/new.py"):
+        for f in ("MODULE.md", "skills/a/SKILL.md", "tools/own.py", "CHARTER.md", "notes/x.md", "tools/new.py",
+                  "skills/b/SKILL.md", "schemas/new.json"):
             self._write(pack, f, "new\n")
         with open(os.path.join(pack, "agent.toml"), "a") as f:   # 설정은 pack_settings가 묻는다(issue #314)
             f.write("\n# new\n")
-        self.assertEqual(self.e.sync_pack_files(), {"SG": ["MODULE.md", "skills/a/SKILL.md"]})
+        self.assertEqual(self.e.sync_pack_files(),                  # 완전히 새 파일도 복사한다(issue #376)
+                         {"SG": ["MODULE.md", "skills/a/SKILL.md", "skills/b/SKILL.md", "tools/new.py"]})
         read = lambda f: open(os.path.join(home, f)).read()  # noqa: E731
-        self.assertEqual([read(f) for f in ("MODULE.md", "skills/a/SKILL.md", "tools/own.py", "CHARTER.md")],
-                         ["new\n", "new\n", "mine\n", "old\n"])
-        self.assertFalse(os.path.exists(os.path.join(home, "notes/x.md")) or os.path.exists(os.path.join(home, "tools/new.py")))
+        self.assertEqual([read(f) for f in ("MODULE.md", "skills/a/SKILL.md", "tools/own.py", "CHARTER.md",
+                                            "tools/new.py", "skills/b/SKILL.md")],
+                         ["new\n", "new\n", "mine\n", "old\n", "new\n", "new\n"])
+        self.assertFalse(os.path.exists(os.path.join(home, "notes/x.md")))   # 모듈이 지운 파일은 되살리지 않는다
+        self.assertFalse(os.path.exists(os.path.join(home, "schemas/new.json")))
         self.assertEqual(self.e.sync_pack_files(), {})              # 같은 팩이면 다시 하지 않는다
 
     # --- 설치된 모듈의 코드 갱신(issue #26) ---
