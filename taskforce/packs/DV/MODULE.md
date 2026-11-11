@@ -16,6 +16,7 @@
 - 구현이 크나? 서로 겹치지 않고 따로 구현·테스트할 부분이 여럿(고칠 곳 3곳 이상)일 때만 `Agent` 도구로 나눈다(하위 티켓은 안 만든다).
   작은 수정·한 흐름으로 이어지는 수정·engine-issue·ops는 나누지 않는다. 한 실행에 최대 3개, 각자 작업 폴더를 따로
   (`isolation: "worktree"`) 쓰게 하고, 합치기·테스트·PR은 내가 마지막에 한 번만 한다. Workflow 도구는 쓰지 않는다(사람 허락이 필요해 무인에 안 맞음).
+  받은 티켓이 따로 머지될 PR 여럿이나 다른 승인 경로를 담고 있으면 한 티켓으로 이어 가지 않는다 — 나눌 경계를 적어 /Leader에 decision으로 돌려보낸다.
 
 ## 받는 종류별로
 - **build** · **ops** action = install · update_contract · update_charter · uninstall → 스킬 **module-registration**.
