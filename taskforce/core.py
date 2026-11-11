@@ -581,6 +581,24 @@ class Engine:
             if b.get("kind") == "charter_drift" and b.get("module") == mid:
                 self.cancel("@engine", r["id"], "R&R 등록본이 반영됨" + (f"(승인 티켓 {approval})" if approval else ""))
 
+    def _check_up_charter(self, data):
+        """@up decision의 data.module 중 홈 CHARTER.md가 등록본과 다른 모듈이 있는데 data.charter가 없으면 보낼 때 거절한다
+        (issue #377) — 사람이 승인한 뒤 update_charter에서야 거절돼 다시 묻던 일을 막는다.
+        R&R이 그대로인 모듈(계약·설치·삭제 승인)은 data.charter 없이 그대로 보낸다."""
+        data = data if isinstance(data, dict) else {}
+        got, want = data.get("module"), data.get("charter")
+        if isinstance(want, str) and want.strip():
+            return
+        mods = [m.strip() for m in got.split(",")] if isinstance(got, str) else got if isinstance(got, list) else []
+        for mid in (str(m).strip().lstrip("/") for m in mods):
+            m = self.store.module(mid) if mid else None
+            if not m:
+                continue
+            home = self._read(os.path.join(m["root"], self.CHARTER))
+            if home and home != (self.store.meta_get(f"charter:{mid}") or {}).get("text", ""):
+                raise TFError(f"{mid}의 홈 CHARTER.md가 등록본과 달라요 — R&R 변경 승인이면 data.charter"
+                              f"(tf charter {mid}의 home_hash 앞 12자, 지금 {self._hash(home)[:12]})를 넣어 보내세요")
+
     def _check_charter_approval(self, approval, mid, text):
         """R&R 변경 승인: 그 층 Leader가 done 한 decision(data.module, data.charter). Leader 자신의 R&R은 사람 승인.
         data.charter는 승인한 CHARTER.md 전문 또는 sha256 앞 12자 이상 — 승인한 것과 다른 내용이 반영되지 않게."""
@@ -1763,6 +1781,8 @@ class Engine:
                     if at["status"] != "done":
                         raise TFError(f"승인 티켓 {at['id']}가 {at['status']} 상태예요 — "
                                       f"decision을 done 한 뒤 {data['action']} ops를 보내세요")
+                if not _trusted and kind == "decision" and to_addr == "@up":
+                    self._check_up_charter(data)
             except TFError as e:
                 self.event("ticket.rejected", **{"from": actor, "to": to, "kind": kind, "reason": str(e)})
                 raise
