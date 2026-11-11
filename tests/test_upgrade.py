@@ -117,16 +117,37 @@ class Upgrade(unittest.TestCase):
     def test_base_only_upgrade_asks_about_changed_settings(self):  # issue #314 — 다시 설치 없이 base만 옮길 때도
         self.e.install("Leader")
         self.e.install("DV")
+        with open(os.path.join(self.e.store.module("DV")["root"], "agent.toml"), "a", encoding="utf-8") as f:
+            f.write("\n# 홈만 고침\n")  # 홈 ≠ 새 팩 — 묻는다
         self.e.upgrade_check("/DV")
         self.inst["commit"] = self.head = NEW
-        cmp = {"commits": [], "packs": {"DV": ["agent.toml"]}, "migrations": [],
-               "settings": {"DV": [{"file": "agent.toml", "patch": "+" + "x" * 5000}]}}
+        cmp = {"commits": [], "packs": {"DV": ["agent.toml", "MODULE.md"], "Leader": ["MODULE.md"]}, "migrations": [],
+               "settings": {"DV": [{"file": "agent.toml", "patch": "+" + "x" * 5000}, {"file": "MODULE.md", "patch": "+y"}],
+                            "Leader": [{"file": "MODULE.md", "patch": "+z"}]}}
         with mock.patch.object(upgrade, "compare", lambda url, base, head: dict(cmp)):
             u = self.e.upgrade("/DV")
-        self.assertEqual(len(u["settings_tickets"]), 1)
+        self.assertEqual(len(u["settings_tickets"]), 1)  # 홈이 이미 새 팩과 같은 파일·모듈은 묻지 않는다(issue #368)
         t = self.e.store.ticket(u["settings_tickets"][0])
         self.assertEqual((t["to_addr"], json.loads(t["data"])["kind"]), ("/Leader", "pack_settings"))
+        self.assertEqual(json.loads(t["data"])["files"], ["agent.toml"])
         self.assertIn("… (줄임)", t["body"])
+
+    def test_pack_file_ticket_skips_files_sync_will_copy(self):  # issue #368 — 홈 = 지난번 본 팩이면 다음 시작 때 복사된다
+        self.e.install("Leader")
+        self.e.install("DV")
+        root = self.e.store.module("DV")["root"]
+        for name, text in (("MODULE.md", "옛 팩 그대로\n"), ("RULES.md", "홈이 고침\n")):
+            with open(os.path.join(root, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        with self.e.store.tx():
+            self.e.store.meta_set("pack_files:DV", {"MODULE.md": self.e._file_hash(os.path.join(root, "MODULE.md")),
+                                                    "RULES.md": "옛 해시"})
+        sent = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "MODULE.md", "patch": "+a"},
+                                                               {"file": "RULES.md", "patch": "+b"}]})
+        self.assertEqual(len(sent), 1)
+        t = self.e.store.ticket(sent[0])
+        self.assertEqual(json.loads(t["data"])["files"], ["RULES.md"])
+        self.assertIn("/DV 코어 팩 파일(RULES.md)", t["title"])
 
     def test_upgrade_reinstalls_verifies_and_restarts(self):
         self.head = NEW
@@ -438,6 +459,8 @@ class AutoUpgrade(unittest.TestCase):
         self.e.install("Leader")
         self.e.install("DV")
         agent = os.path.join(self.e.store.module("DV")["root"], "agent.toml")
+        with open(agent, "a", encoding="utf-8") as f:
+            f.write("\n# 홈만 고침\n")  # 홈 ≠ 새 팩(issue #368)
         with open(agent, encoding="utf-8") as f:
             before = f.read()
         patch = '@@ -1,2 +1,4 @@\n+[gates]\n+ops = "tools/x.py"'
@@ -450,7 +473,7 @@ class AutoUpgrade(unittest.TestCase):
         e2.upgrade_started()
         t = self.settings_tickets(e2)
         self.assertEqual(len(t), 1)  # ST는 설치되지 않았다
-        self.assertIn("/DV 코어 팩 설정(agent.toml)", t[0]["title"])
+        self.assertIn("/DV 코어 팩 파일(agent.toml)", t[0]["title"])
         self.assertIn(patch, t[0]["body"])
         self.assertEqual(json.loads(t[0]["data"])["module"], "DV")
         with open(agent, encoding="utf-8") as f:

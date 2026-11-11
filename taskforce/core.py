@@ -1008,21 +1008,29 @@ class Engine:
     PATCH_MAX = 3000  # 티켓 본문에 싣는 파일 하나의 차이 글자 수
 
     def _pack_settings_tickets(self, base, to, settings):
-        """base..to 사이 코어 팩의 설정 파일(agent.toml·module.toml)이 바뀐 설치 모듈마다 Leader에 반영 여부를 묻는
+        """base..to 사이 코어 팩의 파일(CHARTER.md 밖)이 바뀐 설치 모듈마다 Leader에 반영 여부를 묻는
         마이그레이션 incident(data.kind = "pack_settings") 하나(issue #314). 홈은 팩과 따로 간다 — 엔진은 값을 합치거나 덮어쓰지 않는다.
+        홈 파일이 이미 새 팩과 같거나 sync_pack_files가 다음 시작 때 복사할 파일(홈 = 지난번 본 팩)은 묻지 않는다(issue #368).
         보낸 티켓 ID 목록."""
         if not self._mod(self.cfg["leader"]):
             return []
         frm, to, sent = base[:7], to[:7], []
         for mid, files in (settings or {}).items():
-            if not self._mod(f"/{mid}"):
+            m = self._mod(f"/{mid}")
+            if not m:
                 continue
-            title = f"/{mid} 코어 팩 설정({', '.join(f['file'] for f in files)})이 바뀜 — 홈에 반영할지 판단"
+            seen = self.store.meta_get(f"pack_files:{mid}") or {}
+            home = lambda f: self._file_hash(os.path.join(m["root"], f))
+            files = [f for f in files if home(f["file"]) != self._file_hash(os.path.join(self.PACKS_DIR, mid, f["file"]))
+                     and not (f["file"] in seen and home(f["file"]) == seen[f["file"]])]
+            if not files:
+                continue
+            title = f"/{mid} 코어 팩 파일({', '.join(f['file'] for f in files)})이 바뀜 — 홈에 반영할지 판단"
             title = title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
             diffs = "".join(f"### {f['file']}\n```diff\n" + f["patch"][:self.PATCH_MAX]
                             + ("\n… (줄임)" if len(f["patch"]) > self.PATCH_MAX else "") + "\n```\n\n" for f in files)
-            body = (f"tf를 `{frm}`에서 `{to}`로 따라가는 사이 코어 팩 `{mid}`의 설정 파일이 바뀌었어요. /{mid}의 홈은 설치할 때 "
-                    "팩을 복사한 것이고 엔진은 홈 것만 읽어서, 이 변경은 저절로 들어가지 않아요 — 엔진은 홈을 고치지 않았어요.\n\n"
+            body = (f"tf를 `{frm}`에서 `{to}`로 따라가는 사이 코어 팩 `{mid}`의 파일이 바뀌었고, /{mid} 홈의 같은 파일은 새 팩과 달라요. "
+                    f"/{mid}의 홈은 설치할 때 팩을 복사한 것이고 엔진은 홈 것만 읽어서, 이 변경은 저절로 들어가지 않아요 — 엔진은 홈을 고치지 않았어요.\n\n"
                     f"## 할 일\n- 아래 차이를 /{mid} 홈의 같은 파일과 견주어 반영할지 정해요.\n"
                     "- 반영하면 기존 절차로: 모듈이 홈에서 고치고(`[run]`·`[gates]`·도구 등), 계약(받는 종류·secrets)이면 승인 뒤 `update-contract`.\n"
                     "- 홈이 일부러 다르게 둔 값이면 그대로 두고 이유를 남겨요.\n\n"

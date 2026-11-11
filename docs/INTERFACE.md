@@ -99,9 +99,10 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
   incident `data.kind = "pack_files"` 알림). `CHARTER.md`·`schemas/`·설정(`agent.toml`·`module.toml`, issue #314), 새로 생긴 파일, 모듈이 고친 파일은 건드리지 않는다.
 
   **코어 팩의 설정 파일(`agent.toml`·`module.toml`) 변경은 묻기만 한다**(issue #314). 엔진·SDK는 홈의 파일만 읽어서 팩에 새로 생긴
-  `[gates]`·모델·도구는 저절로 들어가지 않는다. `tf engine-upgrade`(주기 업그레이드 포함)가 base를 옮길 때, base 뒤로 설정 파일이 바뀐
-  설치 모듈마다 Leader에 마이그레이션 incident(`data.kind = "pack_settings"`, 차이 포함) 하나를 보낸다. 엔진은 홈을 합치거나 덮어쓰지 않는다
-  — 반영할지는 Leader·모듈이 정하고 기존 절차로 고친다.
+  `[gates]`·모델·도구는 저절로 들어가지 않는다. `tf engine-upgrade`(주기 업그레이드 포함)가 base를 옮길 때, base 뒤로 팩 파일(CHARTER.md 밖 —
+  R&R은 위 승인 절차)이 바뀐 설치 모듈마다 Leader에 마이그레이션 incident(`data.kind = "pack_settings"`, 차이 포함) 하나를 보낸다.
+  홈의 같은 파일이 이미 새 팩과 같거나, 위 자동 복사가 맡을 파일(홈 = 지난번 팩)은 넣지 않고, 남는 파일이 없으면 보내지 않는다(issue #368).
+  엔진은 홈을 합치거나 덮어쓰지 않는다 — 반영할지는 Leader·모듈이 정하고 기존 절차로 고친다.
 
   거절 메시지는 어느 조건이 모자란지와 그 티켓의 실제 값을 적는다(예: `UP-9는 report — 승인 티켓은 decision이어야 해요`). 같은 조건은 `tf <명령> --help`에도 있다.
 
