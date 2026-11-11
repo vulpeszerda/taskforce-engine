@@ -110,7 +110,19 @@ def main():
             last = json.load(f)
     except FileNotFoundError:
         last = {}
-    sigs, mods, conc = signals(win, created, stats, tf("dir"), last)
+    dirs = tf("dir")
+    # 한 주 동안 실행·티켓·모듈이 하나도 없을 리 없다 — 비었으면 입력을 못 읽은 것이니 "새 신호 없음"으로 넘기지 않는다
+    groups = (stats or {}).get("groups") or []
+    if not groups or not sum(g.get("run_min") or 0 for g in groups):
+        print(f"tf observe --stats 결과에 실행 시간이 없음({since} ~ {at}) — 입력을 못 읽었을 수 있다")
+        return 1
+    if not created:
+        print(f"tf observe --type ticket.created 결과가 비었음({at} 앞 {LOOKBACK}) — 입력을 못 읽었을 수 있다")
+        return 1
+    if not dirs:
+        print("tf dir 결과가 비었음 — 입력을 못 읽었을 수 있다")
+        return 1
+    sigs, mods, conc = signals(win, created, stats, dirs, last)
     old = set(last.get("keys") or [])
     new = [s for s in sigs if s["key"] not in old]
     if not new:
