@@ -14,6 +14,8 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce human <project> attachment <sha256:…>                       # 첨부의 name·size·mime·path(읽기 전용 원본)
   taskforce human <project> note <id> <text> [--attach 파일]            # 티켓 진행 스레드에 글 이어 쓰기(첨부는 그 글에)
   taskforce human <project> apply [file]                                # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
+  taskforce human <project> module <module>                             # 홈·실행 설정·종류별 모델·시스템 프롬프트 전문(실행 때와 같음)
+  taskforce human <project> set-model <module> <model|"">               # agent.toml 맨 위 model 바꾸기("" = 기본) — 다음 실행부터
   taskforce dashboard <project> [--port 8787] [--base-path /x] [--allow-host H]   # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
   taskforce hub [--config F] serve [--port 8700] [--host H] · add <이름> --url U · remove <이름> · list · passwd · cf-email add|remove <메일>
   taskforce status <project>
@@ -140,6 +142,8 @@ def engine_main(argv=None):
     q = hs.add_parser("note"); q.add_argument("id"); q.add_argument("text")
     q.add_argument("--attach", action="append", default=[], help=ATTACH)  # issue #292
     q = hs.add_parser("apply"); q.add_argument("file", nargs="?", default="-")
+    hs.add_parser("module").add_argument("module")  # 설정·시스템 프롬프트 전문(issue #382)
+    q = hs.add_parser("set-model"); q.add_argument("module"); q.add_argument("model")  # ""면 기본으로(issue #382)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "init":
@@ -276,6 +280,11 @@ def human_main(a):
         elif a.hcmd == "note":
             r = e.note("@outer", a.id, a.text, attach_refs(a.attach))
             via("note", r)
+        elif a.hcmd == "module":
+            r = dashboard.module_info(e, a.module.lstrip("/"))
+        elif a.hcmd == "set-model":
+            r = dashboard.set_model(e, a.module.lstrip("/"), a.model, a.user, a.via)
+            via("set-model", r)
         elif a.hcmd == "apply":
             from .humanboard import apply
             text = sys.stdin.read() if a.file == "-" else open(a.file, encoding="utf-8").read()
