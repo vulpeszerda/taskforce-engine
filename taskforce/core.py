@@ -1590,13 +1590,18 @@ class Engine:
                 return tid
 
     def _find_ticket(self, tid):
-        """저장 ID 또는(점이 없으면) 지금 인스턴스 접두어를 붙인 줄임도 받는다(issue #326). 없으면 None."""
+        """저장 ID 또는(점이 없으면) 지금 인스턴스 접두어를 붙인 줄임도 받는다(issue #326).
+        접두어 전에 만든 옛 ID는 지금 인스턴스 접두어를 붙여 와도 찾는다(issue #366). 없으면 None."""
         if not isinstance(tid, str):
             return None
         t = self.store.ticket(tid)
-        if t or "." in tid:
+        if t:
             return t
-        return self.store.ticket(f"{nodes.my_instance(self)}.{tid}")
+        inst = nodes.my_instance(self)
+        if "." not in tid:
+            return self.store.ticket(f"{inst}.{tid}")
+        head, local = tid.split(".", 1)
+        return self.store.ticket(local) if head == inst and "." not in local else None
 
     def _need_ticket(self, tid):
         t = self._find_ticket(tid)
