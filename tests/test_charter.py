@@ -172,6 +172,21 @@ class Guard(Base):
         self.e.send("/Leader", "/DV", "ops", {"action": "update_charter", "target": "ST", "approval": d})
         self.assertEqual(len([x for x in self.e.queue("/DV") if x["kind"] == "ops"]), 1)
 
+    def test_up_decision_needs_charter_when_home_differs(self):
+        """@up decision의 data.module 중 홈 R&R이 등록본과 다르면 data.charter 없이는 보낼 때 거절한다(issue #377).
+        R&R이 그대로인 모듈(계약·삭제 승인)과 @up이 아닌 decision은 그대로 보낸다."""
+        self.e.send("/Leader", "@up", "decision", {"question": "삭제", "module": "ST"})
+        new = "미션: 층을 이끈다."
+        write(self.e.home("Leader"), "CHARTER.md", new)
+        for mod in ("Leader", "/Leader", "ST, Leader", ["ST", "Leader"]):
+            with self.assertRaisesRegex(TFError, "data.charter.*" + h12(new)):
+                self.e.send("/Leader", "@up", "decision", {"question": "R&R 변경", "module": mod})
+        self.assertEqual(self.events("ticket.rejected")[-1]["to"], "@up")
+        self.e.send("/Leader", "@up", "decision", {"question": "R&R 변경", "module": "Leader", "charter": h12(new)})
+        self.e.send("/Leader", "@up", "decision", {"question": "질문"})
+        write(self.home, "CHARTER.md", "미션: 무엇이든 한다.")
+        self.e.send("/ST", "/Leader", "decision", {"question": "R&R 변경", "module": "ST"})
+
     def test_done_approval_matching_home_skips_charter_incident(self):
         """승인(done) 뒤 등록 전 틈 — 승인한 해시가 지금 홈과 같으면 헛알림이 아니다. 홈이 또 바뀌면 알린다(issue #296)."""
         new = "미션: 기록과 회상을 맡는다."
