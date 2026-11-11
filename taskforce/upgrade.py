@@ -16,7 +16,7 @@ import time
 from importlib import metadata
 
 PACKS = "taskforce/packs/"
-SETTINGS = ("agent.toml", "module.toml")  # 설치 때 홈에 복사되고 엔진·SDK는 홈 것만 읽는 팩 설정 — 바뀌면 반영할지 묻는다(issue #314)
+SETTINGS = ("agent.toml", "module.toml")  # 설치 때 홈에 복사되고 엔진·SDK는 홈 것만 읽는 팩 설정 — sync_pack_files가 복사하지 않는다(issue #314)
 RETRY_WAIT = 5  # 원격 git을 다시 해 보기 전 기다리는 초
 
 
@@ -65,8 +65,8 @@ def latest(url, ref):
 
 
 def compare(url, base, head):
-    """base..head의 커밋([{sha, title}])과 바뀐 코어 팩 파일({모듈: [파일]}), 그 가운데 설정 파일의 차이
-    (settings = {모듈: [{file, patch}]}, issue #314). GitHub 레포가 아니거나 gh가 안 되면 error."""
+    """base..head의 커밋([{sha, title}])과 바뀐 코어 팩 파일({모듈: [파일]}), 그 가운데 CHARTER.md 밖 파일의 차이
+    (settings = {모듈: [{file, patch}]}, issue #314·#368 — R&R은 charter_drift가 맡는다). GitHub 레포가 아니거나 gh가 안 되면 error."""
     m = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$", url)
     if not m:
         return {"commits": None, "packs": None, "migrations": None, "settings": None,
@@ -80,7 +80,7 @@ def compare(url, base, head):
         if f["filename"].startswith(PACKS):
             mod, _, rest = f["filename"][len(PACKS):].partition("/")
             packs.setdefault(mod, []).append(rest)
-            if rest in SETTINGS:
+            if rest != "CHARTER.md":
                 settings.setdefault(mod, []).append({"file": rest, "patch": f.get("patch") or ""})
     commits = [{"sha": c["sha"][:7], "title": c["commit"]["message"].splitlines()[0]} for c in d.get("commits") or []]
     return {"commits": commits, "packs": packs, "migrations": migrations(d.get("files") or []), "settings": settings}
