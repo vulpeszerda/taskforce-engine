@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import shutil
 import sqlite3
 import sys
 import unittest
@@ -172,6 +173,23 @@ class Upgrade(unittest.TestCase):
         self.assertEqual((sent, applied), ([], {"DV": ["agent.toml"]}))  # 모두 이미 반영 — 알림 없음
         sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "agent.toml", "patch": "+a", "base": None}]})
         self.assertEqual(len(sent), 1)  # 옛 팩을 못 읽었으면 지금처럼 묻는다
+
+    def test_pack_file_ticket_closed_at_claim_if_home_caught_up(self):  # issue #406 — 실행 직전에 다시 본다
+        self.e.install("Leader")
+        self.e.install("DV")
+        root = self.e.store.module("DV")["root"]
+        for name in ("agent.toml", "MODULE.md"):
+            with open(os.path.join(root, name), "a", encoding="utf-8") as f:
+                f.write("\n# 홈만 고침\n")
+        sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "agent.toml", "patch": "+a"}]})
+        sent2, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "MODULE.md", "patch": "+b"}]})
+        # 이행 티켓이 먼저 홈을 고쳐 둠 — agent.toml만 새 팩과 같아짐
+        shutil.copy(os.path.join(self.e.PACKS_DIR, "DV", "agent.toml"), os.path.join(root, "agent.toml"))
+        t = self.e.claim("/Leader")
+        self.assertEqual(t["id"], sent2[0])  # 아직 다른 것은 Leader가 받는다
+        closed = self.e.store.ticket(sent[0])
+        self.assertEqual(closed["status"], "done")
+        self.assertIn("agent.toml", closed["result"])
 
     def test_already_applied_three_way(self):  # issue #399
         self.assertTrue(upgrade.already_applied("h\na\nB\n", "a\nb\n", "a\nB\n"))

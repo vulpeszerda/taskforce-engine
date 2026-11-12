@@ -2093,8 +2093,27 @@ class Engine:
         """next + take를 한 번에(issue #52) — 같은 모듈의 실행 여럿이 동시에 불러도 한 티켓은 한 실행만 쥔다.
         꺼낼 것이 없으면 None."""
         with self.lock:
-            t = self.next(actor)
+            while (t := self.next(actor)) and self._pack_settings_settled(t):
+                with self.store.tx() as db:  # 실행 직전에 홈이 이미 새 팩과 같다 — claude 없이 닫는다(issue #406)
+                    self._close(db, t, "done", "홈이 이미 새 팩과 같아요 — 꺼내기 직전에 엔진이 확인하고 닫았어요"
+                                f"({', '.join(self._ticket_data(t)['files'])})", "@engine")
+                self._changed()
             return self.take(actor, t["id"], run_id=run_id) if t else None
+
+    @staticmethod
+    def _ticket_data(t):
+        d = t.get("data")
+        return (json.loads(d) if isinstance(d, str) else d) or {}
+
+    def _pack_settings_settled(self, t):
+        """팩 차이 incident(data.kind = "pack_settings")가 가리킨 파일이 지금 모두 홈 = 새 팩인가(issue #406).
+        만들 때 보는 확인(#368·#399) 뒤에 같은 업그레이드의 이행 티켓이 홈을 고쳐 두는 경우를 잡는다."""
+        if t["kind"] != "incident" or t["from_addr"] != "@engine":
+            return False
+        d = self._ticket_data(t)
+        m = self._mod(f"/{d.get('module')}") if d.get("kind") == "pack_settings" and d.get("files") else None
+        return bool(m) and all(self._file_hash(os.path.join(m["root"], f)) ==
+                               self._file_hash(os.path.join(self.PACKS_DIR, d["module"], f)) for f in d["files"])
 
     def progress(self, actor, tid, text):
         """지금 하는 일 한 줄(issue #37) — 주인만, doing일 때만. 값마다 log에 progress로 쌓아 이력을 남긴다.
