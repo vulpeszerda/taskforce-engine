@@ -1,0 +1,3 @@
+# 사전 확인 — 지난 성장 점검 뒤 층에 처리된 일이 없으면 claude 없이 끝낸다(issue #397). {packs} = 설치된 tf의 코어 팩 경로(issue #263)
+[gates]
+growth-check = ["python3", "{packs}/AR/tools/growth-gate.py"]

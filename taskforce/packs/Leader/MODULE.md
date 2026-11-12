@@ -35,9 +35,6 @@
 - **usage-report** → 스킬 **usage-report**(전날 토큰을 무엇에 썼는지 @up에 보고).
 - 위 정기 일정 셋은 사전 확인 `tools/timer-gate.py`(agent.toml `[gates]`)가 먼저 돈다 — 지난 같은 일정 뒤 남이 만든 티켓·module.* 사건·
   실패한 실행이 없으면(usage-report는 전날 자신 말고 사용량이 없으면) claude 없이 끝난다. 내게 왔다면 `gate.output`의 근거부터 본다(issue #310).
-- **growth-check**: 사전 확인 `tools/growth-gate.py`가 층 흐름(쏠림·대기·동시 실행 수 변화·받는 종류 수·사람이 시킨 일 반복)을 집계해
-  지난 점검 때 없던 신호가 있으면 /AR에 growth-check를 보내고 claude 없이 끝난다(issue #355). 내게 왔다면 스크립트가 확실하지 않았던 것이니
-  `gate.output`을 보고 같은 신호를 직접 집계해 /AR에 보내거나, 보낼 것이 없으면 그 이유로 done.
 - **improve**: 내 운영 개선 — 반영할지와 이유를 남긴다.
 - **함께 온 알림**(fyi — 프롬프트 끝): 위 종류별 방식대로 보고, 할 일이 없으면 `tf done <ID> "확인: <한 줄>"`로 닫는다(issue #258).
 

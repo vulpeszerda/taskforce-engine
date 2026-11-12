@@ -14,9 +14,10 @@ kind = "design-request"
 schema = "schemas/design-request.json"
 
 [[accepts]]
-kind = "growth-check"
-schema = "schemas/growth-check.json"
-
-[[accepts]]
 kind = "improve"
 schema = "schemas/improve.json"
+
+# 성장 점검 — 매주 층 흐름을 보고 모듈을 늘리거나 나눌 때인지 판단한다(issue #355·#397). 주기는 인스턴스가 정한다.
+[[timers]]
+name = "growth-check"
+cron = "0 10 * * 1"
