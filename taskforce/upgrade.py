@@ -9,9 +9,11 @@
 - verify(): 새 설치본으로 엔진을 열고 board를 읽어 보기(별도 프로세스)
 """
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from importlib import metadata
 
@@ -81,9 +83,36 @@ def compare(url, base, head):
             mod, _, rest = f["filename"][len(PACKS):].partition("/")
             packs.setdefault(mod, []).append(rest)
             if rest != "CHARTER.md":
-                settings.setdefault(mod, []).append({"file": rest, "patch": f.get("patch") or ""})
+                old = "" if f.get("status") == "added" else _file_at(m[1], m[2], f["filename"], base)
+                settings.setdefault(mod, []).append({"file": rest, "patch": f.get("patch") or "", "base": old})
     commits = [{"sha": c["sha"][:7], "title": c["commit"]["message"].splitlines()[0]} for c in d.get("commits") or []]
     return {"commits": commits, "packs": packs, "migrations": migrations(d.get("files") or []), "settings": settings}
+
+
+def _file_at(owner, repo, path, ref):
+    """ref 때 파일 내용 — 옛 팩과 3방향 비교에 쓴다(issue #399). 못 읽으면 None(비교 없이 지금처럼 묻는다)."""
+    try:
+        return _run(["gh", "api", "-H", "Accept: application/vnd.github.raw", f"repos/{owner}/{repo}/contents/{path}?ref={ref}"], 60)
+    except UpgradeError:
+        return None
+
+
+def already_applied(home, base, new):
+    """옛 팩(base) → 새 팩(new) 변경이 이미 홈에 들어 있나 — `git merge-file`이 충돌 없이 끝나고 결과가 홈과 같으면 그렇다(issue #399).
+    어느 쪽이든 없거나(None) git이 안 되면 False(지금처럼 묻는다)."""
+    if home is None or base is None or new is None:
+        return False
+    with tempfile.TemporaryDirectory() as d:
+        paths = []
+        for name, text in (("home", home), ("base", base), ("new", new)):
+            paths.append(os.path.join(d, name))
+            with open(paths[-1], "w", encoding="utf-8") as f:
+                f.write(text)
+        try:
+            r = subprocess.run(["git", "merge-file", "-p", *paths], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    return r.returncode == 0 and r.stdout == home
 
 
 MIGRATIONS = "MIGRATIONS.md"

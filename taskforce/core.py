@@ -864,9 +864,9 @@ class Engine:
         if c["new_version"]:  # engine.upgraded는 새 버전이 뜬 뒤에 남긴다(upgrade_started)
             restart = self.request_restart(actor, reason or f"tf {c['installed'][:7]} → {c['latest'][:7]}")
         else:  # base만 옮긴다 — 팩 설정 변경은 지금 묻는다(issue #314)
-            settings = self._pack_settings_tickets(c["base"], c["latest"], c.get("settings"))
+            settings, applied = self._pack_settings_tickets(c["base"], c["latest"], c.get("settings"))
             self.event("engine.upgraded", by=actor, **{k: c[k] for k in ("installed", "latest", "base", "packs")},
-                       reinstalled=False, settings_tickets=settings)
+                       reinstalled=False, settings_tickets=settings, already_applied=applied)
         return {"from": c["installed"], "to": c["latest"], "reinstalled": c["new_version"], "restart": restart,
                 "commits": c["commits"], "packs": c["packs"], "settings_tickets": settings}
 
@@ -1024,7 +1024,8 @@ class Engine:
         commits = m.get("commits")
         notify = commits is None or m.get("packs") != {} or m.get("migrations") != []
         ticket = self._upgraded_ticket(m, synced or {}) if notify and self._mod(self.cfg["leader"]) else None
-        settings = self._pack_settings_tickets(m.get("base") or m["from"], m["to"], m.get("settings")) if ticket else []
+        settings, applied = (self._pack_settings_tickets(m.get("base") or m["from"], m["to"], m.get("settings"))
+                             if ticket else ([], {}))
         if not ticket:
             self._pack_files_ticket(synced)
         if commits and (ticket or not notify):  # 비교하지 못했으면 base를 두어 upgrade-check가 다시 알리게 한다
@@ -1032,7 +1033,7 @@ class Engine:
                 self.store.meta_set("upgrade:base", m["to"])
         self.event("engine.upgraded", by=m["by"], installed=m["from"], latest=m["to"], packs=m.get("packs"),
                    commits=commits, backup=m.get("backup"), reinstalled=True, notified=bool(ticket), ticket=ticket,
-                   settings_tickets=settings)
+                   settings_tickets=settings, already_applied=applied)
         return m
 
     PATCH_MAX = 3000  # 티켓 본문에 싣는 파일 하나의 차이 글자 수
@@ -1041,10 +1042,11 @@ class Engine:
         """base..to 사이 코어 팩의 파일(CHARTER.md 밖)이 바뀐 설치 모듈마다 Leader에 반영 여부를 묻는
         마이그레이션 incident(data.kind = "pack_settings") 하나(issue #314). 홈은 팩과 따로 간다 — 엔진은 값을 합치거나 덮어쓰지 않는다.
         홈 파일이 이미 새 팩과 같거나 sync_pack_files가 다음 시작 때 복사할 파일(홈 = 지난번 본 팩)은 묻지 않는다(issue #368).
-        보낸 티켓 ID 목록."""
+        옛 팩·홈·새 팩 3방향 비교로 변경이 이미 홈에 들어 있는 파일도 묻지 않는다(issue #399).
+        (보낸 티켓 ID 목록, 이미 반영된 파일 {모듈: [파일]})."""
         if not self._mod(self.cfg["leader"]):
-            return []
-        frm, to, sent = base[:7], to[:7], []
+            return [], {}
+        frm, to, sent, applied = base[:7], to[:7], [], {}
         for mid, files in (settings or {}).items():
             m = self._mod(f"/{mid}")
             if not m:
@@ -1054,6 +1056,12 @@ class Engine:
             files = [f for f in files if home(f["file"]) != self._file_hash(os.path.join(self.PACKS_DIR, mid, f["file"]))
                      and not (seen and f["file"].split("/")[0] not in self.PACK_FILES_SKIP
                               and home(f["file"]) == seen.get(f["file"]))]  # 새 파일도 sync가 복사(issue #376)
+            done = [f["file"] for f in files if upgrade_mod.already_applied(
+                self._read_text(os.path.join(m["root"], f["file"])), f.get("base"),
+                self._read_text(os.path.join(self.PACKS_DIR, mid, f["file"])))]  # 팩 변경이 이미 홈에(issue #399)
+            if done:
+                applied[mid] = done
+                files = [f for f in files if f["file"] not in done]
             if not files:
                 continue
             title = f"/{mid} 코어 팩 파일({', '.join(f['file'] for f in files)})이 바뀜 — 홈에 반영할지 판단"
@@ -1069,7 +1077,15 @@ class Engine:
             sent.append(self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
                                          {"module": mid, "reason": title, "kind": "pack_settings",
                                           "files": [f["file"] for f in files]}))
-        return sent
+        return sent, applied
+
+    @staticmethod
+    def _read_text(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return f.read()
+        except (OSError, UnicodeDecodeError):
+            return None
 
     def _upgraded_ticket(self, m, synced=None):
         commits, packs, todo = m.get("commits"), m.get("packs"), m.get("migrations")
