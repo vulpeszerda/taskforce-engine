@@ -370,8 +370,19 @@ class AuditFindings(Base):
             self.e.get("/DV", t)
         ev = self.e.observe("/AU", type_prefix="ticket.created")
         self.assertTrue(any(x.get("ticket") == t for x in ev))
-        with self.assertRaisesRegex(TFError, "Leader·AU만"):
+        with self.assertRaisesRegex(TFError, "Leader·AU·AR만"):
             self.e.observe("/ST")
+
+    def test_ar_reads_observations_only(self):  # issue #396 — AR은 관찰 기록을 읽기만, 다른 모듈은 그대로 거절
+        t = self.e.send("/Leader", "/ST", "record", {})
+        self.assertTrue(any(x.get("ticket") == t for x in self.e.observe("/AR")))
+        self.assertIn("total", self.e.flow_stats("/AR"))
+        self.assertIn("total", self.e.usage_report("/AR"))
+        for f in (self.e.observe, self.e.flow_stats, self.e.usage_report):
+            with self.assertRaisesRegex(TFError, "Leader·AU·AR만"):
+                f("/DV")
+        with self.assertRaisesRegex(TFError, "Leader·AU만"):
+            self.e.subscribe("/AR", timeout=0)
 
     def test_receiver_can_read_refs(self):  # issue #343
         t = self.e.send("/Leader", "/ST", "record", {})

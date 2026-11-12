@@ -90,9 +90,9 @@ class Service:
             return self.e.charter(args.get("module") or actor.lstrip("/"))
         if op == "update_charter":
             return self.e.update_charter(actor, args["module"], args.get("approval"))
-        if op == "flow":  # 흐름 지표(issue #179) — Leader·AU만
+        if op == "flow":  # 흐름 지표(issue #179) — Leader·AU·AR만
             return self.e.flow_stats(actor, args.get("since"), args.get("until"))
-        if op == "usage":  # 티켓별 사용량(issue #255) — Leader·AU만
+        if op == "usage":  # 티켓별 사용량(issue #255) — Leader·AU·AR만
             return self.e.usage_report(actor, args.get("since"), args.get("until"), args.get("limit", 200))
         if op == "observe":
             return self.e.observe(actor, args.get("since"), args.get("limit", 200), args.get("type"))

@@ -63,7 +63,7 @@ TF_GUIDE = """
   같은 일을 같은 순서로 두 번째 처리하게 되면 agent.toml `[gates]`(종료 코드 0이면 claude 없이 끝남)나
   스크립트 모듈(`[run] command`)로 만든다. 한 번뿐인 일은 만들지 않는다. 만들었으면 무엇을·어느 파일로 결과에 적는다.
 - 모듈 목록과 받는 종류: tf dir · 너에게 적용되는 규칙(이미 위에 넣어 줌): tf rules
-- (Leader·AU) 관찰 기록: tf observe [--since ISO시각] [--type 접두어] · 흐름 지표: tf observe --stats · 티켓 열람: tf show <id>
+- (Leader·AU·AR) 관찰 기록: tf observe [--since 시각] [--type 접두어] · 흐름 지표: tf observe --stats · 티켓 열람: tf show <id>
 - 판단이 위임 범위를 넘으면 Leader에게 decision 티켓을 보낸다.
 - 아래 줄인 것(홈의 계약·R&R 바꾸는 절차, 병렬 점검표, [gates] 형식, 안을 나누는 중첩)의 전문: tf guide
 반드시 이 티켓을 done 하거나 drop 하거나 블로커를 걸고 끝내라.
