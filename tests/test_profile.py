@@ -21,11 +21,13 @@ class ProfileTest(unittest.TestCase):
     def test_default_top_is_full(self):
         e = Engine.init(self.d)
         self.assertEqual(roles(e), ("/Leader", "/AU", "/DV"))
+        self.assertEqual(e.cfg["architect"], "/AR")  # issue #396
 
     def test_default_nested_is_worker(self):
         with mock.patch.dict(os.environ, {"TF_NODE": "x:/M"}):
             e = Engine.init(self.d)
         self.assertEqual(roles(e), (None, None, None))
+        self.assertIsNone(e.cfg["architect"])
         with open(os.path.join(self.d, ".taskforce", "config.toml"), "rb") as f:
             c = tomllib.load(f)
         self.assertEqual((c["leader"], c["parent"]), ("", "x:/M"))

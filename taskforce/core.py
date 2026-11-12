@@ -74,6 +74,7 @@ layer = "/"
 leader = "Leader"
 auditor = "AU"
 registrar = "DV"
+architect = "AR"
 heartbeat = "30s"
 aging = "24h"
 fyi_wait = "6h"           # 알림 티켓(--fyi)만 쌓였을 때 가장 오래된 것이 이만큼 기다리면 한 번 깨운다(issue #258)
@@ -107,10 +108,10 @@ backup_keep = 7           # 남길 사본 수
 
 # init 프로필별 역할 줄(issue #331) — DEFAULT_CONFIG의 full 줄을 worker 줄로 바꿔 쓴다
 PROFILES = {
-    "full": 'leader = "Leader"\nauditor = "AU"\nregistrar = "DV"\n',
+    "full": 'leader = "Leader"\nauditor = "AU"\nregistrar = "DV"\narchitect = "AR"\n',
     "worker": ('# 프로필 worker(issue #331) — 역할이 비었다: 권한은 바깥(@outer)만, 엔진 알림은 보내지 않는다.\n'
                '# LLM 모듈을 더하면 그 ID를 적는다(예: leader = "Leader").\n'
-               'leader = ""\nauditor = ""\nregistrar = ""\n'),
+               'leader = ""\nauditor = ""\nregistrar = ""\narchitect = ""\n'),
 }
 assert PROFILES["full"] in DEFAULT_CONFIG
 
@@ -153,7 +154,7 @@ class Engine:
             "parent": c.get("parent", ""),      # init 때 TF_NODE가 있었으면 그 값(부모 노드 ID)
             # 역할 = 권한을 가진 주소. ""이면 그 역할이 비었다 — 권한은 @outer만, 알림은 보내지 않는다(issue #331)
             **{k: ("/" + c.get(k, d) if c.get(k, d) else None)
-               for k, d in (("leader", "Leader"), ("auditor", "AU"), ("registrar", "DV"))},
+               for k, d in (("leader", "Leader"), ("auditor", "AU"), ("registrar", "DV"), ("architect", "AR"))},
             "heartbeat": mf.parse_duration(c.get("heartbeat", "30s")),
             "aging": mf.parse_duration(c.get("aging", "24h")),
             "fyi_wait": mf.parse_duration(c.get("fyi_wait", "6h")),  # issue #258
@@ -2506,10 +2507,14 @@ class Engine:
                 "ORDER BY t.created_at, t.id", (actor,))]
             return [self.take(actor, tid, run_id=run_id) for tid in ids]
 
+    def _check_observer(self, actor):
+        """관찰 기록(observe·flow_stats·usage_report)을 읽을 수 있는 주소 — Leader·AU·AR(설계 근거로 읽기만, issue #396)·사람."""
+        if actor not in (self.cfg["leader"], self.cfg["auditor"], self.cfg["architect"], "@outer"):
+            raise TFError("관찰 기록은 그 층의 Leader·AU·AR만 볼 수 있어요")
+
     def observe(self, actor, since=None, limit=200, type_prefix=None):
-        """관찰 기록 읽기 — 그 층의 Leader·AU만(INTERFACE 9절). 내용(body·result)은 원래 기록에 없다."""
-        if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
-            raise TFError("관찰 기록은 그 층의 Leader·AU만 볼 수 있어요")
+        """관찰 기록 읽기 — 그 층의 Leader·AU·AR만(INTERFACE 9절). 내용(body·result)은 원래 기록에 없다."""
+        self._check_observer(actor)
         out, since = [], _iso_ts(since, "--since") if since else None
         if not os.path.exists(self.events_path):
             return out
@@ -2536,8 +2541,7 @@ class Engine:
           실행은 처리한 첫 티켓(summary.handled)의 받는 쪽·종류로, 티켓이 없으면 (모듈, None)으로 묶는다.
         · prompt_chars = 모듈별 시스템 프롬프트 글자 수(summary.prompt_chars)의 기간 첫 값·마지막 값 — 홈 글이 자라는지 AU가 본다(issue #205).
         · sizes = 기간과 상관없이 지금의 글 크기(text_sizes, issue #342)."""
-        if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
-            raise TFError("관찰 기록은 그 층의 Leader·AU만 볼 수 있어요")
+        self._check_observer(actor)
         groups, tickets, prompts = {}, {}, {}
 
         def grp(to, kind):
@@ -2643,8 +2647,7 @@ class Engine:
         """티켓별 사용량(issue #255) — 기간(since ≤ at < until) 안에 끝난 실행(run.ended)의 usage를 처리한 첫 티켓
         (summary.handled)별로 합한다. 티켓이 없는 실행은 (모듈, ticket = null)로. 권한은 observe와 같다.
         tickets는 비용이 큰 순서로 limit개, total은 전체 합과 도구별 합(usage.tools)·가장 큰 도구 결과·backend(에이전트 CLI)별 합."""
-        if actor not in (self.cfg["leader"], self.cfg["auditor"], "@outer"):
-            raise TFError("관찰 기록은 그 층의 Leader·AU만 볼 수 있어요")
+        self._check_observer(actor)
 
         def num(v):
             return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0

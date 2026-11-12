@@ -206,7 +206,7 @@ class FlowStats(unittest.TestCase):
         bk = r["total"]["backends"]  # CLI별 합(issue #320) — backend가 없는 옛 요약은 claude
         self.assertEqual({k: (v["runs"], v["cost_usd"]) for k, v in bk.items()}, {"claude": (3, 3.5), "kimi": (1, 0.1)})
         self.assertEqual(len(self.e.usage_report("/AU", since=since, until=until, limit=1)["tickets"]), 1)
-        with self.assertRaisesRegex(TFError, "Leader·AU만"):
+        with self.assertRaisesRegex(TFError, "Leader·AU·AR만"):
             self.e.usage_report("/ST")
 
     def test_window_and_permission(self):
@@ -221,7 +221,7 @@ class FlowStats(unittest.TestCase):
         self.assertEqual(self.e.flow_stats("/Leader", since=since)["total"]["received"], 2)
         open_ = self.e.flow_stats("/Leader")["groups"][0]
         self.assertEqual((open_["open"], open_["wait_min"]["p50"]), (2, None))
-        with self.assertRaisesRegex(TFError, "Leader·AU만"):
+        with self.assertRaisesRegex(TFError, "Leader·AU·AR만"):
             self.e.flow_stats("/ST")
 
     def test_window_compares_time_not_text(self):
