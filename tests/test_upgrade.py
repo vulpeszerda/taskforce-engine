@@ -142,13 +142,42 @@ class Upgrade(unittest.TestCase):
         with self.e.store.tx():
             self.e.store.meta_set("pack_files:DV", {"MODULE.md": self.e._file_hash(os.path.join(root, "MODULE.md")),
                                                     "RULES.md": "옛 해시"})
-        sent = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "MODULE.md", "patch": "+a"},
+        sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "MODULE.md", "patch": "+a"},
                                                                {"file": "RULES.md", "patch": "+b"},
                                                                {"file": "skills/new/SKILL.md", "patch": "+c"}]})  # 새 파일도 sync가 복사(issue #376)
         self.assertEqual(len(sent), 1)
         t = self.e.store.ticket(sent[0])
         self.assertEqual(json.loads(t["data"])["files"], ["RULES.md"])
         self.assertIn("/DV 코어 팩 파일(RULES.md)", t["title"])
+
+    def test_pack_file_ticket_skips_change_already_in_home(self):  # issue #399 — 옛 팩·홈·새 팩 3방향 비교
+        self.e.install("Leader")
+        self.e.install("DV")
+        root = self.e.store.module("DV")["root"]
+        with open(os.path.join(self.e.PACKS_DIR, "DV", "agent.toml"), encoding="utf-8") as f:
+            new = f.read()
+        with open(os.path.join(self.e.PACKS_DIR, "DV", "MODULE.md"), encoding="utf-8") as f:
+            new_md = f.read()
+        with open(os.path.join(root, "agent.toml"), "w", encoding="utf-8") as f:
+            f.write("# 홈만 고친 줄\n\n" + new)  # 팩 변경(마지막 줄)이 들어 있고 홈만 다른 줄도 있다
+        with open(os.path.join(root, "MODULE.md"), "w", encoding="utf-8") as f:
+            f.write(new_md + "\n홈만 다른 끝 줄\n")
+        old = new.rstrip("\n").rsplit("\n", 1)[0] + "\n"  # 옛 팩 = 새 팩에서 마지막 줄을 뺀 것
+        old_md = new_md + "\n팩이 지운 끝 줄\n"  # 홈이 같은 자리를 다르게 — 충돌이라 묻는다
+        sent, applied = self.e._pack_settings_tickets(OLD, NEW, {"DV": [
+            {"file": "agent.toml", "patch": "+a", "base": old}, {"file": "MODULE.md", "patch": "+b", "base": old_md}]})
+        self.assertEqual(applied, {"DV": ["agent.toml"]})
+        self.assertEqual(json.loads(self.e.store.ticket(sent[0])["data"])["files"], ["MODULE.md"])
+        sent, applied = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "agent.toml", "patch": "+a", "base": old}]})
+        self.assertEqual((sent, applied), ([], {"DV": ["agent.toml"]}))  # 모두 이미 반영 — 알림 없음
+        sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "agent.toml", "patch": "+a", "base": None}]})
+        self.assertEqual(len(sent), 1)  # 옛 팩을 못 읽었으면 지금처럼 묻는다
+
+    def test_already_applied_three_way(self):  # issue #399
+        self.assertTrue(upgrade.already_applied("h\na\nB\n", "a\nb\n", "a\nB\n"))
+        self.assertFalse(upgrade.already_applied("h\na\nb\n", "a\nb\n", "a\nB\n"))  # 아직 안 들어감
+        self.assertFalse(upgrade.already_applied("a\nC\n", "a\nb\n", "a\nB\n"))  # 충돌
+        self.assertFalse(upgrade.already_applied(None, "a\n", "b\n"))
 
     def test_upgrade_reinstalls_verifies_and_restarts(self):
         self.head = NEW
