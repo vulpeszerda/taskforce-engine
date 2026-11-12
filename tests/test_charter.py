@@ -187,11 +187,29 @@ class Guard(Base):
         write(self.home, "CHARTER.md", "미션: 무엇이든 한다.")
         self.e.send("/ST", "/Leader", "decision", {"question": "R&R 변경", "module": "ST"})
 
+    def test_any_decision_checks_charter_value(self):
+        """data.charter가 있으면 받는 쪽과 무관하게 보낼 때 본다 — 모듈 하나, 값은 홈 해시(issue #405)."""
+        new = "미션: 기록과 회상을 맡는다."
+        write(self.home, "CHARTER.md", new)
+        for frm, to in (("/ST", "/Leader"), ("/Leader", "@up")):
+            with self.assertRaisesRegex(TFError, "홈 CHARTER.md와 달라요.*" + h12(new)):
+                self.e.send(frm, to, "decision", {"question": "R&R", "module": "ST", "charter": "growth-check(매주)"})
+        with self.assertRaisesRegex(TFError, "모듈마다 decision 하나"):
+            self.e.send("/Leader", "@up", "decision", {"question": "R&R", "module": "ST, Leader", "charter": h12(new)})
+        with self.assertRaisesRegex(TFError, "모듈마다 decision 하나"):
+            self.e.send("/Leader", "@up", "decision", {"question": "R&R", "module": "ST", "charter": {"ST": h12(new)}})
+        with self.assertRaisesRegex(TFError, "sha256 앞 12자"):  # 홈이 등록본과 같은 모듈(팩 승인)은 해시 꼴만
+            self.e.send("/DV", "/Leader", "decision", {"question": "R&R", "module": "DV", "charter": "새 문구"})
+        self.e.send("/ST", "/Leader", "decision", {"question": "R&R", "module": "ST", "charter": h12(new)})
+        self.e.send("/ST", "/Leader", "decision", {"question": "R&R", "module": "/ST", "charter": new})
+        self.e.send("/DV", "/Leader", "decision", {"question": "R&R", "module": "DV", "charter": h12("팩 문구")})
+        self.assertEqual(self.events("ticket.rejected")[-1]["kind"], "decision")
+
     def test_done_approval_matching_home_skips_charter_incident(self):
         """승인(done) 뒤 등록 전 틈 — 승인한 해시가 지금 홈과 같으면 헛알림이 아니다. 홈이 또 바뀌면 알린다(issue #296)."""
         new = "미션: 기록과 회상을 맡는다."
+        self.decision(charter=h12("다른 내용"))  # 홈이 등록본과 같을 때 — 보낼 때는 해시 꼴만 본다(issue #405)
         write(self.home, "CHARTER.md", new)
-        self.decision(charter=h12("다른 내용"))
         self.decision(mid="DV", charter=h12(new))
         self.decision(charter=h12(new))
         self.e.refresh("ST")

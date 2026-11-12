@@ -136,7 +136,9 @@ flowchart TD
 - **R&R 변경 승인**: 그 층 Leader가 done 한 `decision`(또는 `@up`으로 올라간 decision)에 `data.module`과 `data.charter`가 있어야 한다.
   `data.charter` = 승인한 `CHARTER.md` 전문 또는 sha256 앞 12자 이상 — 엔진이 반영할 내용과 같은지 확인한다(승인한 것과 다른 내용이 들어가지 않게).
   **Leader 자신의 R&R은 사람 승인**(`@up`). `@up` decision의 `data.module` 중 홈 `CHARTER.md`가 등록본과 다른 모듈이 있으면
-  `data.charter` 없이는 보낼 때 거절한다 — 사람이 승인한 뒤에야 반영에서 거절되지 않게(issue #377). 반영은 등록 담당이 `update_charter`로, 그러면 엔진이 `module.charter_updated`(누가·승인 티켓·sha256·첫 줄 요약)를 남긴다.
+  `data.charter` 없이는 보낼 때 거절한다 — 사람이 승인한 뒤에야 반영에서 거절되지 않게(issue #377).
+  `data.charter`가 있는 decision은 받는 쪽과 무관하게 보낼 때 본다(issue #405): `data.module`은 모듈 하나(R&R 승인은 모듈마다 decision 하나),
+  값은 그 모듈 홈 `CHARTER.md` 전문 또는 `home_hash` 앞 12자 이상. 홈이 등록본과 같으면(팩 승인 — install·upgrade) sha256 앞 12자 이상 꼴인지만 본다. 반영은 등록 담당이 `update_charter`로, 그러면 엔진이 `module.charter_updated`(누가·승인 티켓·sha256·첫 줄 요약)를 남긴다.
   **Leader는 이 사건을 사람에게 가는 보고(매일 보고 또는 `@up` report)에 반드시 넣는다.**
 - **옛 설치본 옮기기**: `CHARTER.md` 없이 설치된 모듈은 R&R 없이 동작한다. 홈에 `CHARTER.md`를 두면 incident(`first: true`)가 가고,
   Leader 승인 뒤 `update_charter`가 첫 등록을 한다. 팩에 `CHARTER.md`가 생긴 경우 `install --upgrade`도 같은 승인(`data.charter`)으로 등록본을 바꾼다.

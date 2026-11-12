@@ -588,16 +588,37 @@ class Engine:
             if b.get("kind") == "charter_drift" and b.get("module") == mid:
                 self.cancel("@engine", r["id"], "R&R 등록본이 반영됨" + (f"(승인 티켓 {approval})" if approval else ""))
 
-    def _check_up_charter(self, data):
-        """@up decision의 data.module 중 홈 CHARTER.md가 등록본과 다른 모듈이 있는데 data.charter가 없으면 보낼 때 거절한다
-        (issue #377) — 사람이 승인한 뒤 update_charter에서야 거절돼 다시 묻던 일을 막는다.
-        R&R이 그대로인 모듈(계약·설치·삭제 승인)은 data.charter 없이 그대로 보낸다."""
+    def _check_decision_charter(self, data, up):
+        """decision을 보낼 때 R&R 승인(data.charter)이 반영 단계에서 거절될 모양이면 미리 거절한다 — 승인 뒤에야
+        update_charter에서 거절돼 다시 묻던 일을 막는다(issue #377·#405).
+        - data.charter가 있으면(받는 쪽 무관): 모듈은 하나, 값은 그 모듈 홈 CHARTER.md 전문 또는 home_hash 앞 12자 이상.
+          홈이 등록본과 같으면(R&R 변경이 팩에 있음 — install·upgrade) 값이 sha256 앞 12자 이상 꼴인지만 본다.
+        - @up decision에 data.charter가 없으면: data.module 중 홈 CHARTER.md가 등록본과 다른 모듈이 있을 때 거절한다.
+          R&R이 그대로인 모듈(계약·설치·삭제 승인)은 data.charter 없이 그대로 보낸다."""
         data = data if isinstance(data, dict) else {}
         got, want = data.get("module"), data.get("charter")
-        if isinstance(want, str) and want.strip():
-            return
         mods = [m.strip() for m in got.split(",")] if isinstance(got, str) else got if isinstance(got, list) else []
-        for mid in (str(m).strip().lstrip("/") for m in mods):
+        mods = [mid for mid in (str(m).strip().lstrip("/") for m in mods) if mid]
+        if want is not None:
+            if not isinstance(want, str) or not want.strip() or len(mods) != 1:
+                raise TFError("R&R 승인은 모듈마다 decision 하나예요 — data.module에 모듈 하나, data.charter에 "
+                              "그 모듈의 tf charter home_hash(팩이면 --pack의 pack_hash) 앞 12자를 넣어 보내세요")
+            mid, want = mods[0], want.strip()
+            m = self.store.module(mid)
+            home = self._read(os.path.join(m["root"], self.CHARTER)) if m else ""
+            h = self._hash(home) or ""
+            if home and (want == home or (len(want) >= 12 and h.startswith(want.lower()))):
+                return
+            if m and home and home != (self.store.meta_get(f"charter:{mid}") or {}).get("text", ""):
+                raise TFError(f"data.charter가 {mid}의 홈 CHARTER.md와 달라요 — tf charter {mid}의 home_hash 앞 12자"
+                              f"(지금 {h[:12]})를 넣어 보내세요")
+            if not re.fullmatch(r"[0-9a-fA-F]{12,64}", want):
+                raise TFError(f"data.charter는 sha256 앞 12자 이상이어야 해요(받은 값 {want[:30]!r}) — "
+                              f"tf charter {mid}의 home_hash(팩이면 --pack의 pack_hash) 앞 12자를 넣어 보내세요")
+            return
+        if not up:
+            return
+        for mid in mods:
             m = self.store.module(mid) if mid else None
             if not m:
                 continue
@@ -1808,8 +1829,8 @@ class Engine:
                     if at["status"] != "done":
                         raise TFError(f"승인 티켓 {at['id']}가 {at['status']} 상태예요 — "
                                       f"decision을 done 한 뒤 {data['action']} ops를 보내세요")
-                if not _trusted and kind == "decision" and to_addr == "@up":
-                    self._check_up_charter(data)
+                if not _trusted and kind == "decision":
+                    self._check_decision_charter(data, to_addr == "@up")
             except TFError as e:
                 self.event("ticket.rejected", **{"from": actor, "to": to, "kind": kind, "reason": str(e)})
                 raise
