@@ -256,13 +256,14 @@ def _agent_conf(e, mid):
 def module_info(e, mid):
     """사람 창구가 보는 모듈 하나의 설정과 시스템 프롬프트(issue #382) — 실행 때 SDK가 만드는 것과 같다.
     models: 받는 종류별로 실제 쓸 backend·모델(model None = 인스턴스 기본 TF_AGENT_MODEL 또는 CLI 기본).
-    SDK 에이전트 모듈이 아니면(run.command가 다름) agent·models·system_prompt는 None."""
+    model_choices: set-model로 고를 수 있는 값(issue #391) — ""(기본) + backend가 받는 별칭. 엔진이 목록을 모르는 backend면 choices None(아무 이름).
+    SDK 에이전트 모듈이 아니면(run.command가 다름) agent·models·model_choices·system_prompt는 None."""
     from .sdk import agent_module as am
     m, _, conf = _agent_conf(e, mid)
     run = m["manifest"]["run"]
     out = {"module": mid, "home": m["root"], "run": {k: run.get(k) for k in ("command", "mode", "timeout", "concurrency")},
            "accepts": sorted(m["manifest"]["accepts"]), "timers": e.timers(mid), "paused": e.paused(mid),
-           "agent": None, "models": None, "system_prompt": None}
+           "agent": None, "models": None, "model_choices": None, "system_prompt": None}
     if AGENT_MODULE not in run["command"]:
         return out
     p, role = os.path.join(m["root"], "MODULE.md"), ""
@@ -274,7 +275,10 @@ def module_info(e, mid):
         backend = am.backend_for(conf, k)
         models[k] = {"backend": backend, "model": (conf.get("models") or {}).get(k)
                      or (conf.get("model") if backend == conf.get("backend", "claude") else None)}
+    backend = conf.get("backend", "claude")  # set-model이 고치는 맨 위 model의 backend
+    choices = am.MODEL_CHOICES.get(backend)
     return {**out, "agent": conf, "models": models,
+            "model_choices": {"backend": backend, "choices": ["", *choices] if choices else None},
             "system_prompt": am.system_prompt(role, e.rules("/" + mid)["text"])}
 
 

@@ -225,6 +225,7 @@ def gate_command(cmd):
 
 
 BACKENDS = ("claude", "grok", "codex", "opencode", "kimi")
+MODEL_CHOICES = {"claude": ("opus", "sonnet", "haiku")}  # 사람 창구가 고를 모델(issue #391) — claude CLI --model 별칭. 다른 backend는 엔진이 모른다
 TOOL_BACKENDS = ("claude", "opencode")  # allowed_tools(명령 허용 목록)를 옮길 수 있는 backend(issue #320)
 
 

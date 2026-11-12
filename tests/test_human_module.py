@@ -40,8 +40,15 @@ class HumanModule(unittest.TestCase):
         self.assertEqual(r["models"]["report"], {"backend": "claude", "model": "haiku"})
         self.assertEqual(r["system_prompt"], am.system_prompt("# DV 플레이북\n", self.e.rules("/DV")["text"]))
         self.assertIn("일하는 법 (taskforce 모듈)", r["system_prompt"])
+        self.assertEqual(r["model_choices"], {"backend": "claude", "choices": ["", "opus", "sonnet", "haiku"]})
         code, r, _ = self.run_cli("show", "Leader")  # SDK 에이전트 모듈이 아니면 설정만
-        self.assertEqual((code, r["system_prompt"], r["models"]), (0, None, None))
+        self.assertEqual((code, r["system_prompt"], r["models"], r["model_choices"]), (0, None, None, None))
+
+    def test_model_choices_unknown_for_other_backend(self):  # issue #391 — 엔진이 목록을 모르면 None(아무 이름)
+        with open(self.toml, "w") as f:
+            f.write('backend = "grok"\nmodel = "grok-4"\n')
+        code, r, _ = self.run_cli("show", "DV")
+        self.assertEqual((code, r["model_choices"]), (0, {"backend": "grok", "choices": None}))
 
     def test_set_model_rewrites_top_level_only(self):
         seq = self.e.last_seq()
