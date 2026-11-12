@@ -130,6 +130,20 @@ class FlowStats(unittest.TestCase):
         _consume(json.dumps({"type": "result", "result": "ok", "usage": {}}), res)
         self.assertNotIn("models", res.usage)
 
+    def test_claude_permission_denials(self):
+        """허용 목록에 안 맞아 막힌 호출은 명령 원문을 usage.permission_denials에 남긴다(issue #390)."""
+        res = AgentResult()
+        _consume(json.dumps({"type": "result", "result": "ok", "usage": {}, "permission_denials": [
+            {"tool_name": "Bash", "tool_use_id": "a", "tool_input": {"command": "python3 bin/x.py deploy 2>&1 | tail -5"}},
+            {"tool_name": "Read", "tool_use_id": "b", "tool_input": {"file_path": "/srv/other/a.md"}},
+            "junk"]}), res)
+        self.assertEqual(res.usage["permission_denials"], [
+            {"tool": "Bash", "target": "python3 bin/x.py deploy 2>&1 | tail -5"},
+            {"tool": "Read", "target": "/srv/other/a.md"}])
+        res = AgentResult()
+        _consume(json.dumps({"type": "result", "result": "ok", "usage": {}, "permission_denials": []}), res)
+        self.assertNotIn("permission_denials", res.usage)
+
     def test_claude_tool_tally(self):
         """턴별 usage·tool_use·tool_result로 도구별 호출 수와 늘린 입력 토큰, 큰 결과를 센다(issue #255)."""
         res = AgentResult()

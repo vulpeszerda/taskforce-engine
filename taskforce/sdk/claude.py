@@ -530,3 +530,21 @@ def _consume(line, res):
                                    for m, v in mu.items() if isinstance(v, dict)}
         if res.tally and res.tally.tools:
             res.usage.update(res.tally.out())
+        if d := denials(ev.get("permission_denials")):
+            res.usage["permission_denials"] = d
+
+
+DENIALS = 5  # usage.permission_denials에 남길 막힌 호출 수
+
+
+def denials(items):
+    """허용 목록(--allowedTools)에 안 맞아 "requires approval"로 막힌 호출(issue #390). 같은 명령이 한 번은 되고 한 번은
+    막혔다면 대개 글자가 달랐다(`| tail`·`2>&1`·`cd … &&`가 붙음) — 실제 명령 원문을 남겨 run.ended에서 맞대 보게 한다."""
+    out = []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        inp = it.get("tool_input") if isinstance(it.get("tool_input"), dict) else {}
+        target = next((inp[f] for f in ("command", "file_path", "path", "url") if isinstance(inp.get(f), str)), "")
+        out.append({"tool": str(it.get("tool_name") or ""), "target": target[:300]})
+    return out[:DENIALS]
