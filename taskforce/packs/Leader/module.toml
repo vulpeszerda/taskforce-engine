@@ -42,8 +42,3 @@ cron = "0 9 * * *"
 [[timers]]
 name = "usage-report"
 cron = "15 9 * * *"
-
-# 성장 점검 — 층 흐름에 새 신호(쏠림·대기·동시 실행 수 변화 등)가 생기면 /AR에 growth-check로 넘긴다(issue #355). 주기는 인스턴스가 정한다.
-[[timers]]
-name = "growth-check"
-cron = "0 10 * * 1"
