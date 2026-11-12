@@ -73,7 +73,7 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
 
 - **뺀 것**(T-0046 검토, 2026-10-27): `emits`(플랫폼이 안 쓰고 관찰 기록과 중복) · `needs.network`(블랙박스 네트워크 차단은 구현 비용이 커서 1단계 제외, 필요하면 추가) · `timer.subscribe()` API(매니페스트 선언으로 통일).
 - 안쪽 하위 모듈 구성은 매니페스트에 **나타나지 않는다**(블랙박스).
-- **모듈 홈 = 모듈 디렉터리**다 — 매니페스트·코드·역할·작업 파일·안쪽 층이 한곳에 있다(`command`도 홈 기준). 팩(원본 틀)을 설치하면 `.taskforce/homes/<ID>/`에 복사돼 홈이 되고, **홈은 프로젝트 버전 관리 밖**이다 — 모듈 내부의 변화는 홈 안에만 남고, 이력이 필요하면 모듈이 홈에서 자기 git을 쓴다(T-0094).
+- **모듈 홈 = 모듈 디렉터리**다 — 매니페스트·코드·역할·작업 파일·안쪽 층이 한곳에 있다(`command`도 홈 기준). 팩(원본 틀)을 설치하면 `.taskforce/homes/<ID>/`에 복사돼 홈이 되고, 홈 전체는 프로젝트 버전 관리 밖이다(`.gitignore`의 `homes/`, T-0094). 다만 프로젝트 폴더가 git 최상위(인스턴스 레포)면 엔진이 **설정 영역**을 경로를 지정해 자동 커밋한다(issue #403) — 층 `config.toml`·`rules.md`와 각 홈의 `CHARTER.md`·`RULES.md`·`GOALS.md`·`MODULE.md`·`module.toml`·`agent.toml`·`skills/`·`tools/`·`scripts/`·`schemas/`·`knowledge/`. 모듈 실행이 끝나면 작성자 = 그 모듈, 메시지 = 실행·티켓 ID·종류. 실행과 무관한 변경은 5분마다(모듈 실행이 없을 때) 작성자 `@outer`. 업그레이드 시험 직전에도 한 번(`@engine`, DB 사본과 짝). 실행 상태(`notes/`·`work/`·`tickets.db`·`events.jsonl`·`runs/`·`backups/`·`secrets.toml`)는 담지 않고, push하지 않는다. 자기 `.git`이 있는 홈은 담지 못해 건너뛴다(사건 `vcs.home_skipped`). 사건: `vcs.committed`·`vcs.commit_failed`·`vcs.off`(레포가 아님).
 - **매니페스트는 계약과 내부로 나뉜다(T-0094)** — 엔진은 깨울 때마다 홈의 `module.toml`을 다시 읽는다.
   - **내부**(`run`·`timers`·`prefix`): 바로 반영(`prefix`는 새 티켓부터). 모듈이 자기 실행 방식·내부 구조(taskforce 중첩 포함)를 다시 등록 없이 스스로 바꾼다.
   - **계약**(`accepts`·`secrets`·`id`): 등록값을 쓴다. 홈에서 바꾸면 그 층 Leader에 incident가 가고, 승인 후 등록 담당(DV)이 반영한다 —

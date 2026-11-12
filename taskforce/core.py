@@ -24,6 +24,7 @@ from . import nodes
 from .schema import unsupported, validate
 from .sdk import resume as sessions
 from . import upgrade as upgrade_mod
+from . import vcs
 from .store import TITLE_MAX, MigrationError, Store, legacy_text
 from .writing import DEFAULT_RULES
 
@@ -57,6 +58,7 @@ def _calls_tf(command):
         return True
     return first in _SHELLS and any(_TF_IN_SCRIPT.search(x) for x in command[1:])
 UPGRADE_CRON = "*/5 * * * *"  # 자동 업그레이드 기본 주기 — 5분(확인은 git ls-remote 한 번, issue #122·#130)
+VCS_EVERY = 300  # 실행과 무관한 설정 변경(사람 손)을 인스턴스 레포에 담는 주기(issue #403)
 ISSUE_IN_TITLE = re.compile(r"issue #(\d+)")
 
 
@@ -192,6 +194,10 @@ class Engine:
         self._ev_cond = threading.Condition()  # 새 사건이 생기면 기다리던 구독(subscribe)을 깨운다
         self._alarm_seen = {}  # 경보 기준별 창 안 사건 (시각, 티켓, 실패 여부)(issue #341)
         self._alarm_on = set()  # 지금 기준을 넘어 이미 알린 기준 — 벗어나면 빠진다
+        self._vcs_lock = threading.Lock()  # 설정 영역 커밋이 겹치지 않게(issue #403)
+        self._vcs_at = 0
+        self._vcs_warned = set()  # 한 번 알린 것(레포 없음·자기 .git이 있는 홈)
+        self._run_tickets = {}  # 실행 ID → 그 실행이 꺼낸 "티켓 종류" — 커밋 메시지에 싣는다
         self.on_change = None  # 실행기가 깨울 모듈을 알도록(선택)
         self.hooks = None
         try:
@@ -985,11 +991,13 @@ class Engine:
         backup = os.path.join(self.backup_dir, f"pre-upgrade-{m['from'][:7]}-"
                               + time.strftime("%Y%m%d-%H%M%S", time.localtime(self.clock())) + ".db")
         self.store.backup(backup)  # 보존 정리(tickets-*)와 이름이 달라 지워지지 않는다
+        # DB 사본과 같은 시점의 설정 영역 커밋(issue #403) — 시험 중엔 실행이 없어 홈이 바뀌지 않으니 되돌릴 때 이 커밋이 짝이다
+        config = self.vcs_snapshot("@engine", f"@engine: 업그레이드 {m['from'][:7]} → {m['to'][:7]} 직전 설정 영역")
         version = self.store.version()
         err = upgrade_mod.verify(self.project)
         if err is None:
-            self._upgrade_marker({**m, "verified": True, "backup": backup})
-            return {"ok": True, "backup": backup}
+            self._upgrade_marker({**m, "verified": True, "backup": backup, "config_commit": config})
+            return {"ok": True, "backup": backup, "config_commit": config}
         self._upgrade_marker(remove=True)
         restored = self.store.version() != version
         if restored:  # 새 엔진이 DB 스키마를 올렸다 — 이전 엔진은 열지 못하니 사본으로
@@ -1002,8 +1010,9 @@ class Engine:
             self.store = Store(path, self.clock)
         self._upgrade_failed(m["by"], {"installed": m["from"], "latest": m["to"], "url": m["url"]},
                              f"새 버전 시험 실패(엔진 열기·board 읽기): {err}"
-                             + (f" — DB를 사본 {os.path.basename(backup)}으로 되돌림" if restored else ""))
-        return {"ok": False, "reason": err, "db_restored": restored}
+                             + (f" — DB를 사본 {os.path.basename(backup)}으로 되돌림" if restored else "")
+                             + (f" · 같은 시점 설정 영역 = 인스턴스 레포 커밋 {config[:7]}" if config else ""))
+        return {"ok": False, "reason": err, "db_restored": restored, "config_commit": config}
 
     def upgrade_started(self, synced=None):
         """다시 뜬 엔진이 engine.started 뒤에 부른다 — 시험을 통과한 업그레이드면 engine.upgraded(from → to)와
@@ -2054,6 +2063,8 @@ class Engine:
                 db.execute("UPDATE tickets SET status='doing', run_id=?, wake_once=0, started_at=COALESCE(started_at,?), "
                            "updated_at=? WHERE id=?", (run_id, now, now, tid))
                 self.system_note(tid, f"{actor}가 꺼냄(todo → doing)" + (f" — 실행 {run_id} 시작" if run_id else ""))
+            if run_id:
+                self._run_tickets.setdefault(run_id, []).append(f"{tid} {t['kind']}")
             self.event("ticket.transition", ticket=tid, **{"from": "todo", "to": "doing"}, by=actor, run=run_id)
         return self._with_related(self.store.ticket_full(tid))
 
@@ -2879,6 +2890,7 @@ class Engine:
         self.upgrade_tick(now)
         self.housekeep(now)
         self.alarm_tick(now)
+        self.vcs_tick(now)
         if changed:
             self._changed()
 
@@ -2921,6 +2933,59 @@ class Engine:
                       data={"type": "result", "subject": subject, "note": note})
             self.event("alarm.sent", key=list(key), note=note)
         self._alarm_on = set(hits)
+
+    # ------------------------------------------------------------------ 설정 영역 자동 커밋 (issue #403)
+    def vcs_commit(self, author, message):
+        """설정 영역(층 config.toml·rules.md, 홈의 역할·규칙·프롬프트·매니페스트·skills·tools·scripts·schemas·knowledge)에
+        바뀐 것이 있으면 인스턴스 레포에 커밋한다. 레포가 아니면 한 번 알리고 끈다. 실패해도 엔진은 멈추지 않는다 —
+        vcs.commit_failed만 남기고 다음 기회에 다시 담는다. 커밋했으면 {"commit","files"}, 아니면 None."""
+        with self._vcs_lock:
+            if not vcs.is_repo(self.project):
+                if "repo" not in self._vcs_warned:
+                    self._vcs_warned.add("repo")
+                    self.event("vcs.off", reason="프로젝트 폴더가 git 최상위가 아니거나 rebase·merge 중이라 설정 영역을 커밋하지 않아요")
+                return None
+            self._vcs_warned.discard("repo")
+            with self.lock:
+                roots = [r["root"] for r in self.store.db.execute("SELECT root FROM modules")]
+            try:
+                files, skipped = vcs.area(self.project, roots)
+                for home in sorted(set(skipped) - self._vcs_warned):
+                    self._vcs_warned.add(home)
+                    self.event("vcs.home_skipped", home=home, reason="홈에 자기 .git이 있어 인스턴스 레포에 담지 못해요")
+                out = vcs.commit(self.project, files, author, message)
+            except (vcs.VCSError, OSError, subprocess.SubprocessError) as ex:
+                self.event("vcs.commit_failed", by=author, reason=str(ex)[:200])
+                return None
+            if out:
+                self.event("vcs.committed", by=author, **out)
+            return out
+
+    def vcs_snapshot(self, author, message):
+        """지금 설정 영역을 담은 커밋 ID — 바뀐 것이 없으면 HEAD. 레포가 아니거나 실패하면 None."""
+        out = self.vcs_commit(author, message)
+        if out:
+            return out["commit"]
+        try:
+            return vcs.head(self.project) if vcs.is_repo(self.project) else None
+        except (vcs.VCSError, OSError, subprocess.SubprocessError):
+            return None
+
+    def vcs_run_ended(self, rid, mid):
+        """모듈 실행이 끝나면 그 모듈 이름과 실행·티켓 번호로 커밋한다. 같은 때 도는 다른 실행·사람의 변경이 섞일 수 있다."""
+        tickets = self._run_tickets.pop(rid, [])
+        return self.vcs_commit(mid, f"{mid}: 실행 {rid}" + (f" — {', '.join(tickets)}" if tickets else ""))
+
+    def vcs_tick(self, now):
+        """VCS_EVERY마다 실행과 무관한 변경(사람 손)을 @outer로 담는다. 모듈 실행(oneshot)이 돌고 있으면 그 실행 끝에 담기므로 미룬다."""
+        if now - self._vcs_at < VCS_EVERY:
+            return None
+        with self.lock:
+            busy = self.store.db.execute("SELECT 1 FROM runs WHERE status='running' AND mode='oneshot' LIMIT 1").fetchone()
+        if busy:
+            return None
+        self._vcs_at = now
+        return self.vcs_commit("@outer", "@outer: 실행과 무관한 설정 변경")
 
     # ------------------------------------------------------------------ 보존·백업 (OPERATIONS D12)
     def housekeep(self, now=None, force=False):
