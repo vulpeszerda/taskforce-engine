@@ -163,6 +163,9 @@
   도구를 썼으면 `tools`(도구 이름 → `calls`·`added_tokens`, Bash는 명령 첫 단어별 `Bash git`)와 `largest_results`
   (가장 큰 도구 결과 5개: `tool`·`target`(경로·명령 앞 80자)·`chars`)도 남긴다(issue #255). `added_tokens`는 도구 결과가 들어간 뒤
   다음 턴 입력(input + cache_read + cache_creation)이 늘어난 만큼을 그 사이 결과들에 글자 수 비율로 나눈 값이다.
+  허용 목록(`allowed_tools`)에 안 맞아 "requires approval"로 막힌 호출이 있으면 `permission_denials`(앞 5개: `tool`·`target`
+  (명령·경로 앞 300자))도 남긴다(issue #390). 허용 규칙은 명령 글자 전체에 맞춰 보므로 `Bash(python3 x.py:*)`가 있어도
+  `cd … && python3 x.py`·`python3 x.py 2>&1 | tail` 처럼 다른 부분이 붙으면 막힌다 — "같은 명령이 한 번만 막혔다"면 이 원문을 맞대 본다.
   다른 backend는 이 기록을 주지 않아 `tools`가 없다.
 - `model`(선택, issue #194): 그 실행이 실제로 쓴 모델. SDK 러너가 agent.toml `[models]`(받는 종류별) → `model` → `TF_AGENT_MODEL` 순서로 고르고,
   아무것도 없으면 `null`(CLI 기본)이다. `run.ended`의 `summary`에 그대로 남는다.
