@@ -154,6 +154,7 @@ class Runner:
                 summary = None
             del self.procs[rid]
             self._end(rid, p["module"], code, summary, p.get("reason"))
+            self.e.vcs_run_ended(rid, p["module"])  # 실행이 바꾼 설정 영역을 인스턴스 레포에(issue #403)
 
     def _failure(self, rid, summary, reason=None):
         """(실패 종류, 에러 메시지) — 종류는 모듈(SDK)이 실행 요약에 실은 failure를 그대로 옮긴다(엔진은 판단하지 않음).
