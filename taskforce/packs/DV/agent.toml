@@ -9,12 +9,6 @@ allowed_tools = [
 # tools를 주면 이 목록만 보이니 쓰는 도구와 스킬용 Skill도 함께 적는다.
 tools = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Skill", "Agent"]
 
-# 받는 종류별 모델(issue #194·#257) — 읽고 분류해서 다음 일을 정하는 종류만 가벼운 모델로.
-# build·engine-fix(코드 수정)·improve는 무거운 판단이라 CLI 기본 모델 그대로.
-[models]
-engine-issue = "sonnet"   # 문제를 정리해 issue로 올린다
-ops = "sonnet"            # 승인된 반영·라벨 바꾸기·조사를 정해진 절차대로
-
 # 사전 확인 —종료 코드 0(새 버전·넘길 팩 변경 없음)이면 claude를 쓰지 않고 끝낸다(issue #120)
 [gates]
 upgrade-check = ["tf", "engine-upgrade", "--check"]
