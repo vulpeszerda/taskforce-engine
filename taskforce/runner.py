@@ -229,6 +229,7 @@ class Runner:
                             e.system_note(tid, f"실패 {n}회째 — 다시 todo로(2회 실패하면 포기 처리)")
             e.event("run.ended", run=rid, module=mid, exit_code=code, summary=summary,
                     **({"failure": failure, "error": msg[:200]} if code != 0 else {}))
+            self._denied(rid, mid, summary)
             if e.store.module(mid):
                 e.refresh(mid)  # 실행 중 모듈이 홈에서 바꾼 내부(run·timers)를 바로 반영 — 다음 깨울 때까지 미루지 않는다
             # 티켓을 잡기도 전에 죽는 모듈은 티켓 규칙으로 안 잡힌다 — 연속 2회 실패면 멈추고 Leader에 알린다(D12)
@@ -247,6 +248,22 @@ class Runner:
                         e.event("incident", module=mid, run=rid, reason=f"실행 2회 실패로 {tid}(incident)를 포기 처리")
                     else:
                         e.incident(mid, f"실행 2회 실패로 {tid}를 포기 처리", run=rid, ticket=tid)
+
+    def _denied(self, rid, mid, summary):
+        """무인 실행이 권한 확인에 막힌 호출(summary.usage.permission_denials)을 처리한 첫 티켓의 스레드(error)와
+        run.permission_denied에 "사람이 해야 함"으로 남긴다(issue #413). 다른 길로 끝냈을 수도 있어 상태는 안 바꾼다."""
+        usage = summary.get("usage") if isinstance(summary, dict) else None
+        denials = [d for d in (usage.get("permission_denials") or [] if isinstance(usage, dict) else [])
+                   if isinstance(d, dict)]
+        handled = summary.get("handled") if denials else None
+        tid = handled[0] if isinstance(handled, list) and handled and isinstance(handled[0], str) else None
+        if not tid or not self.e.store.ticket(tid):
+            return
+        self.e.event("run.permission_denied", run=rid, module=mid, ticket=tid, denials=denials)
+        self.e.error_note(tid, f"실행 {rid}이 권한 확인에 막혔어요 — 무인 실행이라 답할 사람이 없었어요\n"
+                               + "".join(f"- 사람이 해야 함: {d.get('tool')} {d.get('target') or ''}".rstrip() + "\n"
+                                         for d in denials)
+                               + "티켓 상태는 바꾸지 않았어요(다른 길로 끝냈을 수도 있어요)")
 
     def _end_tempfail(self, rid, mid, code, summary, failure, msg):
         """종료 코드 75 — 환경 때문에 못 한 것. 잡고 있던 티켓은 실패로 세지 않고 todo로, 모듈은 잠시 쉰다(issue #48).
@@ -272,6 +289,7 @@ class Runner:
                     e.event("ticket.transition", ticket=tid, **{"from": "doing", "to": "todo"}, by="@engine",
                             reason="run tempfail")
             e.event("run.ended", run=rid, module=mid, exit_code=code, summary=summary, failure=failure, error=msg[:200])
+            self._denied(rid, mid, summary)
             e.event("module.backoff", module=mid, attempt=b["attempt"], seconds=b["seconds"], until=at,
                     failure=failure, run=rid)
             if e.store.module(mid):

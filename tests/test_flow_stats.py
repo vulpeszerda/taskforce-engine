@@ -144,6 +144,26 @@ class FlowStats(unittest.TestCase):
         _consume(json.dumps({"type": "result", "result": "ok", "usage": {}, "permission_denials": []}), res)
         self.assertNotIn("permission_denials", res.usage)
 
+    def test_permission_denied_note(self):
+        """막힌 호출이 있으면 처리한 첫 티켓에 "사람이 해야 함" error note와 run.permission_denied를 남기고,
+        티켓 상태는 그대로 둔다(issue #413)."""
+        self.runner = Runner(self.e, "unix:/nowhere")
+        os.makedirs(os.path.join(self.e.dir, "runs"), exist_ok=True)
+        a = self.e.send("/Leader", "/ST", "recall", {})
+        d = [{"tool": "Bash", "target": "rm -rf .git"}, {"tool": "Write", "target": "/x/.claude/a.md"}]
+        self.e.take("/ST", a)
+        self.e.done("/ST", a, "다른 길로 끝냄")
+        self.run_end("ST", 0, {"handled": [a], "usage": {"permission_denials": d}})
+        self.run_end("ST", 0, {"handled": [a], "usage": {}})  # 막힌 것 없음 → 남기지 않음
+        ev = [x for x in self.e.observe("/Leader", type_prefix="run.permission_denied")]
+        self.assertEqual(len(ev), 1)
+        self.assertEqual((ev[0]["ticket"], ev[0]["denials"]), (a, d))
+        notes = [x["text"] for x in self.e.store.db.execute(
+            "SELECT text FROM thread WHERE ticket_id=? AND type='error'", (a,))]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("- 사람이 해야 함: Bash rm -rf .git\n- 사람이 해야 함: Write /x/.claude/a.md", notes[0])
+        self.assertEqual(self.e.store.ticket(a)["status"], "done")
+
     def test_claude_tool_tally(self):
         """턴별 usage·tool_use·tool_result로 도구별 호출 수와 늘린 입력 토큰, 큰 결과를 센다(issue #255)."""
         res = AgentResult()
