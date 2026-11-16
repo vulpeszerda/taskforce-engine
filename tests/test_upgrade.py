@@ -132,6 +132,19 @@ class Upgrade(unittest.TestCase):
         self.assertEqual((t["to_addr"], json.loads(t["data"])["kind"]), ("/Leader", "pack_settings"))
         self.assertEqual(json.loads(t["data"])["files"], ["agent.toml"])
         self.assertIn("… (줄임)", t["body"])
+        self.assertNotIn("## 홈의 `.git`", t["body"])
+
+    def test_pack_file_ticket_tells_human_to_remove_home_git(self):  # issue #410 — 옛 ST 팩이 만든 홈의 .git
+        self.e.install("Leader")
+        self.e.install("DV")
+        root = self.e.store.module("DV")["root"]
+        os.makedirs(os.path.join(root, ".git"))
+        with open(os.path.join(root, "MODULE.md"), "a", encoding="utf-8") as f:
+            f.write("\n홈이 고침\n")  # 홈 ≠ 새 팩 — 묻는다
+        sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "MODULE.md", "patch": "+a"}]})
+        body = self.e.store.ticket(sent[0])["body"]
+        self.assertIn("사람이 보관한 뒤 지워야", body)
+        self.assertIn(f"rm -rf {root}/.git", body)
 
     def test_pack_file_ticket_skips_files_sync_will_copy(self):  # issue #368 — 홈 = 지난번 본 팩이면 다음 시작 때 복사된다
         self.e.install("Leader")
