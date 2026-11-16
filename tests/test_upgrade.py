@@ -592,6 +592,27 @@ class AutoUpgrade(unittest.TestCase):
         self.assertEqual((ev["notified"], ev["ticket"], ev["commits"]), (False, None, commits))
         self.assertEqual(self.e.store.meta_get("upgrade:base"), NEW)  # 넘길 것이 없다 — upgrade-check가 다시 알리지 않는다
 
+    def test_started_with_packs_all_synced_only_records(self):  # issue #419 — 팩 파일을 엔진이 모두 반영함
+        self.e.install("Leader")
+        cmp = {"commits": [{"sha": "bbbbbbb", "title": "게이트 (#410)"}], "packs": {"AU": ["tools/audit-gate.py"]},
+               "migrations": []}
+        with mock.patch.object(upgrade, "compare", lambda url, base, head: dict(cmp)):
+            self.prepare_switch()
+        self.e.upgrade_started({"AU": ["tools/audit-gate.py"]})
+        self.assertEqual([r for r in self.e.store.db.execute("SELECT id FROM tickets WHERE kind='incident'")], [])
+        ev = events(self.e, "engine.upgraded")[-1]
+        self.assertEqual((ev["notified"], ev["ticket"]), (False, None))
+        self.assertEqual(self.e.store.meta_get("upgrade:base"), NEW)
+
+    def test_started_with_packs_partly_synced_notifies(self):  # issue #419 — 반영 못 한 파일이 있으면 지금처럼
+        self.e.install("Leader")
+        cmp = {"commits": [{"sha": "bbbbbbb", "title": "x"}], "packs": {"AU": ["tools/audit-gate.py", "MODULE.md"]},
+               "migrations": []}
+        with mock.patch.object(upgrade, "compare", lambda url, base, head: dict(cmp)):
+            self.prepare_switch()
+        self.e.upgrade_started({"AU": ["tools/audit-gate.py"]})
+        self.assertEqual(len(self.upgraded_tickets(self.e)), 1)
+
     def test_started_without_commits_sends_nothing(self):  # issue #209 — 커밋 0개
         self.e.install("Leader")
         with mock.patch.object(upgrade, "compare", lambda url, base, head: {"commits": [], "packs": {}, "migrations": []}):

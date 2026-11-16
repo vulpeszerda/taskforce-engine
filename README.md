@@ -42,6 +42,7 @@ python3 -m venv <인스턴스>/.venv
 관찰 기록은 `engine.upgraded`·`engine.upgrade_failed`. 새 버전으로 다시 뜨면 엔진이 Leader에 incident(`data.kind = "upgraded"`) 하나를 보낸다 —
 커밋 목록·바뀐 코어 팩 파일·인스턴스가 이행할 일(레포 `MIGRATIONS.md`에 새로 더해진 항목, issue #209). 이행이 필요한 변경을 머지할 때는 `MIGRATIONS.md`에 한 줄 더한다.
 바뀐 코어 팩 파일도 이행할 일도 없으면 티켓 없이 `engine.upgraded`(커밋 목록 `commits`, `notified: false`)만 남긴다(issue #231).
+바뀐 팩 파일을 엔진이 모두 홈에 반영했고 이행할 일이 없어도 같다(issue #419).
 엔진을 거치지 않고 설치된 변경(손으로 다시 설치)은 DV가 하루 한 번 `tf engine-upgrade --check`로 보고 Leader에 알린다.
 사람이 손으로 하려면 `taskforce upgrade <프로젝트> [--check]`. tickets.db 마이그레이션은 엔진이 뜰 때 스키마 버전을 보고
 `.taskforce/backups/pre-migrate-*`에 사본을 뜬 뒤 한 번씩 돌린다 — 실패하거나 DB가 엔진보다 새것이면 엔진이 뜨지 않는다.
