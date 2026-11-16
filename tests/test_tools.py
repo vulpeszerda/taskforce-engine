@@ -9,7 +9,7 @@ from contextlib import redirect_stdout
 
 from taskforce.cli import tf_main
 from taskforce.sdk.agent_module import TF_GUIDE, TF_GUIDE_MORE, system_prompt
-from taskforce.sdk.claude import DEFAULT_TOOLS, _env, run_agent, visible_tools
+from taskforce.sdk.claude import DEFAULT_TOOLS, READ_ONLY_BASH, _env, run_agent, visible_tools, with_read_only
 from taskforce.writing import DEFAULT_RULES
 
 from helpers import script
@@ -56,6 +56,23 @@ class VisibleTools(unittest.TestCase):
             self.assertEqual(argv[argv.index("--tools") + 1], want)
             self.assertEqual(argv[argv.index("--allowedTools") + 1:argv.index("--tools")], ["Bash(tf:*)", "Write"])
 
+    def test_read_only_added(self):  # issue #418 — Read·Bash를 허락한 목록(기본 포함)엔 읽기 전용 명령을 더한다
+        d = tempfile.mkdtemp(prefix="tf-tools-")
+        out = os.path.join(d, "argv.json")
+        exe = script(d, "fake-claude", ARGV_CLAUDE.format(py=sys.executable, out=out))
+        for allowed in (None, ["Bash(git:*)", "Read"]):
+            self.assertTrue(run_agent("x", allowed_tools=allowed, claude=exe).ok)
+            with open(out) as f:
+                argv = json.load(f)
+            got = argv[argv.index("--allowedTools") + 1:argv.index("--tools")]
+            self.assertEqual(got, [*(allowed or DEFAULT_TOOLS), *READ_ONLY_BASH])
+        self.assertEqual(with_read_only(["Read", "Write"]), ["Read", "Write"])  # Bash가 없으면 Bash를 열지 않는다
+        self.assertNotIn("Bash(sort:*)", READ_ONLY_BASH)  # sort -o는 쓴다
+
+    def test_shell_rule_in_guide(self):  # issue #418 — 한 호출에 한 명령
+        for s in ("한 호출에 한 명령", "git -C X", "Read·Grep·Glob", "스크립트 파일"):
+            self.assertIn(s, TF_GUIDE)
+
 
 class AutoMemoryOff(unittest.TestCase):
     def test_env_disables_auto_memory(self):  # CLAUDE*를 지운 뒤에 넣어 남는다(issue #219)
@@ -81,7 +98,7 @@ class ShorterPrompt(unittest.TestCase):
         self.assertNotIn("inner.toml", TF_GUIDE)
         self.assertIn("inner.toml", TF_GUIDE_MORE)
         self.assertIn("tf guide", TF_GUIDE)
-        self.assertLess(len(TF_GUIDE), 2650)  # issue #330 tf await 한 줄 — 기준·형식은 TF_GUIDE_MORE
+        self.assertLess(len(TF_GUIDE), 2850)  # issue #330 tf await 한 줄 · #418 셸 규칙 두 줄 — 기준·형식은 TF_GUIDE_MORE
 
     def test_gates_format_in_guide(self):  # 기본 안내가 권하는 [gates]의 형식이 tf guide에 있다(issue #217)
         self.assertIn("[gates]", TF_GUIDE)

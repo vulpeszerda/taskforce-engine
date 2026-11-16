@@ -3,7 +3,7 @@
 모듈 루트의 MODULE.md = 플레이북(일하는 절차). R&R·규칙·목표는 엔진이 쌓아서(rules API) 그 앞에 넣는다(issue #54).
 선택으로 agent.toml:
   backend = "grok"                                # 에이전트 CLI(issue #236·#237·#320) — claude(기본)·grok·codex·opencode·kimi
-  allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write"]   # 기본은 tf + 파일 도구. claude 밖은 opencode만 옮긴다
+  allowed_tools = ["Bash(tf:*)", "Bash(gh issue:*)", "Read", "Write"]   # 기본(tf + 파일 도구)을 대체. claude 밖은 opencode만 옮긴다
   tools = ["Bash", "Read", "Write", "Agent"]      # 보이는 도구(issue #196) — 없으면 allowed_tools의 도구 + Read·Glob·Grep, "default"면 전부. claude만
   model = "sonnet"                                # 위 backend의 모델
   [models]                                        # 받는 종류별 모델(issue #194) — 없는 종류는 위 model(없으면 CLI 기본)
@@ -38,6 +38,8 @@ TEMPFAIL = 75  # EX_TEMPFAIL — 엔진 runner.TEMPFAIL과 같은 값(INTERFACE 
 TF_GUIDE = """
 ## 일하는 법 (taskforce 모듈)
 너는 taskforce 플랫폼의 모듈이다. 바깥과 통하는 길은 `tf` 명령뿐이다(Bash로 실행).
+- Bash 한 호출에 한 명령: `cd X &&`·`VAR=…`·`;`·`&&`·heredoc이 붙으면 허용된 `tf`·`git`도 막힌다(issue #418).
+  다른 폴더는 `git -C X`·절대 경로로, 파일 읽기·찾기는 Read·Grep·Glob으로, 여러 줄 셸은 스크립트 파일로 만들어 부른다.
 - 티켓은 title(한 줄 요약, 80자까지) + body(마크다운 본문) + data(기계가 읽는 JSON, 받는 쪽 스키마로 검사)다.
   사람이 읽을 글은 title·body에, 해시·번호 같은 기계용 값은 data에 쓴다. 받은 티켓의 값도 data에 있다.
   쓰는 법은 맨 아래 "티켓 글쓰기 기준".
