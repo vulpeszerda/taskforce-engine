@@ -1103,11 +1103,20 @@ class Engine:
                     f"## 할 일\n- 아래 차이를 /{mid} 홈의 같은 파일과 견주어 반영할지 정해요.\n"
                     "- 반영하면 기존 절차로: 모듈이 홈에서 고치고(`[run]`·`[gates]`·도구 등), 계약(받는 종류·secrets)이면 승인 뒤 `update-contract`.\n"
                     "- 홈이 일부러 다르게 둔 값이면 그대로 두고 이유를 남겨요.\n\n"
-                    f"## 바뀐 것(base `{frm}` → `{to}`)\n" + diffs)
+                    f"## 바뀐 것(base `{frm}` → `{to}`)\n" + diffs
+                    + (f"## 홈의 `.git`\n{self._home_git_help(m['root'])}\n"
+                       if os.path.isdir(os.path.join(m["root"], ".git")) else ""))
             sent.append(self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
                                          {"module": mid, "reason": title, "kind": "pack_settings",
                                           "files": [f["file"] for f in files]}))
         return sent, applied
+
+    @staticmethod
+    def _home_git_help(root):
+        """홈에 남은 자기 .git(옛 ST 팩이 만들게 했다)을 누가 어떻게 치우나 — 모듈은 지울 수 없어 사람 몫이다(issue #410).
+        엔진은 되돌리기 어려워 지우지 않는다."""
+        return (f"이 홈의 `.git`은 모듈이 지울 수 없어요(권한·민감 파일 보호). 사람이 보관한 뒤 지워야 해요:\n"
+                f"```\ngit -C {root} bundle create {root}.git-backup.bundle --all\nrm -rf {root}/.git\n```")
 
     @staticmethod
     def _read_text(path):
@@ -2992,7 +3001,8 @@ class Engine:
                 files, skipped = vcs.area(self.project, roots)
                 for home in sorted(set(skipped) - self._vcs_warned):
                     self._vcs_warned.add(home)
-                    self.event("vcs.home_skipped", home=home, reason="홈에 자기 .git이 있어 인스턴스 레포에 담지 못해요")
+                    self.event("vcs.home_skipped", home=home, reason="홈에 자기 .git이 있어 인스턴스 레포에 담지 못해요. "
+                               + self._home_git_help(os.path.join(self.project, home)))
                 out = vcs.commit(self.project, files, author, message)
             except (vcs.VCSError, OSError, subprocess.SubprocessError) as ex:
                 self.event("vcs.commit_failed", by=author, reason=str(ex)[:200])

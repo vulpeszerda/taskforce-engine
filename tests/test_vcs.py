@@ -96,6 +96,11 @@ class Commit(unittest.TestCase):
         self.e.vcs_commit("/DV", "처음")
         self.assertFalse({f for f in self.committed() if f.startswith("modules/ST/")})
         self.assertEqual([x["home"] for x in events(self.e, "vcs.home_skipped")], ["modules/ST"])
+        reason = events(self.e, "vcs.home_skipped")[0]["reason"]  # 누가 무엇을 하나까지 알린다(issue #410)
+        self.assertIn("사람이 보관한 뒤 지워야", reason)
+        self.assertIn(f"git -C {self.st} bundle create {self.st}.git-backup.bundle --all", reason)
+        self.assertIn(f"rm -rf {self.st}/.git", reason)
+        self.assertTrue(os.path.isdir(os.path.join(self.st, ".git")))  # 엔진은 지우지 않는다
         self.e.vcs_commit("/DV", "다시")
         self.assertEqual(len(events(self.e, "vcs.home_skipped")), 1)  # 한 번만 알린다
 
