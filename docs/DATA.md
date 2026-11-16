@@ -107,6 +107,7 @@
 | `blocker.resolved` | ticket · blocker · outcome |
 | `blocker.human_wait` | ticket · path — 기다리던 블로커가 (건너서) 사람 결정(@up) 뒤에 섬. 그 티켓 스레드에도 system 노트(issue #176) |
 | `run.started` · `run.ended` · `run.lost` | run · module · (exit_code · summary · reason). 실패한 `run.ended`에는 failure(실행 요약의 실패 종류) · error(메시지 앞 200자)도 |
+| `run.permission_denied` | run · module · ticket · denials(`tool`·`target`). 실행 요약에 `usage.permission_denials`가 있으면 `run.ended` 뒤에 — 처리한 첫 티켓 스레드에도 `error` 항목 "사람이 해야 함: <도구> <대상>"을 남긴다. 티켓 상태는 바꾸지 않는다(issue #413) |
 | `run.timeout` · `run.start_failed` | run · module · reason (timeout) |
 | `timer.fired` | module · name |
 | `timer.skipped` | module · name · ticket(아직 열린 같은 @timer 티켓) |
@@ -166,6 +167,7 @@
   허용 목록(`allowed_tools`)에 안 맞아 "requires approval"로 막힌 호출이 있으면 `permission_denials`(앞 5개: `tool`·`target`
   (명령·경로 앞 300자))도 남긴다(issue #390). 허용 규칙은 명령 글자 전체에 맞춰 보므로 `Bash(python3 x.py:*)`가 있어도
   `cd … && python3 x.py`·`python3 x.py 2>&1 | tail` 처럼 다른 부분이 붙으면 막힌다 — "같은 명령이 한 번만 막혔다"면 이 원문을 맞대 본다.
+  엔진은 이 값을 `run.permission_denied`와 처리한 첫 티켓 스레드(`error`)에 "사람이 해야 함"으로 옮긴다(issue #413).
   다른 backend는 이 기록을 주지 않아 `tools`가 없다.
 - `model`(선택, issue #194): 그 실행이 실제로 쓴 모델. SDK 러너가 agent.toml `[models]`(받는 종류별) → `model` → `TF_AGENT_MODEL` 순서로 고르고,
   아무것도 없으면 `null`(CLI 기본)이다. `run.ended`의 `summary`에 그대로 남는다.
