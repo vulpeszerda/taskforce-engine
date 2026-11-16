@@ -1040,6 +1040,7 @@ class Engine:
         Leader에 incident(data.kind = "upgraded") 하나: 바뀐 것·이행할 일(issue #209). 팩 변경을 넘겼으니 base도 옮긴다
         — 비교하지 못했으면(옛 마커·gh 실패) 새 코드로 한 번 다시 비교하고, 그래도 못 하면 base를 두어 다시 알리게 한다(issue #213).
         바뀐 코어 팩 파일도 이행할 일도 없으면 티켓 없이 기록(commits, notified=False)만 남긴다(issue #231).
+        바뀐 팩 파일을 엔진이 모두 홈에 반영했고 이행할 일이 없어도 같다 — Leader가 할 일이 없다(issue #419).
         synced = sync_pack_files가 홈에 반영한 파일 — 업그레이드 티켓에 표시하고, 티켓이 없으면 따로 알린다(issue #317)."""
         m = self._upgrade_marker()
         if not m:
@@ -1051,12 +1052,13 @@ class Engine:
         if m.get("commits") is None and m.get("url"):  # 옛 버전이 쓴 마커·비교 실패 — 새 코드로 한 번 더(issue #213)
             m["base"] = m.get("base") or self.store.meta_get("upgrade:base") or m["from"]
             m.update(upgrade_mod.compare(m["url"], m["base"], m["to"]))
-        commits = m.get("commits")
-        notify = commits is None or m.get("packs") != {} or m.get("migrations") != []
-        ticket = self._upgraded_ticket(m, synced or {}) if notify and self._mod(self.cfg["leader"]) else None
+        commits, packs, synced = m.get("commits"), m.get("packs"), synced or {}
+        covered = bool(packs) and all(f in synced.get(k, []) for k, fs in packs.items() for f in fs)
+        notify = commits is None or (packs != {} and not covered) or m.get("migrations") != []
+        ticket = self._upgraded_ticket(m, synced) if notify and self._mod(self.cfg["leader"]) else None
         settings, applied = (self._pack_settings_tickets(m.get("base") or m["from"], m["to"], m.get("settings"))
                              if ticket else ([], {}))
-        if not ticket:
+        if not ticket and not covered:  # 다 반영한 팩 파일은 module.pack_files_updated로 남았다(issue #419)
             self._pack_files_ticket(synced)
         if commits and (ticket or not notify):  # 비교하지 못했으면 base를 두어 upgrade-check가 다시 알리게 한다
             with self.store.tx():
