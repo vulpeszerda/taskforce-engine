@@ -24,6 +24,8 @@ from zoneinfo import ZoneInfo
 ISOLATION = ["--setting-sources", "", "--strict-mcp-config"]
 NO_SESSION = ["--no-session-persistence"]  # 이어 붙일 수 있는 실행(persist)만 세션을 남긴다(issue #259)
 DEFAULT_TOOLS = ["Bash(tf:*)", "Read", "Write", "Edit", "Glob", "Grep"]
+# Read와 Bash를 허락한 목록에 늘 더하는 읽기 전용 명령(issue #418) — 쓰기(`sort -o`)·네트워크·아무거나 돌리는 꼴은 넣지 않는다
+READ_ONLY_BASH = ["Bash(ls:*)", "Bash(wc:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(cat:*)"]
 SKILLS_DIR = "skills"  # `.claude/` 아래는 Claude Code 보호 경로라 사람 없는 실행이 쓸 수 없다(issue #229)
 
 
@@ -374,6 +376,13 @@ def _env():
 READ_TOOLS = ["Read", "Glob", "Grep"]  # 허락 없이 쓰는 읽기 도구 — tools를 안 줘도 늘 보인다
 
 
+def with_read_only(allowed):
+    """allowed_tools는 기본 목록을 대체한다. 이미 Read·Bash를 허락했으면 읽기 전용 명령을 더한다(issue #418)."""
+    if "Read" not in allowed or not any(t.startswith("Bash(") for t in allowed):
+        return list(allowed)
+    return list(dict.fromkeys([*allowed, *READ_ONLY_BASH]))
+
+
 def visible_tools(allowed_tools, tools=None):
     """claude에 보일 도구(--tools). 도구 설명은 매 턴 다시 읽히니 쓰는 것만 보인다(issue #196).
     tools를 주면 그대로("default"면 전부), 없으면 allowed_tools의 도구 이름 + 읽기 도구 — Agent·웹·지연 도구는 빠진다."""
@@ -405,7 +414,7 @@ def _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, t
     cwd = cwd or os.getcwd()
     env, shim = _env()
     skill, extra = skill_args(cwd, shim)  # 플러그인 폴더도 shim 안에 둬서 끝날 때 같이 지운다
-    allowed = [*(allowed_tools or DEFAULT_TOOLS), *extra]
+    allowed = [*with_read_only(allowed_tools or DEFAULT_TOOLS), *extra]
     cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
            *ISOLATION, *([] if persist or resume else NO_SESSION), *(["--resume", resume] if resume else []),
            *skill, "--allowedTools", *allowed, "--tools", visible_tools(allowed, tools)]
