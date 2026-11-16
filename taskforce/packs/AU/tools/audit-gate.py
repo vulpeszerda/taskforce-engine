@@ -8,7 +8,7 @@ MODULE.md audit의 "먼저 새 근거가 있는지 본다"를 claude 없이 돌�
 import glob, json, os, re, subprocess, sys
 from datetime import datetime
 
-LIMIT = 1000
+LIMIT = 100000
 STAMP = '감사 시각(다음 감사의 "지난 감사 시각"): '
 NOISE_TYPES = ("module.backoff", "module.backoff_ended")
 TRANSIENT_EXIT = 75  # 엔진 runner.TEMPFAIL

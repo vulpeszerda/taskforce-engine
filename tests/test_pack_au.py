@@ -44,8 +44,8 @@ class PackAUGate(unittest.TestCase):
         return subprocess.run(cmd, cwd=self.home, input=json.dumps(ticket), capture_output=True, text=True, env=env)
 
     def test_no_evidence_records_and_exits_0(self):
-        self.events = {"ticket.created": [{"from": "@timer", "ticket": "EW-1", "at": AFTER},
-                                          {"from": "/AU", "ticket": "LN-1", "at": AFTER}],
+        self.events = {"ticket.created": [{"from": "@timer", "ticket": f"EW-{i}", "at": AFTER} for i in range(1000)]  # 타이머 티켓만 쌓임(issue #411)
+                                         + [{"from": "/AU", "ticket": "LN-1", "at": AFTER}],
                        "module.": [{"type": "module.rules_changed", "at": LAST},  # 지난 감사가 본 경계 사건(issue #251)
                                    {"type": "module.backoff", "at": AFTER},  # 소음(issue #340)
                                    {"type": "module.backoff_ended", "at": AFTER}],
@@ -70,7 +70,7 @@ class PackAUGate(unittest.TestCase):
         for events in ({"ticket.created": [{"from": "/Leader", "ticket": "AU-7", "at": AFTER}]},
                        {"module.": [{"type": "module.rules_changed", "at": AFTER}]},
                        {"run.ended": [{"run": 2, "exit_code": 1, "at": AFTER}]},
-                       {"run.ended": [{"run": i, "exit_code": 0, "at": AFTER} for i in range(1000)]}):  # 상한에 닿음
+                       {"run.ended": [{"run": i, "exit_code": 0, "at": AFTER} for i in range(100000)]}):  # 상한에 닿음
             self.events = events
             g = self.gate()
             self.assertNotEqual(g.returncode, 0, events)
