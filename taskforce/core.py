@@ -1073,6 +1073,7 @@ class Engine:
         마이그레이션 incident(data.kind = "pack_settings") 하나(issue #314). 홈은 팩과 따로 간다 — 엔진은 값을 합치거나 덮어쓰지 않는다.
         홈 파일이 이미 새 팩과 같거나 sync_pack_files가 다음 시작 때 복사할 파일(홈 = 지난번 본 팩)은 묻지 않는다(issue #368).
         옛 팩·홈·새 팩 3방향 비교로 변경이 이미 홈에 들어 있는 파일도 묻지 않는다(issue #399).
+        홈에 사본이 없는 파일(지웠거나 `{packs}/…`로 팩 것을 바로 씀)도 묻지 않는다 — 반영할 사본이 없다(issue #416).
         (보낸 티켓 ID 목록, 이미 반영된 파일 {모듈: [파일]})."""
         if not self._mod(self.cfg["leader"]):
             return [], {}
@@ -1083,7 +1084,7 @@ class Engine:
                 continue
             seen = self.store.meta_get(f"pack_files:{mid}") or {}
             home = lambda f: self._file_hash(os.path.join(m["root"], f))
-            files = [f for f in files if home(f["file"]) != self._file_hash(os.path.join(self.PACKS_DIR, mid, f["file"]))
+            files = [f for f in files if home(f["file"]) not in (None, self._file_hash(os.path.join(self.PACKS_DIR, mid, f["file"])))
                      and not (seen and f["file"].split("/")[0] not in self.PACK_FILES_SKIP
                               and home(f["file"]) == seen.get(f["file"]))]  # 새 파일도 sync가 복사(issue #376)
             done = [f["file"] for f in files if upgrade_mod.already_applied(

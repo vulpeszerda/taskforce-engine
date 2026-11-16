@@ -164,6 +164,18 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(json.loads(t["data"])["files"], ["RULES.md"])
         self.assertIn("/DV 코어 팩 파일(RULES.md)", t["title"])
 
+    def test_pack_file_ticket_skips_file_missing_in_home(self):  # issue #416 — 홈이 `{packs}/…`로 팩 것을 바로 씀
+        self.e.install("Leader")
+        self.e.install("DV")
+        root = self.e.store.module("DV")["root"]
+        with open(os.path.join(root, "RULES.md"), "a", encoding="utf-8") as f:
+            f.write("\n홈이 고침\n")
+        sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "tools/gate.py", "patch": "+a", "base": "옛\n"},
+                                                               {"file": "RULES.md", "patch": "+b"}]})
+        self.assertEqual(json.loads(self.e.store.ticket(sent[0])["data"])["files"], ["RULES.md"])
+        sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "tools/gate.py", "patch": "+a", "base": "옛\n"}]})
+        self.assertEqual(sent, [])  # 홈에 없는 파일만 바뀜 — 알림 없음
+
     def test_pack_file_ticket_skips_change_already_in_home(self):  # issue #399 — 옛 팩·홈·새 팩 3방향 비교
         self.e.install("Leader")
         self.e.install("DV")
