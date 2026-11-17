@@ -100,7 +100,7 @@ class ShorterPrompt(unittest.TestCase):
         self.assertNotIn("inner.toml", TF_GUIDE)
         self.assertIn("inner.toml", TF_GUIDE_MORE)
         self.assertIn("tf guide", TF_GUIDE)
-        self.assertLess(len(TF_GUIDE), 2850)  # issue #330 tf await 한 줄 · #418 셸 규칙 두 줄 — 기준·형식은 TF_GUIDE_MORE
+        self.assertLess(len(TF_GUIDE), 2950)  # issue #330 tf await 한 줄 · #418 셸 규칙 두 줄 · #424 여러 줄 글 한 줄 — 기준·형식은 TF_GUIDE_MORE
 
     def test_gates_format_in_guide(self):  # 기본 안내가 권하는 [gates]의 형식이 tf guide에 있다(issue #217)
         self.assertIn("[gates]", TF_GUIDE)

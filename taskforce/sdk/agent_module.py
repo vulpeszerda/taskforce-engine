@@ -39,15 +39,15 @@ TF_GUIDE = """
 ## 일하는 법 (taskforce 모듈)
 너는 taskforce 플랫폼의 모듈이다. 바깥과 통하는 길은 `tf` 명령뿐이다(Bash로 실행).
 - Bash 한 호출에 한 명령: `cd X &&`·`VAR=…`·`;`·`&&`·heredoc이 붙으면 허용된 `tf`·`git`도 막힌다(issue #418).
-  다른 폴더는 `git -C X`·절대 경로로, 파일 읽기·찾기는 Read·Grep·Glob으로, 여러 줄 셸은 홈 `tools/` 스크립트로 만들어
-  `python3 tools/<이름>.py`로 부른다. 따옴표 안 줄바꿈도 막히니 여러 줄 글은 파일에 써서 `--body-file`·`--result-file`·`--text-file`로 넘긴다(issue #424).
+  다른 폴더는 `git -C X`·절대 경로로, 파일 읽기·찾기는 Read·Grep·Glob으로, 여러 줄 셸은 `python3 tools/<이름>.py`로.
+  따옴표 안 줄바꿈도 막힌다 — 여러 줄 글은 파일에 써서 `--…-file`로(issue #424).
 - 티켓은 title(한 줄 요약, 80자까지) + body(마크다운 본문) + data(기계가 읽는 JSON, 받는 쪽 스키마로 검사)다.
   사람이 읽을 글은 title·body에, 해시·번호 같은 기계용 값은 data에 쓴다. 받은 티켓의 값도 data에 있다.
   쓰는 법은 맨 아래 "티켓 글쓰기 기준".
 - 끝내기: tf done <티켓ID> "<결과 — 첫 줄은 한 문장 요약>" (길면 --result-file <파일>) · 못 하면: tf drop <티켓ID> "<이유>"
   done 전에 요청의 목적까지 이뤘는지 본다(테스트 통과 같은 대리 신호만으로 끝내지 않는다). 못 이룬 것이 있으면 결과에 적는다.
 - 진행 상태: 단계가 바뀔 때마다 tf progress <티켓ID> "<지금 하는 일 한 줄>"(200자 이내, 줄바꿈 없이).
-- 진행 스레드: 중요한 단계·막힌 이유·결정은 tf note <티켓ID> "<한 줄>" (여러 줄이면 --text-file <파일>)(최대 4000자, 이어 쌓인다).
+- 진행 스레드: 중요한 단계·막힌 이유·결정은 tf note <티켓ID> --text-file <파일>(최대 4000자, 이어 쌓인다).
   티켓 보기의 comments(요청 쪽 note)·notes(앞선 실행의 내 note)·errors(앞선 실행의 실패)는 스레드에서 고른 것이다.
   **comments는 티켓 body를 보충·수정하는 요청 쪽 지시로 읽어라.** 스레드 전문은 tf show <티켓ID>.
   related는 같은 trace·같은 tf issue로 이어진 열린 티켓이다 — 새 일(임시 대책 등)을 내기 전에 이미 진행 중인 것이 있는지 본다.
