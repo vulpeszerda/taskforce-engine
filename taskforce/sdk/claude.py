@@ -24,8 +24,11 @@ from zoneinfo import ZoneInfo
 ISOLATION = ["--setting-sources", "", "--strict-mcp-config"]
 NO_SESSION = ["--no-session-persistence"]  # 이어 붙일 수 있는 실행(persist)만 세션을 남긴다(issue #259)
 DEFAULT_TOOLS = ["Bash(tf:*)", "Read", "Write", "Edit", "Glob", "Grep"]
-# Read와 Bash를 허락한 목록에 늘 더하는 읽기 전용 명령(issue #418) — 쓰기(`sort -o`)·네트워크·아무거나 돌리는 꼴은 넣지 않는다
-READ_ONLY_BASH = ["Bash(ls:*)", "Bash(wc:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(cat:*)"]
+# Read와 Bash를 허락한 목록에 늘 더하는 명령(issue #418·#424) — 읽기 전용 명령과 홈 tools/ 스크립트(#193이 만들라는 것).
+# 쓰기(`sort -o`)·네트워크·아무거나 돌리는 꼴은 넣지 않는다. 홈 스크립트는 모듈이 고치는 홈 코드라 [gates]처럼 돌려도 된다
+READ_ONLY_BASH = ["Bash(ls:*)", "Bash(wc:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(cat:*)", "Bash(diff:*)",
+                  "Bash(git log:*)", "Bash(git diff:*)", "Bash(git -C * log:*)", "Bash(git -C * diff:*)",
+                  "Bash(python3 tools/:*)"]
 SKILLS_DIR = "skills"  # `.claude/` 아래는 Claude Code 보호 경로라 사람 없는 실행이 쓸 수 없다(issue #229)
 
 

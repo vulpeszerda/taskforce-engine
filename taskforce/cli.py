@@ -41,7 +41,7 @@ tf — 모듈 안에서 티켓 API를 부른다(TF_API·TF_TOKEN 환경변수).
   tf subscribe [--since-seq N] [--on 접두어 …] [--timeout 20]           # Leader·AU — seq N 다음 사건(없으면 기다림)
   tf take <id> · tf done <id> [result] [--result-file F|-] · tf drop <id> [reason] · tf show <id>   # result = 마크다운, 첫 줄은 한 문장 요약
   tf progress <id> <지금 하는 일 한 줄>                                 # doing 중인 내 티켓의 진행 상태(스레드에도 쌓임)
-  tf note <id> <여러 줄 가능> [--attach R]                              # 티켓 진행 스레드에 이어 쓰기(주인·보낸 쪽, 첨부는 그 글에)
+  tf note <id> (<글> | --text-file F|-) [--attach R]                            # 티켓 진행 스레드에 이어 쓰기(주인·보낸 쪽, 첨부는 그 글에)
   tf logs <R-…>                                                         # 실행 로그 전문(그 실행의 모듈·Leader·AU)
   tf send <to> <kind> --title T (--body MD | --body-file F|-) [--data JSON] [--blocks ID] [--after ID]… [--priority P1] [--fyi]
           [--refs A,B] [--attach R] [--deadline EPOCH]                  # --refs·--attach는 반복해도 모두 쌓인다
@@ -441,7 +441,8 @@ def tf_main(argv=None):
     p = sub.add_parser("drop"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("cancel"); p.add_argument("id"); p.add_argument("reason", nargs="?", default="")
     p = sub.add_parser("progress"); p.add_argument("id"); p.add_argument("text")
-    p = sub.add_parser("note"); p.add_argument("id"); p.add_argument("text")
+    p = sub.add_parser("note"); p.add_argument("id"); p.add_argument("text", nargs="?")
+    p.add_argument("--text-file", help=FILE)  # 따옴표 안 줄바꿈은 무인 실행 허용 판정에 막힌다(issue #424)
     p.add_argument("--attach", action="append", default=[], help=ATTACH)  # issue #292
     sub.add_parser("logs").add_argument("run")
     p = sub.add_parser("send"); p.add_argument("to"); p.add_argument("kind")
@@ -546,7 +547,7 @@ def tf_main(argv=None):
         elif a.cmd == "progress":
             r = c.call("progress", id=a.id, text=a.text)
         elif a.cmd == "note":
-            r = c.call("note", id=a.id, text=a.text, attachments=attach_refs(a.attach))
+            r = c.call("note", id=a.id, text=read_text(a.text, a.text_file) or "", attachments=attach_refs(a.attach))
         elif a.cmd == "logs":
             r = c.call("logs", run=a.run)
         elif a.cmd == "cancel":

@@ -99,6 +99,11 @@ class CliNoteAttach(unittest.TestCase):
         self.assertEqual([a["hash"] for a in atts], [self.e.attach_put("/ST", b"memo"), ref])
         self.assertEqual(atts[0]["name"], "memo.md")
 
+    def test_module_note_text_file(self):  # issue #424 — 여러 줄 글을 따옴표 대신 파일로
+        with mock.patch.object(cli, "Client", lambda: FakeClient(self.e, "/ST")):
+            self.run_cli(cli.tf_main, ["note", self.tid, "--text-file", "memo.md"])
+        self.assertEqual(self.e.store.thread(self.tid)[-1]["text"], "memo")
+
     def test_human_note_attach(self):
         self.run_cli(cli.engine_main, ["ticket", "note", self.dir, self.tid, "사진", "--attach", "memo.md"])
         x = self.e.store.thread(self.tid)[-1]

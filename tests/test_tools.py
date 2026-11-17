@@ -68,9 +68,11 @@ class VisibleTools(unittest.TestCase):
             self.assertEqual(got, [*(allowed or DEFAULT_TOOLS), *READ_ONLY_BASH])
         self.assertEqual(with_read_only(["Read", "Write"]), ["Read", "Write"])  # Bash가 없으면 Bash를 열지 않는다
         self.assertNotIn("Bash(sort:*)", READ_ONLY_BASH)  # sort -o는 쓴다
+        for t in ("Bash(git -C * log:*)", "Bash(diff:*)", "Bash(python3 tools/:*)"):  # issue #424
+            self.assertIn(t, READ_ONLY_BASH)
 
-    def test_shell_rule_in_guide(self):  # issue #418 — 한 호출에 한 명령
-        for s in ("한 호출에 한 명령", "git -C X", "Read·Grep·Glob", "스크립트 파일"):
+    def test_shell_rule_in_guide(self):  # issue #418·#424 — 한 호출에 한 명령, 여러 줄 글은 파일로
+        for s in ("한 호출에 한 명령", "git -C X", "Read·Grep·Glob", "python3 tools/", "--text-file"):
             self.assertIn(s, TF_GUIDE)
 
 
@@ -98,7 +100,7 @@ class ShorterPrompt(unittest.TestCase):
         self.assertNotIn("inner.toml", TF_GUIDE)
         self.assertIn("inner.toml", TF_GUIDE_MORE)
         self.assertIn("tf guide", TF_GUIDE)
-        self.assertLess(len(TF_GUIDE), 2850)  # issue #330 tf await 한 줄 · #418 셸 규칙 두 줄 — 기준·형식은 TF_GUIDE_MORE
+        self.assertLess(len(TF_GUIDE), 2950)  # issue #330 tf await 한 줄 · #418 셸 규칙 두 줄 · #424 여러 줄 글 한 줄 — 기준·형식은 TF_GUIDE_MORE
 
     def test_gates_format_in_guide(self):  # 기본 안내가 권하는 [gates]의 형식이 tf guide에 있다(issue #217)
         self.assertIn("[gates]", TF_GUIDE)
