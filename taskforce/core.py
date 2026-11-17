@@ -1075,6 +1075,8 @@ class Engine:
         마이그레이션 incident(data.kind = "pack_settings") 하나(issue #314). 홈은 팩과 따로 간다 — 엔진은 값을 합치거나 덮어쓰지 않는다.
         홈 파일이 이미 새 팩과 같거나 sync_pack_files가 다음 시작 때 복사할 파일(홈 = 지난번 본 팩)은 묻지 않는다(issue #368).
         옛 팩·홈·새 팩 3방향 비교로 변경이 이미 홈에 들어 있는 파일도 묻지 않는다(issue #399).
+        홈만의 변경과 겹치지 않는 팩 변경은 병합해 홈에 쓰고 module.pack_files_updated(merged)만 남긴다(issue #425) —
+        설정(agent.toml·module.toml)은 권한·실행을 바꾸니 병합하지 않고 묻는다.
         홈에 사본이 없는 파일(지웠거나 `{packs}/…`로 팩 것을 바로 씀)도 묻지 않는다 — 반영할 사본이 없다(issue #416).
         (보낸 티켓 ID 목록, 이미 반영된 파일 {모듈: [파일]})."""
         if not self._mod(self.cfg["leader"]):
@@ -1089,9 +1091,20 @@ class Engine:
             files = [f for f in files if home(f["file"]) not in (None, self._file_hash(os.path.join(self.PACKS_DIR, mid, f["file"])))
                      and not (seen and f["file"].split("/")[0] not in self.PACK_FILES_SKIP
                               and home(f["file"]) == seen.get(f["file"]))]  # 새 파일도 sync가 복사(issue #376)
-            done = [f["file"] for f in files if upgrade_mod.already_applied(
-                self._read_text(os.path.join(m["root"], f["file"])), f.get("base"),
-                self._read_text(os.path.join(self.PACKS_DIR, mid, f["file"])))]  # 팩 변경이 이미 홈에(issue #399)
+            done, merged = [], []
+            for f in files:
+                path = os.path.join(m["root"], f["file"])
+                text = self._read_text(path)
+                out = upgrade_mod.merge3(text, f.get("base"), self._read_text(os.path.join(self.PACKS_DIR, mid, f["file"])))
+                if out is not None and out == text:  # 팩 변경이 이미 홈에(issue #399)
+                    done.append(f["file"])
+                elif out is not None and f["file"] not in upgrade_mod.SETTINGS:  # 겹치지 않으면 병합해 반영(issue #425)
+                    with open(path, "w", encoding="utf-8") as fh:
+                        fh.write(out)
+                    done.append(f["file"])
+                    merged.append(f["file"])
+            if merged:
+                self.event("module.pack_files_updated", module=mid, by="@engine", files=merged, merged=True)
             if done:
                 applied[mid] = done
                 files = [f for f in files if f["file"] not in done]

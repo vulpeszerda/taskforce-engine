@@ -102,6 +102,8 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
   `[gates]`·모델·도구는 저절로 들어가지 않는다. `tf engine-upgrade`(주기 업그레이드 포함)가 base를 옮길 때, base 뒤로 팩 파일(CHARTER.md 밖 —
   R&R은 위 승인 절차)이 바뀐 설치 모듈마다 Leader에 마이그레이션 incident(`data.kind = "pack_settings"`, 차이 포함) 하나를 보낸다.
   홈의 같은 파일이 이미 새 팩과 같거나, 위 자동 복사가 맡을 파일(홈 = 지난번 팩)은 넣지 않고, 남는 파일이 없으면 보내지 않는다(issue #368).
+  설정 밖 파일은 홈만의 변경과 겹치지 않으면 옛 팩·홈·새 팩을 3방향 병합해 홈에 쓰고 `module.pack_files_updated`(`merged`)만 남긴다 —
+  겹칠 때만 묻는다(issue #425).
   Leader가 꺼내기 직전에 다시 보아 `data.files`가 모두 홈 = 새 팩이면 엔진이 claude 없이 done으로 닫는다(issue #406).
   엔진은 홈을 합치거나 덮어쓰지 않는다 — 반영할지는 Leader·모듈이 정하고 기존 절차로 고친다.
 
