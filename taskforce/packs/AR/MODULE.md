@@ -23,6 +23,8 @@
   신설은 사람 승인이 필요하다 — Leader가 올린다.
 - **growth-check**(매주 스스로 하는 성장 점검, issue #397): 사전 확인 `tools/growth-gate.py`는 지난 점검 뒤 층에 처리된 일이 없을 때만 claude 없이 끝낸다.
   `tf observe`(`--stats`·`--usage`)로 지난 점검 뒤 흐름(쏠림·대기·동시 실행 수·받는 종류·사람이 시킨 일 반복 등)을 직접 보고, 표본 티켓은 `tf show`로 연다.
+  출력은 `> work/<티켓>/stats.json`으로 받고 jq로 칸만 본다(통째로 받으면 뒤 턴마다 다시 읽힌다, issue #422).
+  예: `jq -c '.groups[]|{to,kind,n:.received,open,wait:.wait_min.p50,runs:.usage.runs,cost:.usage.cost_usd}'`
   눈에 띄는 것마다 "그대로 둠 · 기존 모듈 확장(받는 종류·동시 실행 수) · 엔진·스크립트 · 신설" 중 무엇이 맞는지 근거와 함께 본다.
   바꿀 것이 있으면 위 design-request처럼 설계안을 써 /Leader에 decision. 없으면 "제안 없음 — <본 것별 이유>"로 done해도 된다.
   무엇을 보는지가 굳어지면 그것을 게이트 기준으로 올릴지 improve로 제안한다.
