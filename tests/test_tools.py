@@ -68,9 +68,11 @@ class VisibleTools(unittest.TestCase):
             self.assertEqual(got, [*(allowed or DEFAULT_TOOLS), *READ_ONLY_BASH])
         self.assertEqual(with_read_only(["Read", "Write"]), ["Read", "Write"])  # Bash가 없으면 Bash를 열지 않는다
         self.assertNotIn("Bash(sort:*)", READ_ONLY_BASH)  # sort -o는 쓴다
+        for t in ("Bash(git -C * log:*)", "Bash(diff:*)", "Bash(python3 tools/:*)"):  # issue #424
+            self.assertIn(t, READ_ONLY_BASH)
 
-    def test_shell_rule_in_guide(self):  # issue #418 — 한 호출에 한 명령
-        for s in ("한 호출에 한 명령", "git -C X", "Read·Grep·Glob", "스크립트 파일"):
+    def test_shell_rule_in_guide(self):  # issue #418·#424 — 한 호출에 한 명령, 여러 줄 글은 파일로
+        for s in ("한 호출에 한 명령", "git -C X", "Read·Grep·Glob", "python3 tools/", "--text-file"):
             self.assertIn(s, TF_GUIDE)
 
 
