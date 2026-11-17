@@ -181,6 +181,48 @@ class Restart(Base):
         finally:
             r2.shutdown(grace=0.5)
 
+    def restart(self, aw, clock_skip):
+        self.r.shutdown(grace=0.5)
+        self.r.procs.clear()
+        now = self.e.clock()
+        self.e.clock = lambda: now + clock_skip  # 엔진이 꺼져 있던 동안 시간이 흐름
+        r2 = Runner(self.e, "unix:/nonexistent")
+        r2.recover()
+        r2.dispatch()
+        return r2
+
+    def test_restart_keeps_original_deadline(self):
+        """다시 시작된 명령은 처음 시작 시각·지난 시간·재시작 횟수를 받고, 순수 sleep은 남은 만큼만 잔다(issue #428)."""
+        tid = self.doing()
+        aw = self.e.await_("/A", tid, ["sh", "-c", "env | grep ^TF_AWAIT_ | sort > env.txt; sleep 30"])
+        self.r.dispatch()
+        env_txt = os.path.join(self.home, "env.txt")
+        self.assertTrue(_wait(lambda: os.path.exists(env_txt) and "RESTARTS" in open(env_txt).read()))
+        self.assertIn("TF_AWAIT_RESTARTS=0", open(env_txt).read())
+        os.remove(env_txt)
+        r2 = self.restart(aw, 100)
+        try:
+            self.assertTrue(_wait(lambda: os.path.exists(env_txt) and "RESTARTS" in open(env_txt).read()))
+            got = open(env_txt).read()
+            self.assertIn("TF_AWAIT_RESTARTS=1", got)
+            self.assertGreaterEqual(int(got.split("TF_AWAIT_ELAPSED=")[1].split()[0]), 100)
+            self.assertIn("다시 시작함(1번째)", json.dumps(self.e.store.ticket_full(aw), ensure_ascii=False))
+        finally:
+            r2.shutdown(grace=0.5)
+
+    def test_restart_shortens_plain_sleep(self):
+        tid = self.doing()
+        aw = self.e.await_("/A", tid, ["sleep", "1000"])
+        self.r.dispatch()
+        r2 = self.restart(aw, 1000)
+        try:
+            self.assertEqual([p["command"] for p in r2.procs.values()], [["sleep", "0"]])
+            self.assertTrue(_wait(lambda: (r2.poll() or True) and self.e.store.ticket(aw)["status"] == "done"))
+            self.assertIn("- restarts: 1", self.e.store.ticket(aw)["result"])
+            self.assertIsNone(self.e.store.meta_get(f"await_start:{aw}"))
+        finally:
+            r2.shutdown(grace=0.5)
+
 
 class Cli(unittest.TestCase):
     def test_args_after_double_dash_go_to_command(self):

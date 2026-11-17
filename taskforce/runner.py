@@ -394,26 +394,40 @@ class Runner:
         e = self.e
         t = e.store.ticket(tid)
         d = json.loads(t["data"])
+        command = list(d["command"])
         with e.lock, e.store.tx() as db:
             rid = e.store.next_id("R")
             db.execute("INSERT INTO runs(id,module,mode,token_hash,started_at,last_alive_at,status) VALUES(?,?,?,?,?,?,?)",
                        (rid, AWAIT_ADDR, "await", hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
                         e.clock(), e.clock(), "running"))
+            # 엔진이 다시 떠도 원래 기한을 지키게 처음 시작 시각·다시 시작한 횟수를 남긴다(issue #428)
+            st = e.store.meta_get(f"await_start:{tid}")
+            st = {"at": e.clock(), "restarts": 0} if st is None else dict(st, restarts=st["restarts"] + 1)
+            e.store.meta_set(f"await_start:{tid}", st)
+            elapsed = max(0, int(e.clock() - st["at"]))
+            if st["restarts"]:
+                if len(command) == 2 and command[0] == "sleep" and command[1].isdigit():  # 순수 시간 기다리기는 남은 만큼만
+                    command[1] = str(max(0, int(command[1]) - elapsed))
+                e.system_note(tid, f"엔진이 다시 떠서 명령을 다시 시작함({st['restarts']}번째) — 처음 시작 뒤 {elapsed}초 지남")
         e.take(AWAIT_ADDR, tid, run_id=rid)
         m = e.store.module(d["module"])
         # 환경은 그 모듈의 실행과 같게(비밀 값도 그 모듈 매니페스트대로) — 다만 토큰은 주지 않는다(명령은 티켓을 다루지 않는다)
         env = {k: v for k, v in os.environ.items() if not k.startswith("TF_")}
         env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", "")
         env.update({"TF_HOME": e.home(d["module"]), "TF_LAYER": e.cfg["layer"], "TF_RUN": rid,
-                    "TF_AWAIT": tid})  # 명령 안의 tf가 이 await를 바로 실패로 끝내게(issue #374)
+                    "TF_AWAIT": tid,  # 명령 안의 tf가 이 await를 바로 실패로 끝내게(issue #374)
+                    # 다시 시작된 명령이 남은 만큼만 기다리게(issue #428)
+                    "TF_AWAIT_STARTED_AT": str(int(st["at"])), "TF_AWAIT_ELAPSED": str(elapsed),
+                    "TF_AWAIT_RESTARTS": str(st["restarts"])})
         env.update(self._secrets(m["manifest"]["run"]["secrets"] if m else []))
         out_path = os.path.join(e.dir, "runs", rid + ".out")
         out = open(out_path, "wb")
         p = {"module": AWAIT_ADDR, "started": e.clock(), "timeout": d["timeout"], "mode": "await", "claude": False,
              "out": out, "out_path": out_path, "await": tid, "group": d.get("group"),
-             "queued": e.clock() - t["created_at"], "then": d.get("then"), "command": d["command"]}
+             "queued": e.clock() - t["created_at"], "then": d.get("then"), "command": command,
+             "restarts": st["restarts"]}
         try:
-            p["proc"] = subprocess.Popen(d["command"], cwd=d["cwd"], env=env, stdout=out, stderr=subprocess.STDOUT,
+            p["proc"] = subprocess.Popen(command, cwd=d["cwd"], env=env, stdout=out, stderr=subprocess.STDOUT,
                                          stdin=subprocess.DEVNULL, start_new_session=True)
         except OSError as ex:
             out.write(f"실행하지 못했어요: {type(ex).__name__}: {ex}\n".encode())
@@ -440,9 +454,11 @@ class Runner:
         result = ((f"깨어나면 할 일: {p['then']}\n" if p.get("then") else "")
                   + f"await 결과: {how} — 종료 코드 {code} (줄 대기 {round(p['queued'])}초 · 실행 {run_s}초)\n\n"
                   + f"- exit: {code}\n- queued_s: {round(p['queued'])}\n- run_s: {run_s}\n"
+                  + (f"- restarts: {p['restarts']} (엔진 재시작으로 명령을 다시 시작한 횟수)\n" if p.get("restarts") else "")
                   + (f"- log: 전문은 첨부 {att}\n" if att else "")
                   + "- log_tail:\n\n```\n" + tail + "\n```")
         with e.lock, e.store.tx() as db:
+            db.execute("DELETE FROM meta WHERE key=?", (f"await_start:{tid}",))
             db.execute("UPDATE runs SET ended_at=?, exit_code=?, status=? WHERE id=?",
                        (e.clock(), code, "ok" if code == 0 else "failed", rid))
             if att:
