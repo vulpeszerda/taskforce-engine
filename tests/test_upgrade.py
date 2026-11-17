@@ -208,7 +208,7 @@ class Upgrade(unittest.TestCase):
             with open(os.path.join(self.e.PACKS_DIR, "DV", name), encoding="utf-8") as f:
                 texts[name] = f.read()
             with open(os.path.join(root, name), "w", encoding="utf-8") as f:
-                f.write("# 홈만 고친 첫 줄\n\n" + texts[name] + "\n\n")
+                f.write("# 홈만 고친 첫 줄\n\n" + texts[name])  # 팩이 더한 마지막 줄과 떨어진 곳만 홈이 고침
         base = {n: t.rstrip("\n").rsplit("\n", 1)[0] + "\n" for n, t in texts.items()}  # 옛 팩 = 새 팩에서 마지막 줄을 뺀 것
         home_toml = self.e._read_text(os.path.join(root, "agent.toml"))
         sent, applied = self.e._pack_settings_tickets(OLD, NEW, {"DV": [
