@@ -98,10 +98,15 @@ def _file_at(owner, repo, path, ref):
 
 
 def already_applied(home, base, new):
-    """옛 팩(base) → 새 팩(new) 변경이 이미 홈에 들어 있나 — `git merge-file`이 충돌 없이 끝나고 결과가 홈과 같으면 그렇다(issue #399).
-    어느 쪽이든 없거나(None) git이 안 되면 False(지금처럼 묻는다)."""
+    """옛 팩(base) → 새 팩(new) 변경이 이미 홈에 들어 있나 — 3방향 병합 결과가 홈과 같으면 그렇다(issue #399)."""
+    return home is not None and merge3(home, base, new) == home
+
+
+def merge3(home, base, new):
+    """옛 팩(base) → 새 팩(new) 변경을 홈에 3방향 병합한 글(`git merge-file`, issue #425).
+    겹쳐서 충돌하거나, 어느 쪽이든 없거나(None), git이 안 되면 None(지금처럼 묻는다)."""
     if home is None or base is None or new is None:
-        return False
+        return None
     with tempfile.TemporaryDirectory() as d:
         paths = []
         for name, text in (("home", home), ("base", base), ("new", new)):
@@ -111,8 +116,8 @@ def already_applied(home, base, new):
         try:
             r = subprocess.run(["git", "merge-file", "-p", *paths], capture_output=True, text=True, timeout=30)
         except (OSError, subprocess.TimeoutExpired):
-            return False
-    return r.returncode == 0 and r.stdout == home
+            return None
+    return r.stdout if r.returncode == 0 else None
 
 
 MIGRATIONS = "MIGRATIONS.md"

@@ -118,7 +118,7 @@
 | `module.paused` · `module.resumed` | module · by · reason |
 | `module.model_set` | module · by(`@outer`) · before · model(None = 기본) · user · via. 사람이 `taskforce module set-model`로 agent.toml의 model을 바꿈(issue #382) |
 | `module.refreshed` · `module.contract_drift` · `module.contract_updated` · `module.upgraded` | module · (fields · by · reason · approval · schema_warnings) |
-| `module.pack_files_updated` | module · files · by — 코어 팩이 바꾼 파일을 팩 그대로인 홈에 덮어씀(issue #317) |
+| `module.pack_files_updated` | module · files · by — 코어 팩이 바꾼 파일을 팩 그대로인 홈에 덮어씀(issue #317). `merged` = true면 팩과 다른 홈에 겹치지 않는 팩 변경을 3방향 병합함(issue #425) |
 | `attachment.stored` | ref · size · by · new (내용은 싣지 않음) |
 | `rules.inherited` | chars |
 | `engine.started` · `engine.stopped` · `engine.restart_requested` · `engine.restarting` | (layer · hooks · by · reason · signal) |

@@ -199,6 +199,30 @@ class Upgrade(unittest.TestCase):
         sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "agent.toml", "patch": "+a", "base": None}]})
         self.assertEqual(len(sent), 1)  # 옛 팩을 못 읽었으면 지금처럼 묻는다
 
+    def test_pack_file_ticket_merges_non_overlapping_change(self):  # issue #425 — 겹치지 않으면 병합해 홈에 쓴다
+        self.e.install("Leader")
+        self.e.install("DV")
+        root = self.e.store.module("DV")["root"]
+        texts, base = {}, {}
+        for name in ("MODULE.md", "agent.toml"):
+            with open(os.path.join(self.e.PACKS_DIR, "DV", name), encoding="utf-8") as f:
+                texts[name] = f.read()
+            base[name] = texts[name].rstrip("\n").rsplit("\n", 1)[0] + "\n"  # 옛 팩 = 새 팩에서 마지막 줄을 뺀 것
+            with open(os.path.join(root, name), "w", encoding="utf-8") as f:
+                f.write("# 홈만 고친 첫 줄\n\n" + base[name])  # 홈 = 옛 팩 + 팩 변경과 떨어진 홈만의 줄
+        home_toml = self.e._read_text(os.path.join(root, "agent.toml"))
+        sent, applied = self.e._pack_settings_tickets(OLD, NEW, {"DV": [
+            {"file": "MODULE.md", "patch": "+a", "base": base["MODULE.md"]},
+            {"file": "agent.toml", "patch": "+b", "base": base["agent.toml"]}]})
+        self.assertEqual(applied, {"DV": ["MODULE.md"]})
+        merged = self.e._read_text(os.path.join(root, "MODULE.md"))
+        self.assertTrue(merged.startswith("# 홈만 고친 첫 줄\n"))  # 홈만의 줄은 남고
+        self.assertIn(texts["MODULE.md"].rstrip("\n").rsplit("\n", 1)[1], merged)  # 팩 변경이 들어간다
+        self.assertEqual(json.loads(self.e.store.ticket(sent[0])["data"])["files"], ["agent.toml"])  # 설정은 묻기만
+        self.assertEqual(self.e._read_text(os.path.join(root, "agent.toml")), home_toml)
+        ev = self.e.observe("@outer", type_prefix="module.pack_files_updated")[-1]
+        self.assertEqual((ev["module"], ev["files"], ev["merged"]), ("DV", ["MODULE.md"], True))
+
     def test_pack_file_ticket_closed_at_claim_if_home_caught_up(self):  # issue #406 — 실행 직전에 다시 본다
         self.e.install("Leader")
         self.e.install("DV")
@@ -221,6 +245,8 @@ class Upgrade(unittest.TestCase):
         self.assertFalse(upgrade.already_applied("h\na\nb\n", "a\nb\n", "a\nB\n"))  # 아직 안 들어감
         self.assertFalse(upgrade.already_applied("a\nC\n", "a\nb\n", "a\nB\n"))  # 충돌
         self.assertFalse(upgrade.already_applied(None, "a\n", "b\n"))
+        self.assertEqual(upgrade.merge3("h\na\nb\n", "a\nb\n", "a\nB\n"), "h\na\nB\n")  # issue #425
+        self.assertIsNone(upgrade.merge3("a\nC\n", "a\nb\n", "a\nB\n"))  # 충돌
 
     def test_upgrade_reinstalls_verifies_and_restarts(self):
         self.head = NEW
