@@ -18,8 +18,9 @@ from .claude import AgentResult, _env, classify, retry_after, stream
 
 
 def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None, stall_timeout=600,
-              codex="codex", tools=None):
-    """에이전트 한 번 실행. stall_timeout초 동안 출력이 없으면 멈춘 것으로 보고 끊는다."""
+              codex="codex", tools=None, effort=None):
+    """에이전트 한 번 실행. stall_timeout초 동안 출력이 없으면 멈춘 것으로 보고 끊는다.
+    effort = model_reasoning_effort 단계(issue #432 — Moonlet 세션 엔진이 쓰는 모양, tf에서는 실측 전)."""
     exe = shutil.which(codex)
     if not exe:
         return AgentResult(error="codex CLI가 없어요", failure="crash")
@@ -30,6 +31,8 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
            "-c", "sandbox_workspace_write.network_access=true", "-c", "project_doc_max_bytes=0"]
     if model:
         cmd += ["--model", model]
+    if effort:
+        cmd += ["-c", f'model_reasoning_effort="{effort}"']
     cmd.append(text)
     res = AgentResult(usage={"agent": "codex"})
     try:
