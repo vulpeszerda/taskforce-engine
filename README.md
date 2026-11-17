@@ -181,7 +181,7 @@ tf를 import하지 않으니 인스턴스마다 tf 버전이 달라도 된다 �
 | 답하기 · 스레드에 쓰기 | `ticket answer … <id> <결과> [--drop] [--attach 파일]` · `ticket note … <id> <text>` | JSON |
 | 첨부 꺼내기 | `ticket attachment … <sha256:…>` | `{"ref", "name", "size", "mime", "path"}` — path는 읽기 전용 원본 |
 | 모듈 멈춤·재개 | `taskforce module pause <인스턴스> <모듈>` · `module resume …` | JSON |
-| 모듈 설정 보기 · 모델 바꾸기 | `module show … <모듈>` · `module set-model … <모듈> <model>` | JSON |
+| 모듈 설정 보기 · backend·모델·effort 바꾸기 | `module show … <모듈>` · `module set-model … <모듈> [<model>] [--backend B] [--effort E]` · 층 전체 `module set-all … [--dry-run]` | JSON |
 | 실시간 사건 | `taskforce watch <인스턴스> [--since-seq N]` | 한 줄에 JSON 하나씩 계속 |
 | 상태 · 실행 로그 | `taskforce status <인스턴스>` · `taskforce logs <인스턴스> <R-…>` | JSON · 로그 전문 |
 

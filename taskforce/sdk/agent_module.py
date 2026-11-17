@@ -228,13 +228,22 @@ def gate_command(cmd):
 
 
 BACKENDS = ("claude", "grok", "codex", "opencode", "kimi")
-MODEL_CHOICES = {"claude": ("opus", "sonnet", "haiku")}  # 사람 창구가 고를 모델(issue #391) — claude CLI --model 별칭. 다른 backend는 엔진이 모른다
+CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")  # claude CLI --effort 단계
+EFFORTS = {"claude": CLAUDE_EFFORTS, "codex": ("low", "medium", "high")}  # effort를 넘기는 backend(issue #432) — 없으면 effort 없음
+# 사람 창구가 고를 모델(issue #391) → 모델마다 effort 단계(None = effort 없음, issue #432). 목록에 없는 backend는 엔진이 모델을 모른다
+MODEL_CHOICES = {"claude": {"opus": CLAUDE_EFFORTS, "sonnet": CLAUDE_EFFORTS, "haiku": None}}
 TOOL_BACKENDS = ("claude", "opencode")  # allowed_tools(명령 허용 목록)를 옮길 수 있는 backend(issue #320)
 
 
 def backend_for(conf, kind):
     """이 종류의 티켓을 맡을 backend — agent.toml [backends]에 없으면 backend(기본 claude)(issue #320)."""
     return (conf.get("backends") or {}).get(kind) or conf.get("backend", "claude")
+
+
+def efforts_for(backend, model):
+    """이 backend·모델에 고를 수 있는 effort 단계, effort를 못 받으면 None(issue #432). model ""·None = CLI 기본 모델."""
+    models = MODEL_CHOICES.get(backend) or {}
+    return models[model] if model in models else EFFORTS.get(backend)
 
 
 def backend_error(conf, home):
@@ -353,6 +362,8 @@ def main():
     kw = dict(system_prompt=sp, cwd=home, allowed_tools=conf.get("allowed_tools"),
               tools=conf.get("tools"), model=model, stall_timeout=parse_duration(conf["stall"]) if conf.get("stall")
               else float(os.environ.get("TF_AGENT_STALL", 600)))
+    if conf.get("effort") and backend in EFFORTS and backend == conf.get("backend", "claude"):  # 맨 위 effort(issue #432)
+        kw["effort"] = conf["effort"]
     if backend == "claude":
         res, resumed = run_claude(c, t, view, prompt, extra, sp, kw)
     elif backend == "kimi":  # 스킬은 CLI가 직접 읽는다

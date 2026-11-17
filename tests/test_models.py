@@ -28,6 +28,7 @@ class Models(unittest.TestCase):
 
         def agent(prompt, **kw):
             seen.append(kw["model"])
+            self.effort = kw.get("effort")
             return AgentResult(ok=True, text="끝")
         out = io.StringIO()
         with mock.patch.dict(os.environ, {"TF_MODULE_ROOT": root, **(env or {})}), \
@@ -35,6 +36,12 @@ class Models(unittest.TestCase):
                 mock.patch.object(agent_module, "run_agent", agent), redirect_stdout(out):
             agent_module.main()
         return seen[0], json.loads(out.getvalue().splitlines()[-1])["model"]
+
+    def test_effort_passed(self):  # issue #432 — agent.toml 맨 위 effort를 러너에 넘긴다
+        self.run_main("build", 'effort = "high"\n')
+        self.assertEqual(self.effort, "high")
+        self.run_main("build", "")
+        self.assertIsNone(self.effort)
 
     def test_kind_override(self):
         self.assertEqual(self.run_main("report", 'model = "opus"\n[models]\nreport = "haiku"\n'), ("haiku", "haiku"))

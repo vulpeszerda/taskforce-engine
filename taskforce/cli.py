@@ -20,7 +20,8 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce ticket note <project> <id> <text> [--attach 파일]           # 티켓 진행 스레드에 글 이어 쓰기(첨부는 그 글에)
   taskforce ticket apply <project> [file]                               # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
   taskforce module show <project> <module>                              # 홈·실행 설정·종류별 모델·시스템 프롬프트 전문(실행 때와 같음)
-  taskforce module set-model <project> <module> <model|"">              # agent.toml 맨 위 model 바꾸기("" = 기본) — 다음 실행부터
+  taskforce module set-model <project> <module> [<model|"">] [--backend B] [--effort E]   # agent.toml 맨 위 값 바꾸기("" = 기본) — 다음 실행부터
+  taskforce module set-all <project> [--backend B] [--model M] [--effort E] [--dry-run]   # 층의 SDK 에이전트 모듈 전부 같은 값으로
   taskforce module pause|resume <project> <module> [--reason ..]        # 모듈 멈추기·다시 켜기(결과 JSON, 거절은 종료 2)
   taskforce dashboard <project> [--port 8787] [--base-path /x] [--allow-host H]   # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
   taskforce hub [--config F] serve [--port 8700] [--host H] · add <이름> --url U · remove <이름> · list · passwd · cf-email add|remove <메일>
@@ -177,7 +178,10 @@ def engine_main(argv=None):
     verb(ts, "apply").add_argument("file", nargs="?", default="-")
     ms = sub.add_parser("module").add_subparsers(dest="mcmd", required=True)
     verb(ms, "show").add_argument("module")  # 설정·시스템 프롬프트 전문(issue #382)
-    q = verb(ms, "set-model"); q.add_argument("module"); q.add_argument("model")  # ""면 기본으로(issue #382)
+    q = verb(ms, "set-model"); q.add_argument("module"); q.add_argument("model", nargs="?")  # ""면 기본으로(issue #382)
+    q.add_argument("--backend"); q.add_argument("--effort")  # issue #432 — 안 주면 그대로
+    q = verb(ms, "set-all"); q.add_argument("--model"); q.add_argument("--backend"); q.add_argument("--effort")
+    q.add_argument("--dry-run", action="store_true")  # 층의 SDK 에이전트 모듈 전부(issue #432)
     for n in ("pause", "resume"):
         q = verb(ms, n); q.add_argument("module"); q.add_argument("--reason", default="")
     a = ap.parse_args(argv)
@@ -290,8 +294,12 @@ def ticket_main(a):
         if a.cmd == "module":
             if a.mcmd == "show":
                 r = dashboard.module_info(e, a.module.lstrip("/"))
+            elif a.mcmd == "set-all":
+                r = dashboard.set_all(e, a.backend, a.model, a.effort, a.user, a.via, a.dry_run)
+                if not a.dry_run:
+                    via("set-all", r)
             else:
-                r = dashboard.set_model(e, a.module.lstrip("/"), a.model, a.user, a.via)
+                r = dashboard.set_model(e, a.module.lstrip("/"), a.model, a.user, a.via, a.backend, a.effort)
                 via("set-model", r)
         elif a.hcmd == "send":
             text = sys.stdin.read() if a.text == "-" else a.text

@@ -396,9 +396,9 @@ def visible_tools(allowed_tools, tools=None):
 
 
 def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None, stall_timeout=600,
-              claude="claude", tools=None, persist=False, resume=None):
+              claude="claude", tools=None, persist=False, resume=None, effort=None):
     """에이전트 한 번 실행. stall_timeout초 동안 출력이 없으면 멈춘 것으로 보고 끊는다.
-    persist면 세션을 남기고(res.session_id), resume = 이어 붙일 세션 id(issue #259)."""
+    persist면 세션을 남기고(res.session_id), resume = 이어 붙일 세션 id(issue #259). effort = --effort 단계(issue #432)."""
     if q := quota_left():  # 같은 계정의 다른 모듈·인스턴스가 이미 한도를 봤다 — 띄우지 않고 그 시각까지 쉰다(issue #149)
         return AgentResult(error=f"사용량 한도 중이라 claude를 띄우지 않았어요(공용 한도 파일): {q[1]}", failure="quota",
                            retry_after=float(max(1, int(q[0]))))
@@ -410,10 +410,11 @@ def run_agent(prompt, system_prompt="", cwd=None, allowed_tools=None, model=None
         return AgentResult(error=f"이 기기의 Claude 세션 {max_sessions()}개가 다 차서 띄우지 않았어요(슬롯: {slots_dir()})",
                            failure="busy", retry_after=float(SLOT_RETRY))
     with slot:
-        return _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, tools, persist, resume)
+        return _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, tools, persist, resume, effort)
 
 
-def _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, tools, persist=False, resume=None):
+def _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, tools, persist=False, resume=None,
+         effort=None):
     cwd = cwd or os.getcwd()
     env, shim = _env()
     skill, extra = skill_args(cwd, shim)  # 플러그인 폴더도 shim 안에 둬서 끝날 때 같이 지운다
@@ -425,6 +426,8 @@ def _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, t
         cmd += ["--append-system-prompt", system_prompt]
     if model:
         cmd += ["--model", model]
+    if effort:
+        cmd += ["--effort", effort]
     res = AgentResult()
     try:
         stream(cmd, cwd, env, res, _consume, stall_timeout)

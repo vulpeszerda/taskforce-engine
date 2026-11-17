@@ -116,7 +116,7 @@
 | `alarm.sent` | key(넘은 기준) · note(집계) — 사건 경보로 /LN에 signal을 보냄(issue #341) |
 | `module.registered` · `module.installed` · `module.deactivated` | module · version (pack · replaced · schema_warnings) |
 | `module.paused` · `module.resumed` | module · by · reason |
-| `module.model_set` | module · by(`@outer`) · before · model(None = 기본) · user · via. 사람이 `taskforce module set-model`로 agent.toml의 model을 바꿈(issue #382) |
+| `module.model_set` | module · by(`@outer`) · before·after(각각 backend·model·effort, None = 기본) · user · via · all(`set-all`이면 true). 사람이 `taskforce module set-model`·`set-all`로 agent.toml 맨 위 값을 바꿈(issue #382·#432) |
 | `module.refreshed` · `module.contract_drift` · `module.contract_updated` · `module.upgraded` | module · (fields · by · reason · approval · schema_warnings) |
 | `module.pack_files_updated` | module · files · by — 코어 팩이 바꾼 파일을 팩 그대로인 홈에 덮어씀(issue #317). `merged` = true면 팩과 다른 홈에 겹치지 않는 팩 변경을 3방향 병합함(issue #425) |
 | `attachment.stored` | ref · size · by · new (내용은 싣지 않음) |

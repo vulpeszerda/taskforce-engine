@@ -32,6 +32,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import time
 import tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -278,35 +279,111 @@ def module_info(e, mid):
     backend = conf.get("backend", "claude")  # set-model이 고치는 맨 위 model의 backend
     choices = am.MODEL_CHOICES.get(backend)
     return {**out, "agent": conf, "models": models,
-            "model_choices": {"backend": backend, "choices": ["", *choices] if choices else None},
+            "model_choices": {"backend": backend, "choices": ["", *choices] if choices else None,
+                              "backends": {b: _backend_choices(conf, b) for b in am.BACKENDS}},
             "system_prompt": am.system_prompt(role, e.rules("/" + mid)["text"])}
 
 
-def set_model(e, mid, model, user=None, via=None):
-    """사람 권한으로 agent.toml의 맨 위 model을 바꾼다(issue #382) — 빈 값이면 줄을 지워 기본으로.
-    다음 실행부터 적용된다(SDK가 실행마다 agent.toml을 읽는다). module.model_set에 누가·전·후를 남긴다."""
+def _backend_choices(conf, b):
+    """backend 하나의 고를 목록(issue #432) — models: 모델마다 effort 단계(None = effort 없음, [""]은 CLI 기본 모델),
+    엔진이 모델을 모르면 None(아무 이름) · efforts: 목록에 없는 모델 이름의 effort 단계 · error: 이 backend로 못 도는 이유."""
+    from .sdk import agent_module as am
+    models = am.MODEL_CHOICES.get(b)
+    err = am.backend_error({**conf, "backend": b, "backends": {}}, None) or (
+        None if shutil.which(b) else f"{b} CLI가 이 기기에 없어요")
+    return {"models": [{"model": x, "efforts": list(v) if v else None}
+                       for x, v in [("", am.EFFORTS.get(b)), *models.items()]] if models else None,
+            "efforts": list(am.EFFORTS[b]) if b in am.EFFORTS else None, "error": err}
+
+
+SET_KEYS = ("backend", "model", "effort")  # set-model이 고치는 agent.toml 맨 위 값(issue #382·#432)
+
+
+def _plan(e, mid, backend=None, model=None, effort=None):
+    """모듈 하나를 바꾼 뒤 값을 미리 계산한다 — 쓰지 않는다. None = 그대로, "" = 기본(줄을 지움).
+    backend가 바뀌면 model·effort는 따로 주지 않는 한 그 backend 기본으로 돌아간다. 고른 effort를 새 모델이 못 받으면 기본으로."""
+    from .sdk import agent_module as am
     m, p, conf = _agent_conf(e, mid)
     if AGENT_MODULE not in m["manifest"]["run"]["command"]:
         raise TFError(f"{mid}는 SDK 에이전트 모듈이 아니라 모델을 바꿀 수 없어요")
-    if not re.fullmatch(r"[\w.:\[\]/-]*", model):
-        raise TFError(f"모델 이름 {model!r}에 쓸 수 없는 글자가 있어요")
-    old = conf.get("model")
+    before = {k: conf.get(k) for k in SET_KEYS}
+    after = dict(before)
+    if backend is not None and (backend or "claude") == (before["backend"] or "claude"):
+        backend = None  # 이미 그 backend(적은 것·기본 claude) — 그대로
+    if backend is not None:
+        after = {"backend": None, "model": None, "effort": None}
+    for k, v in (("backend", backend), ("model", model), ("effort", effort)):
+        if v is not None:
+            after[k] = v or None
+    b = after["backend"] or "claude"
+    if b not in am.BACKENDS:
+        raise TFError(f"backend {b!r}는 모르는 값이에요. 고를 수 있는 값: {', '.join(am.BACKENDS)}")
+    if err := am.backend_error({**conf, "backend": b}, None):
+        raise TFError(f"{mid}: {err}")
+    if not re.fullmatch(r"[\w.:\[\]/-]*", after["model"] or ""):
+        raise TFError(f"모델 이름 {after['model']!r}에 쓸 수 없는 글자가 있어요")
+    levels = am.efforts_for(b, after["model"] or "")
+    if after["effort"] and after["effort"] not in (levels or ()):
+        if effort:
+            raise TFError(f"{b} {after['model'] or '기본 모델'}에는 effort {effort!r}를 고를 수 없어요"
+                          + (f" — 고를 수 있는 값: {', '.join(levels)}" if levels else " — effort 없음"))
+        after["effort"] = None
+    bs, ms = conf.get("backends") or {}, conf.get("models") or {}
+    kept = [{"module": mid, "kind": k, "backend": bs.get(k), "model": ms.get(k)} for k in sorted({*bs, *ms})]
+    return {"module": mid, "path": p, "before": before, "after": after, "changed": after != before, "kept_by_kind": kept}
+
+
+def _write(plan):
+    """agent.toml 맨 위의 backend·model·effort를 plan의 after로 고쳐 쓴다 — 나머지 줄은 그대로."""
+    p, after = plan["path"], plan["after"]
     lines = open(p, encoding="utf-8").read().splitlines() if os.path.exists(p) else []
     top = next((i for i, x in enumerate(lines) if x.lstrip().startswith("[")), len(lines))
-    lines = [x for i, x in enumerate(lines) if i >= top or not re.match(r"\s*model\s*=", x)]
+    lines = [x for i, x in enumerate(lines) if i >= top or not re.match(r"\s*(backend|model|effort)\s*=", x)]
     top = next((i for i, x in enumerate(lines) if x.lstrip().startswith("[")), len(lines))
-    if model:
-        lines.insert(top, f'model = "{model}"')
+    lines[top:top] = [f'{k} = "{after[k]}"' for k in SET_KEYS if after[k]]
     text = "\n".join(lines) + "\n"
-    if tomllib.loads(text).get("model") != (model or None):
+    if {k: tomllib.loads(text).get(k) for k in SET_KEYS} != after:
         raise TFError("agent.toml을 고친 결과를 읽을 수 없어 바꾸지 않았어요")
     with open(p + ".tmp", "w", encoding="utf-8") as f:
         f.write(text)
     os.replace(p + ".tmp", p)
-    e.event("module.model_set", module=mid, by="@outer", before=old, model=model or None, user=user or None, via=via)
-    kinds = sorted((conf.get("models") or {}))
-    return {"module": mid, "before": old, "model": model or None, "applies": "다음 실행부터",
-            "kept_by_kind": kinds}  # [models]에 따로 적힌 종류는 그 모델 그대로
+
+
+def _result(plan):
+    return {k: plan[k] for k in ("module", "before", "after", "changed", "kept_by_kind")}
+
+
+def set_model(e, mid, model=None, user=None, via=None, backend=None, effort=None):
+    """사람 권한으로 agent.toml 맨 위의 backend·model·effort를 바꾼다(issue #382·#432) — 빈 값이면 줄을 지워 기본으로.
+    다음 실행부터 적용된다(SDK가 실행마다 agent.toml을 읽는다). module.model_set에 누가·전·후를 남긴다.
+    kept_by_kind: [backends]·[models]에 종류별로 따로 적혀 이 변경 뒤에도 남는 값."""
+    plan = _plan(e, mid, backend, model, effort)
+    if plan["changed"]:
+        _write(plan)
+        e.event("module.model_set", module=mid, by="@outer", before=plan["before"], after=plan["after"],
+                user=user or None, via=via)
+    return {**_result(plan), "model": plan["after"]["model"], "applies": "다음 실행부터"}
+
+
+def set_all(e, backend=None, model=None, effort=None, user=None, via=None, dry_run=False):
+    """층의 SDK 에이전트 모듈 전부에 같은 set-model을 차례로 적용한다(issue #432). 하나라도 거절되면 아무것도 바꾸지 않는다.
+    dry_run이면 바꾸지 않고 같은 결과(모듈별 전·후, 그대로인 모듈, 빠진 스크립트 모듈, 종류별로 남는 값)만 돌려준다."""
+    plans, skipped = [], []
+    for m in e.store.modules():
+        if AGENT_MODULE in m["manifest"]["run"]["command"]:
+            plans.append(_plan(e, m["id"], backend, model, effort))
+        else:
+            skipped.append(m["id"])
+    if not dry_run:
+        for plan in plans:
+            if plan["changed"]:
+                _write(plan)
+                e.event("module.model_set", module=plan["module"], by="@outer", before=plan["before"],
+                        after=plan["after"], user=user or None, via=via, all=True)
+    return {"dry_run": dry_run, "changed": [_result(x) for x in plans if x["changed"]],
+            "unchanged": [x["module"] for x in plans if not x["changed"]], "skipped": skipped,
+            "kept_by_kind": [k for x in plans for k in x["kept_by_kind"]],
+            "applies": "바꾸지 않음(미리보기)" if dry_run else "다음 실행부터"}
 
 
 def _brief(n):

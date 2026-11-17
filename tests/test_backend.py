@@ -154,10 +154,16 @@ class Codex(Cli, unittest.TestCase):
         self.assertEqual(res.usage, {"agent": "codex", "input_tokens": 10, "output_tokens": 3, "cost_usd": None,
                                      "turns": 1})
 
+    def test_effort(self):  # issue #432 — model_reasoning_effort로 넘긴다
+        lines = [json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "끝"}})]
+        _, args = self.run_cli(lines, effort="high")
+        self.assertEqual(args[-3:-1], ["-c", 'model_reasoning_effort="high"'])
+
     def test_no_model_and_error_event(self):
         res, args = self.run_cli([json.dumps({"type": "turn.failed", "error": {"message": "usage limit reached"}})],
                                  code=1)
         self.assertNotIn("--model", args)
+        self.assertFalse(any("model_reasoning_effort" in x for x in args))
         self.assertEqual(args[-1], "일해")
         self.assertEqual(res.usage, {"agent": "codex"})
         self.assertEqual((res.ok, res.error), (False, "usage limit reached"))
