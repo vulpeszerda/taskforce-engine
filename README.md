@@ -57,7 +57,7 @@ taskforce run <project>                           # 엔진 시작(한 층 = 프�
 taskforce ticket send <project> "시장 조사해줘"     # 바깥(사람) → Leader (directive)
 taskforce ticket inbox <project>                   # 최상위 @up이 바깥에 보낸 것
 taskforce ticket answer <project> T-000012 "채택"   # 답하면 기다리던 티켓의 블로커가 풀림
-taskforce ticket apply <project> answers.txt       # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
+taskforce ticket apply <project> answers.txt       # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리(--attach UP-12:그림.png로 그 답에 첨부)
 taskforce module pause <project> <module>          # 모듈 멈추기(다시 켜기는 resume)
 taskforce dashboard <project> [--port 8787]       # 티켓 대시보드 — http://127.0.0.1:8787/
 taskforce hub serve [--port 8700]                 # 대시보드 허브 — 로그인 + 여러 인스턴스를 한 주소에서

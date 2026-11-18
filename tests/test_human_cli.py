@@ -122,6 +122,23 @@ class HumanCLI(unittest.TestCase):
         code, _, err = self.run_cli("attachment", "sha256:../../tickets.db")
         self.assertEqual(code, 1)
 
+    def test_apply_attach(self):
+        """apply --attach <티켓>:<파일>은 그 답의 결과에 붙고, 형식이 틀리면 거절한다(issue #450)."""
+        import os
+        png = os.path.join(self.dir, "문양.png")
+        with open(png, "wb") as f:
+            f.write(b"\x89PNG nova")
+        d = self.e.send("/Leader", "@up", "decision", {"question": "어느 문양?"})
+        ans = os.path.join(self.dir, "answers.txt")
+        with open(ans, "w", encoding="utf-8") as f:
+            f.write(f"결정 보드 답변\n- {d} | 수정 채택 | 이 그림처럼\n")
+        code, r, _ = self.run_cli("apply", ans, "--attach", f"{d}:{png}")
+        self.assertEqual((code, r[0]["choice"]), (0, "수정 채택"))
+        self.assertEqual([x["name"] for x in self.e.get("@outer", d)["attachments"]], ["문양.png"])
+        code, out, err = self.run_cli("apply", ans, "--attach", png)  # <티켓>: 없이
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("error", last_json(err))
+
     def test_error_is_json(self):
         code, out, err = self.run_cli("cancel", "T-999999")
         self.assertEqual((code, out), (1, None))

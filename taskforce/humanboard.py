@@ -10,6 +10,8 @@ apply는 이 형식의 텍스트를 받는다(옛 결정 보드의 '답변 모�
 import json
 import re
 
+from .core import TFError
+
 CHOICES_DECISION = ("채택", "수정 채택", "기각", "보류")  # data.options가 없는 decision(옛 티켓과 같음)
 CHOICES_OPTIONS_TAIL = ("기각", "보류", "다른 방향")  # data.options가 있으면 각 안 뒤에 붙는다(issue #131)
 CHOICES_TASK = ("했어요", "결과 붙임", "못 해요", "보류")  # data.human_task가 참인 decision — 사람에게 맡긴 일(issue #148)
@@ -59,11 +61,13 @@ def resolve(t, choice):
     return choice if choice in choices(t) else None
 
 
-def answer(engine, tid, choice, note=""):
+def answer(engine, tid, choice, note="", attachments=None):
     """사람에게 온 티켓 하나에 답한다. (선택, 처리 내용)을 돌려준다 — 처리하지 못하면 선택 자리에 "건너뜀".
     선택지는 choices(t)를 따르고, NEEDS_NOTE는 코멘트가 있어야 받는다(issue #131).
-    보류는 코멘트만 log에 남기고 티켓은 그대로 둔다. 보고에 단 코멘트는 Leader에게 피드백 지시로 보낸다(T-0062)."""
+    보류는 코멘트만 log에 남기고 티켓은 그대로 둔다. 보고에 단 코멘트는 Leader에게 피드백 지시로 보낸다(T-0062).
+    attachments(sha256: 참조)는 결과에 붙는다 — 결과가 없는 보류면 그 티켓 스레드 note에 붙인다(issue #450)."""
     note = (note or "").strip()
+    attachments = list(attachments or [])
     t = engine.store.ticket(tid)
     if not t or t["to_addr"] not in ("@up", "@up:AU"):
         return "건너뜀", "사람에게 온 티켓이 아니에요"
@@ -78,9 +82,12 @@ def answer(engine, tid, choice, note=""):
     if choice == "보류":
         with engine.store.tx():
             engine.store.add_log(tid, "human_note", {"choice": "보류", "note": note})
+        if attachments:
+            engine.note("@outer", tid, f"보류 — {note}" if note else "보류", attachments)
+            return "보류", "코멘트 기록 + 첨부를 스레드 note에"
         return "보류", "코멘트만 기록"
     result = f"{choice} — {note}" if note else choice
-    engine.done("@outer", tid, result)
+    engine.done("@outer", tid, result, attachments)
     if t["kind"] == "report" and note and engine._mod(engine.cfg["leader"]):
         how = "" if choice == "확인" else f"({choice})"
         text = f"[{tid} 보고에 대한 피드백{how}] {note}"
@@ -94,11 +101,14 @@ def answer(engine, tid, choice, note=""):
 _LINE = re.compile(r"^\s*-\s*((?:[A-Za-z0-9_-]+\.)?[A-Z][A-Z0-9]*-\d+)\s*\|\s*([^|]*?)\s*\|\s*(.*)$")
 
 
-def apply(engine, text):
-    """붙여 넣은 답변을 처리한다. (티켓, 선택, 처리 내용) 목록을 돌려준다."""
-    out = []
-    for line in text.splitlines():
-        m = _LINE.match(line)
-        if m:
-            out.append((m.group(1), *answer(engine, m.group(1), m.group(2), m.group(3))))
-    return out
+def apply(engine, text, attachments=None):
+    """붙여 넣은 답변을 처리한다. (티켓, 선택, 처리 내용) 목록을 돌려준다.
+    attachments는 {답 줄에 쓴 티켓 ID: [sha256: 참조, …]} — 그 줄의 답에 붙는다(issue #450).
+    답 줄에 없는 티켓의 첨부가 있으면 아무것도 처리하지 않고 거절한다."""
+    attachments = attachments or {}
+    lines = [m for m in map(_LINE.match, text.splitlines()) if m]
+    missing = sorted(set(attachments) - {m.group(1) for m in lines})
+    if missing:
+        raise TFError(f"첨부한 티켓 {', '.join(missing)}에 대한 답 줄이 없어요")
+    return [(m.group(1), *answer(engine, m.group(1), m.group(2), m.group(3), attachments.get(m.group(1))))
+            for m in lines]
