@@ -77,6 +77,8 @@ from .core import Engine, TFError
 
 
 UPGRADE_PENDING = 3  # upgrade --check: 새 버전이나 넘길 팩 변경이 있다(agent.toml gates가 claude를 깨우는 신호)
+# 티켓 전체(log·thread)를 돌려받는 모듈 쓰기 명령 — 출력이 실행 대화에 쌓이니 id·status만 찍는다(issue #435)
+SHORT_REPLY = ("done", "drop", "cancel", "block", "unblock", "ticket")
 
 
 def _print(x):
@@ -650,6 +652,8 @@ def tf_main(argv=None):
             with open(a.out, "wb") as f:
                 f.write(base64.b64decode(c.call("attach_get", ref=a.ref)))
             r = a.out
+        if a.cmd in SHORT_REPLY and isinstance(r, dict) and "id" in r:
+            r = {"id": r["id"], "status": r.get("status")}  # 끝낸 쪽은 내용을 안다 — 전체는 tf show(issue #435)
         _print(r)
     except (APIError, OSError) as ex:
         print(f"거절: {ex}", file=sys.stderr)
