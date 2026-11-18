@@ -22,6 +22,24 @@ class HumanBoard(unittest.TestCase):
         self.assertEqual(self.e.store.ticket(d)["result"], "수정 채택 — 범위를 줄여서")
         self.assertEqual(self.e.next("/Leader")["id"], a)  # 사람의 답으로 블로커가 풀림
 
+    def test_apply_attachments(self):  # issue #450 — 결과 있는 답은 결과에, 보류는 스레드 note에
+        db = self.e.store.db
+        a = self.e.send("@outer", "/Leader", "directive", {"text": "조사해 줘"})
+        self.e.take("/Leader", a)
+        d = self.e.send("/Leader", "@up", "decision", {"question": "Q?", "recommendation": "R", "reasons": "W"}, blocks=a)
+        h = self.e.send("/Leader", "@up", "decision", {"question": "Q2?", "recommendation": "R", "reasons": "W"})
+        img = self.e.attach_put("@outer", b"png", "ref.png")
+        vid = self.e.attach_put("@outer", b"mp4", "ref.mp4")
+        out = apply(self.e, f"- {d} | 채택 | 그림 참고\n- {h} | 보류 | 나중에\n", {d: [img], h: [vid]})
+        self.assertEqual([o[1] for o in out], ["채택", "보류"])
+        self.assertEqual([r[0] for r in db.execute("SELECT hash FROM ticket_attachments WHERE ticket_id=?", (d,))], [img])
+        resolved = [x for x in self.e.store.ticket_full(a)["log"] if x["type"] == "blocker_resolved"]
+        self.assertEqual(resolved[-1]["data"]["attachments"], [img])  # 담당 모듈이 tf fetch로 연다
+        self.assertEqual(self.e.store.ticket(h)["status"], "todo")
+        self.assertEqual([r[0] for r in db.execute("SELECT hash FROM thread_attachments WHERE ticket_id=?", (h,))], [vid])
+        with self.assertRaises(Exception):  # 답 줄에 없는 티켓의 첨부는 아무것도 처리하지 않고 거절
+            apply(self.e, f"- {d} | 채택 | x\n", {"T-999999": [img]})
+
     def test_report_comment_becomes_feedback(self):  # issue #14
         r = self.e.send("/Leader", "@up", "report", {"summary": "감사 결과"})
         out = apply(self.e, f"- {r} | 확인 | 1)은 보류, 3)은 추가해")

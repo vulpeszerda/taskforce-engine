@@ -18,7 +18,7 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce ticket show <project> <id>
   taskforce ticket attachment <project> <sha256:…>                      # 첨부의 name·size·mime·path(읽기 전용 원본)
   taskforce ticket note <project> <id> <text> [--attach 파일]           # 티켓 진행 스레드에 글 이어 쓰기(첨부는 그 글에)
-  taskforce ticket apply <project> [file]                               # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리
+  taskforce ticket apply <project> [file] [--attach UP-12:파일]         # '- UP-12 | 채택 | 코멘트' 줄들을 한 번에 처리(첨부는 그 답에)
   taskforce module show <project> <module>                              # 홈·실행 설정·종류별 모델·시스템 프롬프트 전문(실행 때와 같음)
   taskforce module set-model <project> <module> [<model|"">] [--backend B] [--effort E]   # agent.toml 맨 위 값 바꾸기("" = 기본) — 다음 실행부터
   taskforce module set-all <project> [--backend B] [--model M] [--effort E] [--dry-run]   # 층의 SDK 에이전트 모듈 전부 같은 값으로
@@ -179,7 +179,9 @@ def engine_main(argv=None):
     verb(ts, "attachment").add_argument("ref")  # 이름·크기·MIME·저장 경로(issue #143)
     q = verb(ts, "note"); q.add_argument("id"); q.add_argument("text")
     q.add_argument("--attach", action="append", default=[], help=ATTACH)  # issue #292
-    verb(ts, "apply").add_argument("file", nargs="?", default="-")
+    q = verb(ts, "apply"); q.add_argument("file", nargs="?", default="-")
+    q.add_argument("--attach", action="append", default=[],
+                   help="<티켓>:<파일 또는 sha256:해시> — 그 티켓 답의 결과에(보류면 스레드 note에) 붙인다. 반복 가능(issue #450)")
     ms = sub.add_parser("module").add_subparsers(dest="mcmd", required=True)
     verb(ms, "show").add_argument("module")  # 설정·시스템 프롬프트 전문(issue #382)
     q = verb(ms, "set-model"); q.add_argument("module"); q.add_argument("model", nargs="?")  # ""면 기본으로(issue #382)
@@ -348,7 +350,13 @@ def ticket_main(a):
         elif a.hcmd == "apply":
             from .humanboard import apply
             text = sys.stdin.read() if a.file == "-" else open(a.file, encoding="utf-8").read()
-            r = [{"id": tid, "choice": choice, "result": how} for tid, choice, how in apply(e, text)]
+            atts = {}  # --attach <티켓>:<파일|sha256:…> — 그 티켓 답에 붙는다(issue #450)
+            for v in a.attach:
+                tid, sep, ref = v.partition(":")
+                if not sep or not tid or not ref:
+                    raise TFError(f"apply --attach {v!r}: <티켓>:<파일 또는 sha256:해시>로 주세요")
+                atts.setdefault(tid, []).extend(attach_refs([ref]))
+            r = [{"id": tid, "choice": choice, "result": how} for tid, choice, how in apply(e, text, atts)]
             for x in r:
                 if x["choice"] != "건너뜀":
                     via("answer", x)
