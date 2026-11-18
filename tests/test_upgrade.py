@@ -176,6 +176,18 @@ class Upgrade(unittest.TestCase):
         sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "tools/gate.py", "patch": "+a", "base": "옛\n"}]})
         self.assertEqual(sent, [])  # 홈에 없는 파일만 바뀜 — 알림 없음
 
+    def test_pack_file_ticket_sent_once_per_upgrade(self):  # issue #437 — base만 옮김과 upgrade_started가 같은 구간을 다 넘김
+        self.e.install("Leader")
+        self.e.install("DV")
+        root = self.e.store.module("DV")["root"]
+        with open(os.path.join(root, "RULES.md"), "a", encoding="utf-8") as f:
+            f.write("\n홈이 고침\n")
+        files = {"DV": [{"file": "RULES.md", "patch": "+b"}]}
+        sent, _ = self.e._pack_settings_tickets(OLD, NEW, files)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(self.e._pack_settings_tickets(OLD, NEW, files)[0], [])  # 같은 알림 두 번째 — 건너뜀
+        self.assertEqual(len(self.e._pack_settings_tickets(NEW, "c" * 40, files)[0]), 1)  # 다음 업그레이드는 다시 묻는다
+
     def test_pack_file_ticket_skips_change_already_in_home(self):  # issue #399 — 옛 팩·홈·새 팩 3방향 비교
         self.e.install("Leader")
         self.e.install("DV")
