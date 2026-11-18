@@ -366,13 +366,10 @@ def main():
         kw["effort"] = conf["effort"]
     if backend == "claude":
         res, resumed = run_claude(c, t, view, prompt, extra, sp, kw)
-    elif backend == "kimi":  # 스킬은 CLI가 직접 읽는다
-        skills = os.path.join(home or os.getcwd(), SKILLS_DIR)
-        res, resumed = kimi.run_agent(prompt, skills_dir=skills if os.path.isdir(skills) else None, **kw), None
     else:  # 다른 backend는 늘 냉시작(issue #259)
         kw["system_prompt"] = sp + skills_prompt(home or os.getcwd())
-        res, resumed = {"grok": grok.run_agent, "codex": codex.run_agent, "opencode": opencode.run_agent}[backend](
-            prompt, **kw), None
+        res, resumed = {"grok": grok.run_agent, "codex": codex.run_agent, "opencode": opencode.run_agent,
+                        "kimi": kimi.run_agent}[backend](prompt, **kw), None
     summary = {"handled": [t["id"]] + [x["id"] for x in fyi], "note": (res.text or res.error)[:200], "usage": res.usage, "stalled": res.stalled,
                "backend": backend,  # 어느 CLI가 돌았나 — 사용량 보고가 CLI별로 나눈다(issue #320)
                "model": model,  # 실제로 쓴 모델(None = CLI 기본) — 엔진이 run.ended에 그대로 남긴다(issue #194)
