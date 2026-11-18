@@ -420,6 +420,33 @@ class RemoteRetry(unittest.TestCase):  # issue #276 — GitHub SSH 인증이 가
         self.assertEqual(len(calls), 1)
 
 
+class ReinstallAgentport(unittest.TestCase):  # issue #442 — tf는 --no-deps라 필수 의존 agentport를 따로 깐다
+    def run_with(self, agentport_code):
+        calls = []
+
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            code = agentport_code if upgrade.AGENTPORT in cmd else 0
+            return mock.Mock(returncode=code, stdout="", stderr="Permission denied (publickey)")
+        err = io.StringIO()
+        with mock.patch.object(upgrade.subprocess, "run", fake), mock.patch.object(upgrade, "RETRY_WAIT", 0), \
+                mock.patch.object(sys, "stderr", err):
+            upgrade.reinstall("ssh://git@github.com/o/r.git", NEW)
+        return calls, err.getvalue()
+
+    def test_installs_agentport_after_tf(self):
+        calls, err = self.run_with(0)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("--no-deps", calls[0])
+        self.assertIn(upgrade.AGENTPORT, calls[1])
+        self.assertEqual(err, "")
+
+    def test_agentport_failure_only_warns(self):
+        calls, err = self.run_with(128)
+        self.assertEqual(len(calls), 4)  # tf 한 번 + agentport 세 번 시도
+        self.assertIn("agentport", err)
+
+
 class AutoUpgrade(unittest.TestCase):
     """issue #122 — [upgrade] cron 주기 확인, 재시작 직전 시험(upgrade_switch)과 되돌리기, 다시 뜬 뒤 기록."""
     setUp = Upgrade.setUp

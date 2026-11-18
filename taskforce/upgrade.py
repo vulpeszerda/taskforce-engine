@@ -20,6 +20,7 @@ from importlib import metadata
 PACKS = "taskforce/packs/"
 SETTINGS = ("agent.toml", "module.toml")  # 설치 때 홈에 복사되고 엔진·SDK는 홈 것만 읽는 팩 설정 — sync_pack_files가 복사하지 않는다(issue #314)
 RETRY_WAIT = 5  # 원격 git을 다시 해 보기 전 기다리는 초
+AGENTPORT = "agentport @ git+ssh://git@github.com/vulpeszerda/agentport.git@main"  # pyproject.toml dependencies와 같게
 
 
 class UpgradeError(Exception):
@@ -133,6 +134,12 @@ def reinstall(url, ref):
     """ref = 브랜치·태그·커밋. 올릴 때는 확인한 새 커밋, 되돌릴 때는 이전 설치본의 커밋을 준다(issue #122·#162)."""
     spec = f"git+{url}" + ("" if ref == "HEAD" else f"@{ref}")
     _run([sys.executable, "-m", "pip", "install", "-q", "--force-reinstall", "--no-deps", spec], 600, tries=3)
+    # --no-deps라 필수 의존 agentport는 따로 깐다(issue #442). private 레포라 권한이 없는 곳이 있어,
+    # 실패해도 tf 재설치는 끝낸다 — claude·opencode만 쓰는 설치는 agentport 없이도 돈다.
+    try:
+        _run([sys.executable, "-m", "pip", "install", "-q", "--upgrade", AGENTPORT], 600, tries=3)
+    except UpgradeError as ex:
+        print(f"경고: agentport를 설치하지 못했어요 — codex·kimi·grok 모듈은 안 돌아요: {ex}", file=sys.stderr)
 
 
 def verify(project):
