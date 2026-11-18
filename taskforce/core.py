@@ -1078,6 +1078,8 @@ class Engine:
         홈만의 변경과 겹치지 않는 팩 변경은 병합해 홈에 쓰고 module.pack_files_updated(merged)만 남긴다(issue #425) —
         설정(agent.toml·module.toml)은 권한·실행을 바꾸니 병합하지 않고 묻는다.
         홈에 사본이 없는 파일(지웠거나 `{packs}/…`로 팩 것을 바로 씀)도 묻지 않는다 — 반영할 사본이 없다(issue #416).
+        같은 (모듈, base→to, 파일 목록)은 한 번만 — base만 옮기는 upgrade와 재시작 뒤 upgrade_started가 같은 구간을
+        다 넘길 수 있다(issue #437, meta pack_settings:sent:<모듈>).
         (보낸 티켓 ID 목록, 이미 반영된 파일 {모듈: [파일]})."""
         if not self._mod(self.cfg["leader"]):
             return [], {}
@@ -1110,6 +1112,11 @@ class Engine:
                 files = [f for f in files if f["file"] not in done]
             if not files:
                 continue
+            key = [frm, to, sorted(f["file"] for f in files)]
+            if self.store.meta_get(f"pack_settings:sent:{mid}") == key:  # 같은 업그레이드를 두 경로가 다 넘김(issue #437)
+                continue
+            with self.store.tx():
+                self.store.meta_set(f"pack_settings:sent:{mid}", key)
             title = f"/{mid} 코어 팩 파일({', '.join(f['file'] for f in files)})이 바뀜 — 홈에 반영할지 판단"
             title = title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
             diffs = "".join(f"### {f['file']}\n```diff\n" + f["patch"][:self.PATCH_MAX]
