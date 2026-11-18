@@ -352,7 +352,7 @@ def ticket_main(a):
             for x in r:
                 if x["choice"] != "건너뜀":
                     via("answer", x)
-        if a.hcmd in ("answer", "apply") and e.instance_paused():  # send는 dashboard.act가 notice를 싣는다(issue #448)
+        if getattr(a, "hcmd", None) in ("answer", "apply") and e.instance_paused():  # send는 dashboard.act가 notice를 싣는다(issue #448)
             print(e.INSTANCE_PAUSED_NOTICE, file=sys.stderr)
     except (TFError, APIError, OSError) as ex:  # APIError: --data JSON 오류(text_fields)
         print(json.dumps({"error": str(ex)}, ensure_ascii=False), file=sys.stderr)
