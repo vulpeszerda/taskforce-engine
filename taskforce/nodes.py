@@ -81,15 +81,25 @@ def cli_path():
     return b if os.path.isfile(b) else ""
 
 
+def _state(engine):
+    """running 또는 paused(인스턴스 전체 멈춤, issue #448)."""
+    return "paused" if engine.instance_paused() else "running"
+
+
 def register(engine, beat, p=None):
     now = time.time()
     _update(engine.project, lambda _: {"id": node_id(engine), "path": engine.project, "parent": parent(engine),
                                        "pid": os.getpid(), "cli": cli_path(), "started_at": now, "alive_at": now,
-                                       "beat": float(beat), "state": "running"}, p)
+                                       "beat": float(beat), "state": _state(engine)}, p)
 
 
 def touch(engine, p=None):
-    _update(engine.project, lambda n: n and dict(n, alive_at=time.time()), p)
+    _update(engine.project, lambda n: n and dict(n, alive_at=time.time(), state=_state(engine)), p)
+
+
+def set_state(engine, p=None):
+    """state만 바로 고친다(멈추기·다시 켜기 때) — 꺼진(stopped) 항목은 그대로."""
+    _update(engine.project, lambda n: n and (n if n.get("state") == "stopped" else dict(n, state=_state(engine))), p)
 
 
 def stopped(engine, p=None):
@@ -107,9 +117,10 @@ def _pid_alive(pid):
 
 
 def alive(n, now=None):
-    """지금 도는 노드 — 멈춤 표시가 없고, 마지막 생존이 하트비트 3번 이내이고, pid가 살아 있다."""
+    """지금 도는 노드 — 꺼짐 표시가 없고(인스턴스 멈춤 paused도 엔진은 살아 있다), 마지막 생존이 하트비트 3번 이내이고,
+    pid가 살아 있다."""
     now = now or time.time()
-    return n.get("state") == "running" and now - float(n.get("alive_at", 0)) <= 3 * float(n.get("beat", 30)) \
+    return n.get("state") in ("running", "paused") and now - float(n.get("alive_at", 0)) <= 3 * float(n.get("beat", 30)) \
         and _pid_alive(n.get("pid"))
 
 
@@ -142,7 +153,7 @@ def tree_lines(rows):
     out = []
 
     def walk(n, depth):
-        mark = "" if n.get("alive") else " (멈춤)"
+        mark = (" (일시 멈춤)" if n.get("state") == "paused" else "") if n.get("alive") else " (멈춤)"
         out.append(f"{'  ' * depth}{n['id']}  pid {n.get('pid')}  {n['path']}{mark}")
         for c in children(rows, n["id"]):
             walk(c, depth + 1)

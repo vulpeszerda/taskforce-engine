@@ -332,6 +332,8 @@ class Runner:
         oneshot은 아직 티켓을 쥐지 않은 실행 수보다 꺼낼 티켓이 많을 때만 하나 더 띄운다 — 일 없는 실행을 만들지 않는다."""
         if self.e.restart_holding():  # 재시작 예약 중에는 새 실행을 시작하지 않는다(issue #33, 자동 업그레이드는 #227)
             return
+        if self.e.instance_holding():  # 인스턴스 멈춤·다시 켜며 업그레이드 중(issue #448)
+            return
         cap = self.e.cfg["max_concurrency"]
         ready = {}  # 칸을 나눌 oneshot 모듈 → 꺼낼 티켓(next 순서)
         for m in self.e.store.modules():

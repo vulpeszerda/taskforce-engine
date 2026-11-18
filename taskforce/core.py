@@ -784,6 +784,76 @@ class Engine:
         self._changed()
         return {"module": mid, "paused": False}
 
+    # --- 인스턴스 전체 멈춤(issue #448): 사람만. 멈춘 동안 새 실행·타이머·자동 업그레이드가 없다 ---
+    # meta instance:paused = {"by","reason","at"} — 엔진을 다시 띄워도 남는다.
+    # meta instance:resuming = 다시 켰고 아직 업그레이드 한 번을 안 끝냄 — 그동안도 새 실행을 시작하지 않는다.
+    INSTANCE_PAUSED_NOTICE = "인스턴스가 멈춰 있어 다시 켜야 처리돼요"
+
+    def instance_paused(self):
+        """멈춰 있으면 {"by","reason","at"}, 아니면 None."""
+        return self.store.meta_get("instance:paused")
+
+    def instance_holding(self):
+        """새 실행·타이머를 쉬는 때 — 멈춤 중이거나, 다시 켜며 업그레이드하는 중."""
+        return bool(self.instance_paused() or self.store.meta_get("instance:resuming"))
+
+    def _node_state(self):
+        try:  # 노드 목록(보기용) state를 바로 고친다 — 실패해도 하트비트가 곧 고친다
+            nodes.set_state(self)
+        except (OSError, ValueError):
+            pass
+
+    def pause_instance(self, actor, reason=""):
+        """인스턴스 전체를 멈춘다. 지금 떠 있는 실행은 끊지 않는다. 티켓(사람 지시 포함)은 받아 둔다."""
+        if actor != "@outer":
+            raise TFError("인스턴스 멈추기는 사람만 해요")
+        if self.instance_paused():
+            raise TFError("인스턴스가 이미 멈춰 있어요")
+        info = {"by": actor, "reason": reason or None, "at": _now_iso(self.clock())}
+        with self.lock, self.store.tx():
+            self.store.meta_set("instance:paused", info)
+        self.event("instance.paused", by=actor, reason=reason or None)
+        self._node_state()
+        self._changed()
+        return {"paused": True, **info}
+
+    def resume_instance(self, actor, reason=""):
+        """다시 켠다 — 타이머는 지금부터 다음 회차로 잡고(놓친 회차는 몰아 돌리지 않음),
+        엔진이 다음 하트비트에 tf를 한 번 업그레이드한 뒤 실행을 푼다(resume_tick)."""
+        if actor != "@outer":
+            raise TFError("인스턴스 다시 켜기는 사람만 해요")
+        if not self.instance_paused():
+            raise TFError("인스턴스가 멈춰 있지 않아요")
+        now = self.clock()
+        with self.lock, self.store.tx() as db:
+            self.store.meta_set("instance:paused", None)
+            self.store.meta_set("instance:resuming", {"by": actor, "at": _now_iso(now)})
+            for tm in db.execute("SELECT * FROM timers").fetchall():
+                db.execute("UPDATE timers SET next_at=? WHERE module=? AND name=?",
+                           (self._timer_next(dict(tm), now), tm["module"], tm["name"]))
+        self.event("instance.resumed", by=actor, reason=reason or None)
+        self._node_state()
+        self._changed()
+        return {"paused": False, "upgrade": "pending"}
+
+    def resume_tick(self, now):
+        """다시 켠 뒤 하트비트 — 업그레이드 한 번을 별도 스레드로 시작한다(끝나면 instance:resuming을 지운다)."""
+        if not self.store.meta_get("instance:resuming") or (self._upgrading and self._upgrading.is_alive()):
+            return
+        self._upgrading = threading.Thread(target=self._resume_upgrade, daemon=True)
+        self._upgrading.start()
+
+    def _resume_upgrade(self):
+        try:
+            if self.auto_upgrade and not self.restart_request():
+                self._auto_upgrade()  # 밀린 커밋 전부 — 팩·마이그레이션 티켓은 다시 뜬 뒤 upgrade_started가 한 번에 낸다
+        finally:
+            with self.store.tx():
+                self.store.meta_set("instance:resuming", None)
+                self.store.meta_set("upgrade:next_at", cron.next_after(self.cfg["upgrade_cron"], self.clock()))
+            self.event("instance.resume_upgraded", restart=bool(self.restart_request()))
+            self._changed()
+
     # --- 재시작 요청(issue #33): 등록 담당·Leader·사람만. 엔진은 지금 도는 실행이 끝나기를 기다렸다가 스스로 다시 뜬다 ---
     def request_restart(self, actor, reason=""):
         """재시작을 예약한다. 요청한 실행은 기다리지 않고 바로 끝내면 된다.
@@ -2927,7 +2997,8 @@ class Engine:
             with self.store.tx():
                 self.store.meta_set("active_seconds", self.store.active_seconds() + elapsed)
             active = self.store.active_seconds()
-            for tm in self.store.db.execute("SELECT * FROM timers WHERE next_at<=?", (now,)).fetchall():
+            holding = self.instance_holding()  # 인스턴스 멈춤 중엔 타이머 티켓을 만들지도 쌓지도 않는다(issue #448)
+            for tm in [] if holding else self.store.db.execute("SELECT * FROM timers WHERE next_at<=?", (now,)).fetchall():
                 with self.store.tx() as db:
                     db.execute("UPDATE timers SET next_at=? WHERE module=? AND name=?",
                                (self._timer_next(dict(tm), now), tm["module"], tm["name"]))
@@ -2960,7 +3031,10 @@ class Engine:
                     newp = {"P3": "P2", "P2": "P1"}[t["priority"]]
                     db.execute("UPDATE tickets SET priority=?, waiting_since_active=? WHERE id=?", (newp, active, t["id"]))
                     self.event("ticket.changed", ticket=t["id"], by="@engine", fields={"aging": newp})
-        self.upgrade_tick(now)
+        if holding:
+            self.resume_tick(now)  # 멈춤 중엔 아무것도 안 하고, 다시 켰으면 업그레이드 한 번
+        else:
+            self.upgrade_tick(now)
         self.housekeep(now)
         self.alarm_tick(now)
         self.vcs_tick(now)
