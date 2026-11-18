@@ -16,6 +16,8 @@ inbox 카드는 첫 줄 요약으로 접어 두고, 펼치면 본문을 마크�
     POST /api/cancel           {id, reason}            내가 보낸 지시 취소
     POST /api/note             {id, text}              티켓 진행 스레드에 글 이어 쓰기(issue #46)
     POST /api/pause|resume     {module, reason}        모듈 멈춤·재개(issue #27)
+    POST /api/instance_pause|instance_resume {reason}  인스턴스 전체 멈춤·다시 켜기(issue #448) — 멈춘 동안
+                               send·answer 응답에 notice("다시 켜야 처리돼요"), /api/summary에 paused
     GET  /api/nodes            노드 목록에서 지금 층의 노드 ID와 바로 아래 자식 층(issue #78)
     GET  /api/inner/board?node=<노드 ID>          안쪽 층의 보드 — 읽기 전용(이 층의 자손 노드만)
     GET  /api/inner/ticket/<id>?node=<노드 ID>    안쪽 층의 티켓 상세 — 읽기 전용
@@ -230,7 +232,8 @@ def summary(e):
     n = lambda q: e.store.db.execute(q).fetchone()[0]  # noqa: E731
     return {"layer": e.cfg["layer"], "now": time.time(),
             "inbox": n("SELECT COUNT(*) FROM tickets WHERE to_addr IN ('@up','@up:AU') AND status IN ('todo','doing')"),
-            "doing": n("SELECT COUNT(*) FROM tickets WHERE status='doing'")}
+            "doing": n("SELECT COUNT(*) FROM tickets WHERE status='doing'"),
+            "paused": e.instance_paused()}  # 인스턴스 전체 멈춤(issue #448) — 아니면 None
 
 
 def ticket(e, tid):
@@ -421,6 +424,8 @@ def act(e, action, data, via=None):
     """처리 하나 — 사람(@outer) 이름으로 엔진을 부른다. 실패는 TFError.
     via({"user": ...})가 있으면 허브를 거친 처리 — 처리한 티켓의 스레드와 관찰 기록에 "허브 경유"를 남긴다."""
     r = _act(e, action, data)
+    if action in ("send", "answer") and isinstance(r, dict) and e.instance_paused():
+        r["notice"] = e.INSTANCE_PAUSED_NOTICE  # 받아 두고 알린다 — 다시 켜면 처리된다(issue #448)
     if via is not None:
         record_via(e, via.get("via") or "hub", via.get("user") or "", action, r)
     return r
@@ -467,6 +472,8 @@ def _act(e, action, data):
         return e.note("@outer", str(data.get("id", "")), data.get("text", ""))
     if action in ("pause", "resume"):
         return getattr(e, action)("@outer", str(data.get("module", "")).lstrip("/"), data.get("reason", ""))
+    if action in ("instance_pause", "instance_resume"):  # 인스턴스 전체(issue #448)
+        return getattr(e, action.split("_")[1] + "_instance")("@outer", data.get("reason", ""))
     raise TFError(f"모르는 처리예요: {action}")
 
 
@@ -568,7 +575,7 @@ class _Handler(BaseHTTPRequestHandler):
         if self.headers.get("X-Taskforce") != "dashboard" or \
                 not self.headers.get("Content-Type", "").startswith("application/json"):
             return self._send(403, {"error": "대시보드 화면에서 보낸 요청이 아니에요"})
-        m = re.match(r"^/api/(answer|send|cancel|note|pause|resume)$", self._route()[0])
+        m = re.match(r"^/api/(answer|send|cancel|note|pause|resume|instance_pause|instance_resume)$", self._route()[0])
         if not m:
             return self._send(404, {"error": "없는 경로예요"})
         try:

@@ -23,6 +23,8 @@ taskforce — 엔진 운영과 사람 창구(층 0의 바깥).
   taskforce module set-model <project> <module> [<model|"">] [--backend B] [--effort E]   # agent.toml 맨 위 값 바꾸기("" = 기본) — 다음 실행부터
   taskforce module set-all <project> [--backend B] [--model M] [--effort E] [--dry-run]   # 층의 SDK 에이전트 모듈 전부 같은 값으로
   taskforce module pause|resume <project> <module> [--reason ..]        # 모듈 멈추기·다시 켜기(결과 JSON, 거절은 종료 2)
+  taskforce instance pause|resume <project> [--reason ..]               # 인스턴스 전체 — 멈춘 동안 실행·타이머·자동 업그레이드
+                                                                        # 없음, 다시 켜면 tf를 한 번 올린 뒤 재개(issue #448)
   taskforce dashboard <project> [--port 8787] [--base-path /x] [--allow-host H]   # 티켓 대시보드(127.0.0.1) — 보기·답하기·지시·멈춤
   taskforce hub [--config F] serve [--port 8700] [--host H] · add <이름> --url U · remove <이름> · list · passwd · cf-email add|remove <메일>
   taskforce status <project>
@@ -186,6 +188,9 @@ def engine_main(argv=None):
     q.add_argument("--dry-run", action="store_true")  # 층의 SDK 에이전트 모듈 전부(issue #432)
     for n in ("pause", "resume"):
         q = verb(ms, n); q.add_argument("module"); q.add_argument("--reason", default="")
+    ins = sub.add_parser("instance").add_subparsers(dest="icmd", required=True)  # 인스턴스 전체(issue #448)
+    for n in ("pause", "resume"):
+        verb(ins, n).add_argument("--reason", default="")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "init":
@@ -208,6 +213,8 @@ def engine_main(argv=None):
                 print("## stderr\n" + r["stderr"].rstrip("\n"))
         elif a.cmd == "module" and a.mcmd in ("pause", "resume"):
             _print(getattr(Engine(a.project), a.mcmd)("@outer", a.module, a.reason))
+        elif a.cmd == "instance":
+            _print(getattr(Engine(a.project), a.icmd + "_instance")("@outer", a.reason))
         elif a.cmd == "restart":
             _print(Engine(a.project).request_restart("@outer", a.reason))
         elif a.cmd == "upgrade":
@@ -345,6 +352,8 @@ def ticket_main(a):
             for x in r:
                 if x["choice"] != "건너뜀":
                     via("answer", x)
+        if getattr(a, "hcmd", None) in ("answer", "apply") and e.instance_paused():  # send는 dashboard.act가 notice를 싣는다(issue #448)
+            print(e.INSTANCE_PAUSED_NOTICE, file=sys.stderr)
     except (TFError, APIError, OSError) as ex:  # APIError: --data JSON 오류(text_fields)
         print(json.dumps({"error": str(ex)}, ensure_ascii=False), file=sys.stderr)
         return 1
