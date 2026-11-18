@@ -1,9 +1,12 @@
-"""agent.toml backend로 에이전트 CLI를 고른다(issue #236·#237) — 없으면 claude, 나머지는 가짜 CLI로 본다(실측 전)."""
+"""agent.toml backend로 에이전트 CLI를 고른다(issue #236·#237) — 없으면 claude. codex·kimi·grok은 가짜 agentport로,
+opencode는 가짜 CLI로 본다(issue #443)."""
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
@@ -37,9 +40,28 @@ class FakeClient:
         return FakeClient.ticket if op == "claim" else {"text": ""}
 
 
-class Grok(unittest.TestCase):
+class FakeAgentport(types.ModuleType):
+    """agentport 대역(issue #443) — run()이 받은 것을 남기고 정해 둔 이벤트를 낸다."""
+
+    def __init__(self, events):
+        super().__init__("agentport")
+        self.events, self.calls = events, []
+        self.PROFILES = {n: (lambda n: lambda **kw: types.SimpleNamespace(name=n, **kw))(n)
+                         for n in ("codex", "kimi", "grok")}
+
+    async def run(self, agent, prompt, **kw):
+        self.calls.append((agent, prompt, kw))
+        for ev in self.events:
+            yield types.SimpleNamespace(**{"text": "", "session_id": None, "usage": None, "failure": None,
+                                           "retry_after": None, **ev})
+
+
+class Acp:
+    """codex·kimi·grok 공통 검사(issue #443) — agentport 이벤트를 AgentResult로 옮기나. 쓰는 클래스가 mod·name을 정한다."""
+
     def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="tf-grok-")
+        self.dir = tempfile.mkdtemp(prefix=f"tf-{self.name}-")
+        self.exe = script(self.dir, self.name, "#!/bin/sh\n")
         d = tempfile.mkdtemp(prefix="tf-quota-")
         self.quota = os.path.join(d, "q.json")
         patch = mock.patch.dict(os.environ, {"TASKFORCE_CLAUDE_QUOTA": self.quota,
@@ -47,53 +69,70 @@ class Grok(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def run_grok(self, lines=(), err="", code=0, sleep=0, **kw):
-        exe = script(self.dir, "fake-grok", FAKE_GROK.format(py=sys.executable, lines=list(lines), err=err,
-                                                             code=code, sleep=sleep))
-        res = grok.run_agent("일해", cwd=self.dir, grok=exe, **kw)
-        with open(os.path.join(self.dir, "args.json")) as f:
-            return res, json.load(f)
+    def run_acp(self, events, **kw):
+        self.ap = FakeAgentport(events)
+        with mock.patch.dict(sys.modules, {"agentport": self.ap}):
+            return self.mod.run_agent("일해", cwd=self.dir, **{self.name: self.exe}, **kw)
 
-    def test_args_and_result(self):
-        lines = [json.dumps({"role": "user", "content": "일해"}), "로그 줄",
-                 json.dumps({"role": "assistant", "content": "끝냈어요"}),
-                 json.dumps({"usage": {"prompt_tokens": 10, "completion_tokens": 3}})]
-        res, args = self.run_grok(lines, system_prompt="역할", model="grok-4")
-        self.assertEqual(args[:2], ["--prompt", "역할\n\n---\n\n일해"])
-        self.assertEqual(args[2:4], ["--directory", self.dir])
-        self.assertEqual(args[4:], ["--model", "grok-4"])
-        self.assertTrue(res.ok)
-        self.assertIsNone(res.failure)
-        self.assertEqual(res.text, "끝냈어요")
-        self.assertEqual(res.usage, {"agent": "grok", "input_tokens": 10, "output_tokens": 3, "cost_usd": None,
-                                     "turns": None})
+    def test_result_and_usage(self):
+        res = self.run_acp([{"kind": "text_delta", "text": "끝"}, {"kind": "usage", "usage": {"cost": {"amount": 0.02}}},
+                            {"kind": "usage", "usage": {"input_tokens": 10, "output_tokens": 3}},
+                            {"kind": "done", "text": "끝냈어요", "session_id": "s1"}], system_prompt="역할", model="m1")
+        agent, prompt, kw = self.ap.calls[0]
+        self.assertEqual((agent.name, agent.model, prompt), (self.name, "m1", "일해"))
+        self.assertEqual((kw["cwd"], kw["system_prompt"]), (self.dir, "역할"))
+        self.assertEqual(kw["env"]["PATH"].split(os.pathsep)[0], self.dir)  # 프로필이 찾는 CLI = 받은 exe
+        shim = kw["env"]["PATH"].split(os.pathsep)[1]  # tf shim(_env) 폴더 — 실행이 끝나면 지운다
+        self.assertTrue(os.path.basename(shim).startswith("tf-bin-"))
+        self.assertFalse(os.path.exists(shim))
+        self.assertEqual((res.ok, res.failure, res.text, res.session_id), (True, None, "끝냈어요", "s1"))
+        self.assertEqual(res.usage, {"agent": self.name, "input_tokens": 10, "output_tokens": 3, "cost_usd": 0.02,
+                                     "turns": 1})
 
-    def test_no_model_no_system_prompt(self):
-        res, args = self.run_grok([json.dumps({"role": "assistant", "content": "네"})])
-        self.assertEqual(args, ["--prompt", "일해", "--directory", self.dir])
-        self.assertEqual(res.usage, {"agent": "grok"})
+    def test_no_system_prompt(self):
+        res = self.run_acp([{"kind": "done", "text": "네"}])
+        self.assertIsNone(self.ap.calls[0][2]["system_prompt"])
+        self.assertEqual(res.usage, {"agent": self.name})
 
-    def test_missing_cli(self):
-        res = grok.run_agent("x", grok=os.path.join(self.dir, "없음"))
-        self.assertEqual((res.ok, res.failure), (False, "crash"))
-        self.assertIn("grok CLI가 없어요", res.error)
-
-    def test_quota_and_auth_not_shared_with_claude(self):
-        res, _ = self.run_grok(err="429 Too Many Requests: retry-after: 120", code=1)
-        self.assertEqual((res.failure, res.retry_after), ("quota", 120.0))
-        self.assertFalse(os.path.exists(self.quota))  # claude 공용 한도 파일에는 쓰지 않는다
-        res, _ = self.run_grok(err="Error: invalid API key", code=1)
+    def test_failure_passed_through(self):  # agentport failure·retry_after를 그대로, claude 한도 파일엔 안 쓴다
+        res = self.run_acp([{"kind": "error", "text": "429 Too Many Requests", "failure": "quota", "retry_after": 120.0}])
+        self.assertEqual((res.ok, res.failure, res.retry_after, res.error), (False, "quota", 120.0, "429 Too Many Requests"))
+        self.assertFalse(os.path.exists(self.quota))
+        res = self.run_acp([{"kind": "error", "text": "멈춤", "failure": "stall"}], stall_timeout=1)
+        self.assertEqual((res.stalled, res.failure), (True, "stall"))
+        self.assertEqual(self.ap.calls[0][2]["stall_timeout"], 1)
+        res = self.run_acp([{"kind": "error", "text": "로그인 필요", "failure": "auth"}])
         self.assertEqual(res.failure, "auth")
 
-    def test_stall(self):
-        res, _ = self.run_grok(sleep=30, stall_timeout=1)
-        self.assertTrue(res.stalled)
-        self.assertEqual(res.failure, "stall")
-        self.assertIn("멈춘 것으로", res.error)
+    def test_missing_cli(self):
+        with mock.patch.dict(sys.modules, {"agentport": FakeAgentport([])}):
+            res = self.mod.run_agent("x", **{self.name: os.path.join(self.dir, "없음")})
+        self.assertEqual((res.ok, res.failure), (False, "crash"))
+        self.assertIn(f"{self.name} CLI가 없어요", res.error)
+
+    def test_no_agentport(self):  # 없거나 import가 깨지면 crash로 끝난다
+        with mock.patch.dict(sys.modules, {"agentport": None}):
+            res = self.mod.run_agent("x", cwd=self.dir, **{self.name: self.exe})
+        self.assertEqual((res.ok, res.failure, res.error), (False, "crash", "agentport가 설치되지 않았어요"))
+
+
+class Grok(Acp, unittest.TestCase):
+    mod, name = grok, "grok"
+
+
+class NoAgentport(unittest.TestCase):
+    def test_claude_unaffected(self):  # agentport가 없어도 sdk 모듈을 불러오고 claude 경로를 쓸 수 있다
+        code = ("import sys; sys.modules['agentport'] = None\n"
+                "from taskforce.sdk import agent_module, claude, codex, grok, kimi, opencode\n"
+                "assert agent_module.run_agent is claude.run_agent\n"
+                "assert grok.run_agent('x').error == 'agentport가 설치되지 않았어요'\n")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                           cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 class Cli:
-    """codex·opencode 공통 검사(issue #237) — 쓰는 클래스가 mod·name을 정한다."""
+    """가짜 CLI 검사(issue #237) — 지금은 opencode만 쓴다. 쓰는 클래스가 mod·name을 정한다."""
 
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix=f"tf-{self.name}-")
@@ -136,37 +175,14 @@ class Cli:
         self.assertFalse(os.path.exists(shim))
 
 
-class Codex(Cli, unittest.TestCase):
+class Codex(Acp, unittest.TestCase):
     mod, name = codex, "codex"
 
-    def test_args_and_result(self):
-        lines = [json.dumps({"type": "thread.started"}), "로그 줄",
-                 json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "끝냈어요"}}),
-                 json.dumps({"type": "turn.completed", "usage": {"input_tokens": 10, "output_tokens": 3}})]
-        res, args = self.run_cli(lines, system_prompt="역할", model="gpt-5")
-        self.assertEqual(args[:5], ["exec", "--json", "--cd", self.dir, "--skip-git-repo-check"])
-        self.assertIn("project_doc_max_bytes=0", args)  # 위 폴더·전역 AGENTS.md를 읽지 않는다
-        self.assertIn("sandbox_workspace_write.network_access=true", args)  # tf가 엔진 API에 닿는다
-        self.assertEqual(args[-3:], ["--model", "gpt-5", "역할\n\n---\n\n일해"])
-        self.assertTrue(res.ok)
-        self.assertIsNone(res.failure)
-        self.assertEqual(res.text, "끝냈어요")
-        self.assertEqual(res.usage, {"agent": "codex", "input_tokens": 10, "output_tokens": 3, "cost_usd": None,
-                                     "turns": 1})
-
-    def test_effort(self):  # issue #432 — model_reasoning_effort로 넘긴다
-        lines = [json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "끝"}})]
-        _, args = self.run_cli(lines, effort="high")
-        self.assertEqual(args[-3:-1], ["-c", 'model_reasoning_effort="high"'])
-
-    def test_no_model_and_error_event(self):
-        res, args = self.run_cli([json.dumps({"type": "turn.failed", "error": {"message": "usage limit reached"}})],
-                                 code=1)
-        self.assertNotIn("--model", args)
-        self.assertFalse(any("model_reasoning_effort" in x for x in args))
-        self.assertEqual(args[-1], "일해")
-        self.assertEqual(res.usage, {"agent": "codex"})
-        self.assertEqual((res.ok, res.error), (False, "usage limit reached"))
+    def test_effort(self):  # issue #432 — agentport 프로필 effort로 넘긴다
+        self.run_acp([{"kind": "done", "text": "끝"}], effort="high")
+        self.assertEqual(self.ap.calls[0][0].effort, "high")
+        self.run_acp([{"kind": "done", "text": "끝"}])
+        self.assertIsNone(self.ap.calls[0][0].effort)
 
 
 class Opencode(Cli, unittest.TestCase):
@@ -204,24 +220,8 @@ class Opencode(Cli, unittest.TestCase):
                          {"bash": {"*": "allow"}, "edit": "allow", "webfetch": "allow"})
 
 
-class Kimi(Cli, unittest.TestCase):
+class Kimi(Acp, unittest.TestCase):
     mod, name = kimi, "kimi"
-
-    def test_args_and_result(self):
-        lines = [json.dumps({"role": "user", "content": "일해"}), "로그 줄",
-                 json.dumps({"role": "assistant", "content": [{"type": "text", "text": "끝냈"}, {"type": "text", "text": "어요"}]}),
-                 json.dumps({"usage": {"prompt_tokens": 10, "completion_tokens": 3}})]
-        res, args = self.run_cli(lines, system_prompt="역할", model="kimi-k2", skills_dir="/h/skills")
-        self.assertEqual(args, ["-p", "역할\n\n---\n\n일해", "--auto", "--output-format", "stream-json", "-m", "kimi-k2",
-                                "--skills-dir", "/h/skills"])
-        self.assertTrue(res.ok)
-        self.assertEqual(res.text, "끝냈어요")
-        self.assertEqual(res.usage, {"agent": "kimi", "input_tokens": 10, "output_tokens": 3, "cost_usd": None, "turns": 1})
-
-    def test_no_model_no_skills(self):
-        res, args = self.run_cli([json.dumps({"role": "assistant", "content": "네"})])
-        self.assertEqual(args, ["-p", "일해", "--auto", "--output-format", "stream-json"])
-        self.assertEqual((res.text, res.usage), ("네", {"agent": "kimi"}))
 
 
 class Choose(unittest.TestCase):
@@ -287,18 +287,14 @@ class Choose(unittest.TestCase):
         for b in ("grok", "codex", "kimi"):  # tools(claude에 보일 도구)는 막지 않고 쓰지 않는다
             self.assertEqual(self.run_main(f'backend = "{b}"\ntools = ["Read"]\n')[0], 0)
 
-    def test_skills(self):  # issue #320 — kimi는 --skills-dir, 나머지는 시스템 프롬프트 끝 목록
-        for b in ("grok", "codex", "opencode"):
+    def test_skills(self):  # issue #320·#443 — claude 밖 backend는 시스템 프롬프트 끝 목록(kimi도 ACP라 --skills-dir 없음)
+        for b in ("grok", "codex", "opencode", "kimi"):
             code, _, _ = self.run_main(f'backend = "{b}"\n', skills=True)
             self.assertEqual(code, 0)
             self.assertIn("## 스킬", self.kw["system_prompt"])
             self.assertIn("- deploy: 배포할 때 쓴다 (`skills/deploy/SKILL.md`)", self.kw["system_prompt"])
             self.assertNotIn("스킬본문XYZ", self.kw["system_prompt"])  # 본문은 쓸 때 읽는다
-        self.run_main('backend = "kimi"\n', skills=True)
-        self.assertEqual(self.kw["skills_dir"], os.path.join(self.root, "skills"))
-        self.assertNotIn("## 스킬", self.kw["system_prompt"])
-        self.run_main('backend = "kimi"\n')
-        self.assertIsNone(self.kw["skills_dir"])
+            self.assertNotIn("skills_dir", self.kw)
         self.run_main('backend = "codex"\n')
         self.assertNotIn("## 스킬", self.kw["system_prompt"])
 
