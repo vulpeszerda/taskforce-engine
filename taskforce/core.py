@@ -1452,6 +1452,7 @@ class Engine:
     def _check_approval(self, tid, mid, need):
         """승인 티켓 조건: decision · done · data.module에 대상이 있음 · 답한 쪽(need).
         data.module은 모듈 하나, 쉼표 목록("AU, LN") 또는 배열 — 여러 모듈을 한 결정으로 승인할 수 있다(issue #163).
+        주소 모양("/AU")도 같은 이름으로 본다(issue #440).
         거절 메시지는 어느 조건이 모자란지와 그 티켓의 실제 값을 적는다(issue #133)."""
         t = self.store.ticket_full(tid) if tid else None
         if not t:
@@ -1461,8 +1462,8 @@ class Engine:
         if t["status"] != "done":
             raise TFError(f"{tid}는 {t['status']} 상태 — 승인 티켓은 done 된 decision이어야 해요")
         got = (t["data"] or {}).get("module")
-        mods = [m.strip() for m in got.split(",")] if isinstance(got, str) else got if isinstance(got, list) else []
-        if mid not in mods:
+        mods = got.split(",") if isinstance(got, str) else got if isinstance(got, list) else []
+        if mid not in [str(m).strip().lstrip("/") for m in mods]:
             raise TFError(f"{tid}의 data.module이 {got or '없음'} — 대상 모듈 {mid}가 들어 있어야 해요"
                           "(모듈 하나, 쉼표 목록 또는 배열)")
         by_up = t["to_addr"] == "@up"            # 사람(층 0) 또는 바깥 층이 결정

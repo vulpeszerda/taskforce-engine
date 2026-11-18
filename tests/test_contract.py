@@ -140,6 +140,15 @@ class Contract(unittest.TestCase):
                 self.e.update_contract("/DV", "ST", self._decision(False, mid=mods))
         self.e.update_contract("/DV", "ST", self._decision(False))  # 단일 값(기존 방식)
 
+    def test_approval_module_may_be_address(self):  # issue #440 — "/ST"도 ST로 본다
+        for i, mods in enumerate(("/ST", "/AU, ST", " /AU ,/ST", ["/ST"], ["AU", "/ST"])):
+            self._edit_home(None, f'\n[[accepts]]\nkind = "a{i}"\n')
+            self.e.update_contract("/DV", "ST", self._decision(False, mid=mods))
+        self._edit_home(None, '\n[[accepts]]\nkind = "more"\n')
+        for mods in ("/AU, LN", ["/AU"], "//STX"):
+            with self.assertRaisesRegex(TFError, "대상 모듈 ST가 들어 있어야"):
+                self.e.update_contract("/DV", "ST", self._decision(False, mid=mods))
+
     def test_rejection_names_missing_condition(self):  # issue #133 — 어느 조건이 모자란지와 실제 값을 적는다
         self._edit_home('[[accepts]]\nkind = "record"\n', "")
         rep = self.e.send("/ST", "/Leader", "report", {"module": "ST"})
