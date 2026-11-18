@@ -3,7 +3,8 @@ name = "taskforce"
 version = "0.1.0"
 description = "taskforce engine — executes the taskforce/1 module interface"
 requires-python = ">=3.11"
-dependencies = []
+# agentport: codex·kimi·grok를 ACP로 부르는 private 패키지. 엔진 재설치(--no-deps)는 upgrade.AGENTPORT로 따로 깐다(issue #442).
+dependencies = ["agentport @ git+ssh://git@github.com/vulpeszerda/agentport.git@main"]
 
 [project.scripts]
 taskforce = "taskforce.cli:engine_main"
