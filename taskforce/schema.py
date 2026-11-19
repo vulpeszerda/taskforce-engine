@@ -1,4 +1,4 @@
-"""body 검증 — JSON Schema의 작은 부분집합(type·required·properties·items·enum·minLength·maxLength). 외부 의존 없이."""
+"""body 검증 — JSON Schema의 작은 부분집합(type·required·properties·items·enum·minLength·maxLength·anyOf). 외부 의존 없이."""
 
 _TYPES = {
     "object": dict, "array": list, "string": str, "boolean": bool,
@@ -6,7 +6,7 @@ _TYPES = {
 }
 
 # 검사에 쓰는 키워드 + 검사에 영향이 없는 설명용 키워드. 이 밖의 키워드는 무시되므로 등록 때 경고한다(issue #96).
-SUPPORTED = {"type", "required", "properties", "items", "enum", "minLength", "maxLength"}
+SUPPORTED = {"type", "required", "properties", "items", "enum", "minLength", "maxLength", "anyOf"}
 ANNOTATIONS = {"$schema", "$id", "$comment", "title", "description", "default", "examples"}
 
 
@@ -39,6 +39,11 @@ def validate(value, schema, path="body"):
     if isinstance(value, list) and "items" in schema:
         for i, v in enumerate(value):
             errs += validate(v, schema["items"], f"{path}[{i}]")
+    if schema.get("anyOf"):
+        # 하위 스키마 중 하나라도 통과하면 통과. 모두 실패하면 각 오류를 한 줄로 묶는다(issue #454).
+        subs = [validate(value, sub, path) for sub in schema["anyOf"]]
+        if all(subs):
+            errs.append(f"{path}: 다음 중 하나를 만족해야 해요 — " + " / ".join("; ".join(e) for e in subs))
     return errs
 
 
@@ -51,4 +56,6 @@ def unsupported(schema, path="body"):
         out += unsupported(sub, f"{path}.{k}")
     if "items" in schema:
         out += unsupported(schema["items"], f"{path}[]")
+    for i, sub in enumerate(schema.get("anyOf") or []):
+        out += unsupported(sub, f"{path}.anyOf[{i}]")
     return out

@@ -184,7 +184,8 @@
 
 스키마는 JSON Schema로 모듈이 관리한다(`schemas/<kind>.json`). 아래는 필수 필드만 적은 요약이다.
 
-엔진은 JSON Schema의 일부만 검사한다(`taskforce/schema.py`): `type` · `required` · `properties` · `items` · `enum` · `minLength` · `maxLength`.
+엔진은 JSON Schema의 일부만 검사한다(`taskforce/schema.py`): `type` · `required` · `properties` · `items` · `enum` · `minLength` · `maxLength` · `anyOf`.
+`anyOf`는 하위 스키마 중 하나라도 통과하면 통과다 — 예: `{"anyOf": [{"required": ["issue"]}, {"required": ["directive"]}]}`는 둘 중 하나를 꼭 채우게 한다.
 설명용 키워드(`$schema` · `$id` · `$comment` · `title` · `description` · `default` · `examples`)는 무시해도 된다.
 그 밖의 키워드(`pattern`, `maxItems`, `additionalProperties` 등)는 검사되지 않는다 — install·upgrade·update-contract 때
 관찰 기록(`module.installed`·`module.upgraded`·`module.contract_updated`)과 결과의 `schema_warnings`로 알려 준다.
