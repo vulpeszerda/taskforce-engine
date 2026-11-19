@@ -71,6 +71,20 @@ class CorePackProse(unittest.TestCase):
         self.assertTrue(validate({}, s))
         self.assertTrue(validate({"type": "other"}, s))
 
+    def test_any_of_required(self):
+        """anyOf: 하위 스키마 중 하나라도 통과하면 통과, 모두 실패하면 오류를 한 줄로 묶는다(issue #454)."""
+        from taskforce.schema import unsupported
+        s = {"type": "object", "required": [],
+             "anyOf": [{"required": ["issue"]}, {"required": ["directive"]}],
+             "properties": {"issue": {"type": "integer"}, "directive": {"type": "string"}}}
+        self.assertEqual(validate({"issue": 12}, s), [])
+        self.assertEqual(validate({"directive": "LEADER-1"}, s), [])
+        errs = validate({}, s)
+        self.assertEqual(errs, ["body: 다음 중 하나를 만족해야 해요 — body.issue: 필수 필드예요 / body.directive: 필수 필드예요"])
+        self.assertTrue(validate({"issue": "12"}, s))  # properties 검사는 그대로
+        self.assertEqual(unsupported(s), [])
+        self.assertEqual(unsupported({"anyOf": [{"pattern": "x"}]}), ["body.anyOf[0]: pattern"])
+
 
 if __name__ == "__main__":
     unittest.main()
