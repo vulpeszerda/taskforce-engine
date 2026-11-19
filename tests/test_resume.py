@@ -129,6 +129,27 @@ class Flow(unittest.TestCase):
         self.assertIsNone(resume.load(self.home, "A-1"))  # 끝났으니 기록·세션 파일을 지운다
         self.assertFalse(os.path.exists(p1))
 
+    def test_resumed_cost_is_increment(self):  # issue #455 — total_cost_usd는 세션 누적값
+        self.session_file("s-1")
+
+        def cost(sid, c, mc, blocked):
+            r = self.ok(sid)
+            r.usage = {"turns": 3, "cost_usd": c, "models": {"opus": {"output_tokens": 5, "cost_usd": mc}}}
+            return r
+        _, s = self.run_main(ticket(LOG1), ticket(LOG1, "todo", blocked=True), [cost("s-1", 0.5, 0.5, True)])
+        self.assertEqual(s["usage"]["cost_usd"], 0.5)  # 냉시작은 그대로
+        _, s = self.run_main(ticket(LOG2), ticket(LOG2, "todo", blocked=True), [cost("s-1", 1.2, 1.1, True)])
+        self.assertTrue(s["resumed"])
+        self.assertEqual((s["usage"]["cost_usd"], s["usage"]["models"]["opus"]["cost_usd"]), (0.7, 0.6))
+        self.assertEqual(resume.load(self.home, "A-1")["cost_usd"], 1.2)  # 기록은 누적값
+        _, s = self.run_main(ticket(LOG2 + [{"seq": 9, "type": "x"}]), ticket(LOG2, "done"), [cost("s-1", 1.5, 1.4, False)])
+        self.assertEqual((s["usage"]["cost_usd"], s["usage"]["models"]["opus"]["cost_usd"]), (0.3, 0.3))
+
+    def test_increment_keeps_without_record(self):
+        u = {"cost_usd": 1.0}
+        self.assertEqual(resume.increment(u, {"session_id": "s"}), u)  # 옛 기록
+        self.assertEqual(resume.increment(u, {"cost_usd": 2.0})["cost_usd"], 1.0)  # 누적이 아니면 그대로
+
     def test_not_blocked_drops_session(self):
         p = self.session_file("s-1")
         _, s = self.run_main(ticket(LOG1), ticket(LOG1, "done"), [self.ok("s-1")])

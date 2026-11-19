@@ -112,6 +112,33 @@ def seen(t):
             "thread_seen": max([x.get("seq") or 0 for x in t.get("thread") or []], default=0)}
 
 
+def costs(usage):
+    """claude 결과의 비용 — `total_cost_usd`·모델별 `costUSD`는 이어 붙인 세션 전체의 누적값이다(issue #455).
+    세션 기록에 남겨 두었다가 다음 실행이 빼서 그 실행 몫만 남긴다."""
+    u = usage or {}
+    return {"cost_usd": u.get("cost_usd"),
+            "model_costs": {m: v.get("cost_usd") for m, v in (u.get("models") or {}).items() if isinstance(v, dict)}}
+
+
+def increment(usage, rec):
+    """이어 붙인 실행의 usage에서 앞 실행까지의 누적 비용(rec의 costs)을 빼 이번 몫만 남긴다(issue #455).
+    기록에 값이 없으면(옛 기록) 그대로 둔다. 음수가 되면(누적이 아님) 0이 아니라 그대로 둔다."""
+    if not usage:
+        return usage
+    out = dict(usage)
+
+    def sub(now, before):
+        if isinstance(now, (int, float)) and isinstance(before, (int, float)) and now >= before:
+            return round(now - before, 6)
+        return now
+    out["cost_usd"] = sub(usage.get("cost_usd"), rec.get("cost_usd"))
+    before = rec.get("model_costs") or {}
+    if isinstance(usage.get("models"), dict):
+        out["models"] = {m: ({**v, "cost_usd": sub(v.get("cost_usd"), before.get(m))} if isinstance(v, dict) else v)
+                         for m, v in usage["models"].items()}
+    return out
+
+
 def blocked(t):
     """블로커를 걸고 끝났나 — todo로 내려갔고 안 풀린 블로커가 있다."""
     return bool(t) and t.get("status") == "todo" and any(not b.get("resolved_at") for b in t.get("blockers") or [])

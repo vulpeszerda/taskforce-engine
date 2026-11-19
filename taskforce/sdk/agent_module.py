@@ -400,6 +400,9 @@ def run_claude(c, t, view, prompt, extra, sp, kw):
             res, reason = None, "resume_failed"  # 세션을 못 이었다 — 같은 실행 안에서 냉시작
     if res is None:
         res = run_agent(prompt, persist=True, **kw)
+    total = resume.costs(res.usage)  # 세션 누적 비용 — 다음 실행이 빼도록 기록에 남긴다(issue #455)
+    if sid and reason is None:  # 이어 붙였으면 이번 몫만 남긴다
+        res.usage = resume.increment(res.usage, rec)
     if rec:  # 앞 기록은 이제 안 쓴다 — resume이 같은 id를 이어 썼으면 세션 파일은 남긴다
         resume.forget(home, t["id"], keep=res.session_id)
     try:
@@ -409,7 +412,7 @@ def run_claude(c, t, view, prompt, extra, sp, kw):
     if res.session_id and resume.blocked(now):
         resume.save(home, t["id"], {"session_id": res.session_id, "ended_at": time.time(),
                                     "context_tokens": res.tally.ctx if res.tally and res.tally.ctx else 0,
-                                    "prompt_hash": resume.prompt_hash(sp), **resume.seen(now)})
+                                    "prompt_hash": resume.prompt_hash(sp), **resume.seen(now), **total})
     elif res.session_id:
         resume.drop_session(res.session_id)
     return res, (bool(sid) and reason is None, reason)
