@@ -39,7 +39,7 @@ TF_GUIDE = """
 ## 일하는 법 (taskforce 모듈)
 너는 taskforce 플랫폼의 모듈이다. 바깥과 통하는 길은 `tf` 명령뿐이다(Bash로 실행).
 - Bash 한 호출에 한 명령: `cd X &&`·`VAR=…`·`;`·`&&`·heredoc이 붙으면 허용된 `tf`·`git`도 막힌다(issue #418).
-  다른 폴더는 `git -C X`·절대 경로로, 파일 읽기·찾기는 Read·Grep·Glob으로, 여러 줄 셸은 `python3 tools/<이름>.py`로.
+  다른 폴더는 `git -C X`·절대 경로로, 파일 읽기·찾기는 Read·Grep·Glob으로, 여러 줄 셸과 `python3 -c`(한 줄도 막힘, #458)는 `python3 tools/<이름>.py`로.
   따옴표 안 줄바꿈·큰따옴표 안 `$`·`<`도 막힌다 — 여러 줄 글은 파일에 써서 `--…-file`로,
   `$`는 작은따옴표에, 입력은 파일 경로 인자로(issue #424·#446).
 - 티켓은 title(한 줄 요약, 80자까지) + body(마크다운 본문) + data(기계가 읽는 JSON, 받는 쪽 스키마로 검사)다.
