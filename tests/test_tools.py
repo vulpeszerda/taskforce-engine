@@ -86,7 +86,8 @@ class VisibleTools(unittest.TestCase):
         self.assertFalse(match("Bash(python3 tools/:*)", "python3 tools/a.py"))  # #424의 꼴은 못 맞혔다
 
     def test_shell_rule_in_guide(self):  # issue #418·#424·#446 — 한 호출에 한 명령, 여러 줄 글은 파일로, `$`는 작은따옴표
-        for s in ("한 호출에 한 명령", "git -C X", "Read·Grep·Glob", "python3 tools/", "--text-file", "작은따옴표", "파일 경로 인자"):
+        for s in ("한 호출에 한 명령", "git -C X", "Read·Grep·Glob", "python3 tools/", "--text-file", "작은따옴표", "파일 경로 인자",
+                  "`python3 -c`도 한 줄이어도 막힌다"):  # issue #458
             self.assertIn(s, TF_GUIDE)
 
 
