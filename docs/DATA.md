@@ -106,7 +106,7 @@
 | `ticket.note` | ticket · thread_seq · author · note_type(`note`·`error`) · first_line(첫 줄, 120자까지 — 전문은 저장소의 thread). `system`·`progress` 항목은 이미 같은 사건(`ticket.transition`·`ticket.progress` 등)이 있어 내지 않는다(issue #46) |
 | `blocker.resolved` | ticket · blocker · outcome |
 | `blocker.human_wait` | ticket · path — 기다리던 블로커가 (건너서) 사람 결정(@up) 뒤에 섬. 그 티켓 스레드에도 system 노트(issue #176) |
-| `run.started` · `run.ended` · `run.lost` | run · module · (exit_code · summary · reason). 실패한 `run.ended`에는 failure(실행 요약의 실패 종류) · error(메시지 앞 200자)도 |
+| `run.started` · `run.ended` · `run.lost` | run · module · (exit_code · summary · reason). 실패한 `run.ended`에는 failure(실행 요약의 실패 종류) · error(메시지 앞 200자)도. 쉬는 중 사전 확인만 돌린 `run.started`에는 gate(티켓)(issue #464) |
 | `run.permission_denied` | run · module · ticket · denials(`tool`·`target`). 실행 요약에 `usage.permission_denials`가 있으면 `run.ended` 뒤에 — 처리한 첫 티켓 스레드에도 `error` 항목 "사람이 해야 함: <도구> <대상>"을 남긴다. 티켓 상태는 바꾸지 않는다(issue #413) |
 | `run.timeout` · `run.start_failed` | run · module · reason (timeout) |
 | `timer.fired` | module · name |

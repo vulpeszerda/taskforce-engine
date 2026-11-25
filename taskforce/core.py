@@ -2173,7 +2173,9 @@ class Engine:
         return out
 
     # ------------------------------------------------------------------ 꺼내기·끝내기
-    def take(self, actor, tid, run_id=None):
+    def take(self, actor, tid, run_id=None, gate=False):
+        """gate = 쉬는 중 사전 확인만 돌리려고 엔진이 쥐여 주는 것(issue #464) — claude 실행이 아니라서 스레드에
+        실행 시작("todo → doing")으로 적지 않는다(다음 실행이 보는 errors의 기준이 밀리지 않게)."""
         with self.lock:
             t = self._need_ticket(tid)
             tid = t["id"]  # 저장된 그대로(접두어 없는 줄임으로 왔어도, issue #326)
@@ -2186,7 +2188,8 @@ class Engine:
             with self.store.tx() as db:
                 db.execute("UPDATE tickets SET status='doing', run_id=?, wake_once=0, started_at=COALESCE(started_at,?), "
                            "updated_at=? WHERE id=?", (run_id, now, now, tid))
-                self.system_note(tid, f"{actor}가 꺼냄(todo → doing)" + (f" — 실행 {run_id} 시작" if run_id else ""))
+                self.system_note(tid, f"{actor}가 쉬는 중이라 사전 확인(게이트)만 돌림 — 실행 {run_id}" if gate else
+                                 f"{actor}가 꺼냄(todo → doing)" + (f" — 실행 {run_id} 시작" if run_id else ""))
             if run_id:
                 self._run_tickets.setdefault(run_id, []).append(f"{tid} {t['kind']}")
             self.event("ticket.transition", ticket=tid, **{"from": "todo", "to": "doing"}, by=actor, run=run_id)
