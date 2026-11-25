@@ -61,14 +61,24 @@ class Runner:
         return {n: str(allv[n]) for n in names if n in allv}
 
     # --- 깨우기 ---
-    def start(self, mid):
+    def start(self, mid, gate=None):
+        """gate = 쉬는 모듈에서 사전 확인만 돌릴 티켓(issue #464) — 다른 티켓을 꺼내지 않게 엔진이 먼저 쥐여 준다."""
         man = self.e.refresh(mid)  # 홈에서 다시 읽음 — 내부는 반영, 계약은 등록값
         token = secrets.token_hex(32)
-        with self.e.lock, self.e.store.tx() as db:
-            rid = self.e.store.next_id("R")
-            db.execute("INSERT INTO runs(id,module,mode,token_hash,started_at,last_alive_at,status) VALUES(?,?,?,?,?,?,?)",
-                       (rid, mid, man["run"]["mode"], hashlib.sha256(token.encode()).hexdigest(),
-                        self.e.clock(), self.e.clock(), "running"))
+        with self.e.lock:
+            if gate and gate not in [q[2] for q in self.gate_queue(mid)]:
+                return None  # 그 사이 도는 실행이 꺼냈거나 상태가 바뀜
+            with self.e.store.tx() as db:
+                rid = self.e.store.next_id("R")
+                db.execute("INSERT INTO runs(id,module,mode,token_hash,started_at,last_alive_at,status) VALUES(?,?,?,?,?,?,?)",
+                           (rid, mid, man["run"]["mode"], hashlib.sha256(token.encode()).hexdigest(),
+                            self.e.clock(), self.e.clock(), "running"))
+                if gate:
+                    before = self.e.store.ticket(gate)["started_at"]
+                    self.e.take("/" + mid, gate, run_id=rid, gate=True)
+                    b = self.e.store.meta_get(f"backoff:{mid}")
+                    self.e.store.meta_set(f"backoff:{mid}", dict(b, gated=b.get("gated", []) + [gate]))
+                    gate = {"ticket": gate, "started_at": before}
         home = self.e.home(mid)
         cmd = list(man["run"]["command"])
         if cmd[0].startswith("./") or cmd[0].startswith("../"):
@@ -80,6 +90,8 @@ class Runner:
                     "TF_MODULE_ROOT": home,
                     "TF_NODE": nodes.node_id(self.e)})  # 안에서 뜨는 tf가 부모로 삼는다(issue #78)
         env.update(self._secrets(man["run"]["secrets"]))
+        if gate:
+            env["TF_GATE_ONLY"] = gate["ticket"]
         out_path = os.path.join(self.e.dir, "runs", rid + ".out")
         out = open(out_path, "wb")
         err = open(os.path.join(self.e.dir, "runs", rid + ".err"), "wb")
@@ -89,14 +101,14 @@ class Runner:
             out.close()
             err.close()
             self.e.event("run.start_failed", run=rid, module=mid, reason=f"{type(ex).__name__}: {ex}"[:300])
-            self._end(rid, mid, 127, {"note": f"실행 실패: {ex}"})
+            self._end(rid, mid, 127, {"note": f"실행 실패: {ex}"}, gate=gate)
             return rid
         with self.e.lock, self.e.store.tx() as db:
             db.execute("UPDATE runs SET pid=? WHERE id=?", (proc.pid, rid))
         self.procs[rid] = {"proc": proc, "module": mid, "started": self.e.clock(), "timeout": man["run"]["timeout"],
-                           "mode": man["run"]["mode"], "claude": self.uses_claude(mid, man["run"]),
-                           "out": out, "err": err, "out_path": out_path}
-        self.e.event("run.started", run=rid, module=mid)
+                           "mode": man["run"]["mode"], "claude": not gate and self.uses_claude(mid, man["run"]),
+                           "out": out, "err": err, "out_path": out_path, "gate": gate}
+        self.e.event("run.started", run=rid, module=mid, **({"gate": gate["ticket"]} if gate else {}))
         return rid
 
     def running_modules(self):
@@ -162,7 +174,7 @@ class Runner:
             except (OSError, ValueError):
                 summary = None
             del self.procs[rid]
-            self._end(rid, p["module"], code, summary, p.get("reason"))
+            self._end(rid, p["module"], code, summary, p.get("reason"), gate=p.get("gate"))
             self.e.vcs_run_ended(rid, p["module"])  # 실행이 바꾼 설정 영역을 인스턴스 레포에(issue #403)
 
     def _failure(self, rid, summary, reason=None):
@@ -198,12 +210,16 @@ class Runner:
         else:
             secs = min(BACKOFF_BASE * 2 ** min(n - 1, 30), e.cfg["tempfail_backoff_max"])
         info = {"attempt": n, "seconds": secs, "until": e.clock() + secs, "ended": False}
+        if prev.get("gated") and not prev.get("ended") and e.clock() < prev["until"]:
+            info["gated"] = prev["gated"]  # 쉬는 중에 끝난 다른 실행이 쉼을 늘림 — 같은 쉼이니 게이트를 다시 돌리지 않는다(issue #464)
         e.store.meta_set(f"backoff:{mid}", info)
         return info
 
-    def _end(self, rid, mid, code, summary, reason=None):
+    def _end(self, rid, mid, code, summary, reason=None, gate=None):
         e = self.e
         failure, msg = self._failure(rid, summary, reason) if code != 0 else (None, "")
+        if gate:
+            return self._end_gate(rid, mid, code, summary, failure, msg, gate)
         if code == TEMPFAIL:
             return self._end_tempfail(rid, mid, code, summary, failure, msg)
         with e.lock:
@@ -304,6 +320,50 @@ class Runner:
             if e.store.module(mid):
                 e.refresh(mid)
 
+    def _end_gate(self, rid, mid, code, summary, failure, msg, gate):
+        """쉬는 중 사전 확인만 돌린 실행의 끝(issue #464) — 아직 doing이면 할 일이 있는 것: todo로 돌려 쉼이 끝난 뒤 평소대로 처리한다.
+        어떻게 끝났든 쉼을 끝내거나 늘리지 않고, 티켓 실패·연속 실패에 세지 않는다. 꺼내는 순서도 그대로(started_at을 되돌린다)."""
+        e = self.e
+        with e.lock:
+            with e.store.tx() as db:
+                db.execute("UPDATE runs SET ended_at=?, exit_code=?, status=?, summary=? WHERE id=?",
+                           (e.clock(), code, "ok" if code == 0 else "failed",
+                            json.dumps(summary, ensure_ascii=False) if summary is not None else None, rid))
+                for r in db.execute("SELECT id, started_at FROM tickets WHERE run_id=? AND status='doing'", (rid,)).fetchall():
+                    at = gate["started_at"] if r["id"] == gate["ticket"] else r["started_at"]
+                    db.execute("UPDATE tickets SET status='todo', run_id=NULL, started_at=?, updated_at=? WHERE id=?",
+                               (at, e.clock(), r["id"]))
+                    e.event("ticket.transition", ticket=r["id"], **{"from": "doing", "to": "todo"}, by="@engine",
+                            reason="gate only")
+                    e.system_note(r["id"], f"쉬는 중 사전 확인(게이트)으로 닫히지 않아 내려놓음(실행 {rid}, 종료 코드 {code}) — "
+                                           "실패로 세지 않고, 쉼이 끝나면 평소대로 처리해요")
+            e.event("run.ended", run=rid, module=mid, exit_code=code, summary=summary,
+                    **({"failure": failure, "error": msg[:200]} if code != 0 else {}))
+            if e.store.module(mid):
+                e.refresh(mid)
+
+    def gate_queue(self, mid):
+        """쉬는 모듈에서 사전 확인만 돌릴 티켓(issue #464) — work_queue 가운데 agent.toml [gates]가 있는 종류이고,
+        claude가 하던 일을 잇는 것(블로커가 풀렸거나 note로 깨움)이 아니며, 이번 쉼에 아직 안 돌린 것."""
+        m, b = self.e.store.module(mid), self.e.store.meta_get(f"backoff:{mid}")
+        if not m or not b or "taskforce.sdk.agent_module" not in m["manifest"]["run"]["command"]:
+            return []
+        try:
+            with open(os.path.join(self.e.home(mid), "agent.toml"), "rb") as f:
+                gates = tomllib.load(f).get("gates") or {}
+        except (OSError, tomllib.TOMLDecodeError):
+            return []
+        if not gates:
+            return []
+        out = []
+        for q in self.e.work_queue(mid):
+            t = self.e.store.ticket(q[2])
+            if gates.get(t["kind"]) and not t["wake_once"] and q[2] not in b.get("gated", []) \
+                    and not self.e.store.db.execute("SELECT 1 FROM log WHERE ticket_id=? AND type='blocker_resolved'",
+                                                    (q[2],)).fetchone():
+                out.append(q)
+        return out
+
     def backing_off(self, mid):
         """쉬는 중이면 True. 쉼이 끝났으면 처음 한 번 module.backoff_ended를 남긴다(쉼 횟수는 정상 종료 때 초기화)."""
         b = self.e.store.meta_get(f"backoff:{mid}")
@@ -345,17 +405,18 @@ class Runner:
             return
         cap = self.e.cfg["max_concurrency"]
         ready = {}  # 칸을 나눌 oneshot 모듈 → 꺼낼 티켓(next 순서)
+        resting = set()  # 환경 실패(75)로 쉬는 모듈 — 티켓은 쌓이기만 하고(issue #48) 사전 확인만 돈다(issue #464)
         for m in self.e.store.modules():
             mid = m["id"]
             if self.e.store.meta_get(f"paused:{mid}", False):
                 continue
-            if self.backing_off(mid):  # 환경 실패(75)로 쉬는 중 — 티켓은 쌓이기만 한다(issue #48)
-                continue
+            if self.backing_off(mid):
+                resting.add(mid)
             if m["manifest"]["run"]["mode"] == "daemon":
-                if not self.running_count(mid) and self._slots()[0] < cap:
+                if mid not in resting and not self.running_count(mid) and self._slots()[0] < cap:
                     self.start(mid)
                 continue
-            ready[mid] = self.e.work_queue(mid)
+            ready[mid] = self.gate_queue(mid) if mid in resting else self.e.work_queue(mid)
         # 빈 칸마다 모든 모듈의 다음 티켓 중 우선순위 → 오래 기다린 순으로 고른다 — 모듈 이름 순이 아니다(issue #247)
         free = None  # 이 엔진이 더 띄워도 되는 claude 실행 수 — 처음 필요할 때 센다
         while self._slots()[0] < cap:
@@ -365,7 +426,7 @@ class Runner:
                 idle = self._idle_runs(mid)
                 if self.running_count(mid) >= max(1, int(run.get("concurrency", 1))) or len(queue) <= idle:
                     continue
-                claude = self.uses_claude(mid, run)
+                claude = mid not in resting and self.uses_claude(mid, run)
                 if claude:
                     free = self.claude_free() if free is None else free
                     if free <= 0:
@@ -374,8 +435,13 @@ class Runner:
                     best = (queue[idle], mid, claude)
             if best is None:
                 break
-            _, mid, claude = best
-            if self.start(mid) not in self.procs:  # 띄우지 못함(start_failed) — 이번 박자에는 더 안 띄운다
+            q, mid, claude = best
+            if mid in resting:
+                ready[mid].remove(q)  # 엔진이 먼저 쥐여 주므로 idle로 세지 않는다
+                rid = self.start(mid, gate=q[2])
+            else:
+                rid = self.start(mid)
+            if rid not in self.procs:  # 띄우지 못함(start_failed) — 이번 박자에는 더 안 띄운다
                 del ready[mid]
             elif claude:
                 free -= 1

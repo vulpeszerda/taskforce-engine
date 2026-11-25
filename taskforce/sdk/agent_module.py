@@ -133,6 +133,8 @@ TF_GUIDE_MORE = """## 병렬로 할 때 — 공용 자원 점검(issue #152·#15
 - 종료 코드 0 → claude 없이 done. 결과는 "사전 확인(<명령>): 할 일 없음" + 출력(stdout+stderr) 끝 2000자.
 - 0이 아님(실행 실패·시간 초과 포함) → 평소처럼 claude가 처리하고, 티켓 보기에 `gate` = `{command, exit_code, output}`(출력 끝 8000자)이 붙는다.
 - 블로커가 풀려 다시 온 티켓(log에 `blocker_resolved`)에는 돌리지 않는다 — claude가 하던 일을 잇는다(issue #274).
+- 모듈이 한도 등으로 쉬는 동안에도 쉼 한 번에 티켓마다 한 번 돈다(issue #464). 0이 아니면 todo로 남고 쉼이 끝난 뒤 다시 돈다 —
+  같은 티켓으로 두 번 불려도 되게 쓴다.
 ```toml
 [gates]
 compact = ["python3", "gates/compact_check.py"]   # 바뀐 것이 없으면 exit 0
@@ -301,8 +303,9 @@ def main():
         return exit_code(AgentResult(error=err, failure="other"))
     from ..manifest import parse_duration
     c = Client()
+    gate_only = os.environ.get("TF_GATE_ONLY")  # 쉬는 중 — 엔진이 쥐여 준 이 티켓의 사전 확인만 돌린다(issue #464)
     try:  # next + take를 한 번에 — 같은 모듈의 실행이 동시에 떠도 한 티켓은 한 실행만(issue #52)
-        t = c.call("claim")
+        t = c.call("get", id=gate_only) if gate_only else c.call("claim")
     except APIError as ex:
         if "모르는 연산" not in str(ex):
             raise
@@ -332,6 +335,9 @@ def main():
             print(json.dumps({"handled": [t["id"]], "note": "사전 확인 — 할 일 없음(claude 안 씀)"}))
             return 0
         view["gate"] = {"command": gate, "exit_code": code, "output": gate_out[-8000:]}
+    if gate_only:  # 할 일이 있다 — claude 없이 끝내면 엔진이 todo로 돌리고, 쉼이 끝난 뒤 다시 깨운다
+        print(json.dumps({"handled": [], "note": "쉬는 중 사전 확인 — 할 일 있음(claude 안 씀)"}, ensure_ascii=False))
+        return 0
     if t.get("fyi"):
         view["fyi"] = True
     try:  # 쌓여 있던 알림(fyi)을 이 실행에 함께 넘긴다 — 알림만으로는 깨우지 않는다(issue #258)
