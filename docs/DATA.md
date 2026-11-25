@@ -61,7 +61,7 @@
 | `paused` | 보낸 쪽·Leader·사람이 `pause`(issue #384) | by · reason · parent(함께 멈춘 하위 티켓이면 그 위 티켓) |
 | `resumed` | 같은 쪽이 `resume` | by · reason · paused_sub_tickets(아직 멈춘 하위 티켓) |
 | `edited` | 같은 쪽이 `edit`(옛 `amend` 대신) | by · fields · before(고치기 전 값) |
-| `cancel_request` | doing 중에 `cancel` | 이유 |
+| `cancel_request` | doing 중에 `cancel`(도는 `tf await`는 엔진이 보고 명령을 끝낸다, issue #462) | 이유 |
 | `run_failed` | 잡고 있던 실행이 비정상 종료·생존 끊김 | 실행 ID · 종료 코드 · `failure`(실행 요약의 실패 종류, 없으면 null) |
 | `progress` | 주인이 진행 상태를 갱신함 — 갱신마다 하나씩 쌓여 이력이 된다 | `text`(그때의 한 줄) |
 

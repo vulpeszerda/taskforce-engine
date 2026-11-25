@@ -175,6 +175,8 @@ flowchart LR
     상한은 슬롯 폴더의 `config.toml`에 `max = N`으로 사람이 바꾼다(폴더는 `TASKFORCE_CLAUDE_SLOTS`로 바꿈). 세션 안의 서브에이전트·tf 밖의 claude는 세지 않는다.
   - 엔진 설정 `max_concurrency`(기본 20)는 이제 폭주를 막는 층 전체 프로세스 안전 상한이다.
     **옮기기**: 옛 설정 `max_concurrency = 4`가 남아 있으면 그 4가 Claude 상한보다 먼저 걸린다. 줄을 지우거나 20 이상으로 올린다.
+    `tf await` 명령은 실행 자리를 쓰지 않는다 — 같은 값을 await끼리의 상한으로 따로 센다(함께 뜨는 프로세스는 최대 두 배, issue #462).
+- 도는 `tf await`(doing)를 `cancel`하면 주인인 엔진이 명령의 프로세스 그룹을 끝내고 `cancelled`로 닫는다. 엔진이 다시 떠도 다시 시작하지 않는다(issue #462).
 - `timeout`을 선언한 모듈만 시간 초과로 끊는다(4-1절).
 
 ## 7. 사람 창구 — 층 0의 "바깥"
