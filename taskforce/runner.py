@@ -120,6 +120,11 @@ class Runner:
         tf await 명령도 기다리지 않는다 — 긴 빌드가 재시작을 막지 않게 끄고, 다시 뜨면 lost → todo로 다시 돈다(issue #330)."""
         return sum(1 for p in self.procs.values() if p.get("mode") not in ("daemon", "await"))
 
+    def _slots(self):
+        """(실행 수, await 수) — await는 실행 자리를 쓰지 않고 같은 상한으로 따로 센다(issue #462)."""
+        awaits = sum(1 for p in self.procs.values() if p.get("await"))
+        return len(self.procs) - awaits, awaits
+
     # --- 생존 확인 · 종료 처리 ---
     def poll(self):
         for rid, p in list(self.procs.items()):
@@ -132,7 +137,11 @@ class Runner:
                     code = -9
                     p["reason"] = "생존 신호가 끊겨 끊었어요"
                     self.e.event("run.lost", run=rid, module=p["module"], reason="생존 신호 끊김")
-            if code is None and p["timeout"] and self.e.clock() - p["started"] > p["timeout"]:
+            if code is None and p.get("await") and (why := self._await_cancelled(p["await"])):
+                code = _stop_group(p["proc"])
+                p["cancelled"] = True
+                p["reason"] = why
+            elif code is None and p["timeout"] and self.e.clock() - p["started"] > p["timeout"]:
                 code = _stop_group(p["proc"])
                 p["reason"] = "실행 시간 제한을 넘겨 끊었어요"
                 self.e.event("run.timeout", run=rid, module=p["module"], timeout=p["timeout"], reason=p["reason"])
@@ -328,7 +337,7 @@ class Runner:
 
     def dispatch(self):
         """4. 디스패치 — oneshot은 꺼낼 티켓이 있을 때, daemon은 늘 떠 있게.
-        모듈마다 run.concurrency(기본 1, daemon은 1)까지, 층 전체 프로세스 안전 상한 max_concurrency 안에서(issue #52).
+        모듈마다 run.concurrency(기본 1, daemon은 1)까지, 층 전체 실행 안전 상한 max_concurrency 안에서(issue #52, await는 따로 셈 #462).
         oneshot은 아직 티켓을 쥐지 않은 실행 수보다 꺼낼 티켓이 많을 때만 하나 더 띄운다 — 일 없는 실행을 만들지 않는다."""
         if self.e.restart_holding():  # 재시작 예약 중에는 새 실행을 시작하지 않는다(issue #33, 자동 업그레이드는 #227)
             return
@@ -343,13 +352,13 @@ class Runner:
             if self.backing_off(mid):  # 환경 실패(75)로 쉬는 중 — 티켓은 쌓이기만 한다(issue #48)
                 continue
             if m["manifest"]["run"]["mode"] == "daemon":
-                if not self.running_count(mid) and len(self.procs) < cap:
+                if not self.running_count(mid) and self._slots()[0] < cap:
                     self.start(mid)
                 continue
             ready[mid] = self.e.work_queue(mid)
         # 빈 칸마다 모든 모듈의 다음 티켓 중 우선순위 → 오래 기다린 순으로 고른다 — 모듈 이름 순이 아니다(issue #247)
         free = None  # 이 엔진이 더 띄워도 되는 claude 실행 수 — 처음 필요할 때 센다
-        while len(self.procs) < cap:
+        while self._slots()[0] < cap:
             best = None
             for mid, queue in ready.items():
                 run = self.e.store.module(mid)["manifest"]["run"]  # start가 홈을 다시 읽음 — 바뀐 값으로
@@ -375,8 +384,18 @@ class Runner:
     # --- tf await(issue #330) — @await에게 온 티켓의 명령을 claude 없이 돌리는 내장 스크립트 워커 ---
     AWAIT_TAIL = 40  # 결과에 넣을 로그 끝 줄 수 — 더 길면 전문을 첨부로
 
+    def _await_cancelled(self, tid):
+        """취소된 await면 결과에 적을 이유, 아니면 None — await의 주인은 엔진이라 취소 요청을 엔진이 처리한다(issue #462)."""
+        r = self.e.store.db.execute("SELECT data FROM log WHERE ticket_id=? AND type='cancel_request' ORDER BY seq DESC LIMIT 1",
+                                    (tid,)).fetchone()
+        if not r:
+            return None
+        d = json.loads(r["data"])
+        return f"{d['by']}가 취소함" + (f": {d['reason']}" if d.get("reason") else "")
+
     def _dispatch_await(self, cap):
-        """꺼낼 수 있는 await 티켓을 순서대로 — 그룹마다 [await.groups] 동시 실행 수(없는 그룹은 1)까지, 그룹 없는 것은 바로."""
+        """꺼낼 수 있는 await 티켓을 순서대로 — 그룹마다 [await.groups] 동시 실행 수(없는 그룹은 1)까지, 그룹 없는 것은
+        await 전체 상한 cap(= max_concurrency, 실행과 따로 셈)까지. 취소 요청이 남은 것(엔진이 다시 뜬 뒤)은 시작하지 않고 닫는다."""
         e = self.e
         running = {}
         for p in self.procs.values():
@@ -384,9 +403,15 @@ class Runner:
                 running[p["group"]] = running.get(p["group"], 0) + 1
         for r in e.store.db.execute("SELECT t.id, t.data FROM tickets t WHERE " + e.READY + e.READY_ORDER,
                                     e._ready_args(AWAIT_ADDR)).fetchall():
-            if len(self.procs) >= cap:
-                return
-            g = json.loads(r["data"] or "{}").get("group")
+            if why := self._await_cancelled(r["id"]):
+                with e.lock, e.store.tx() as db:
+                    db.execute("DELETE FROM meta WHERE key=?", (f"await_start:{r['id']}",))
+                    e._close(db, e.store.ticket(r["id"]), "cancelled", f"await 결과: {why} — 다시 시작하지 않음", "@engine")
+                e._changed()
+                continue
+            if self._slots()[1] >= cap:
+                continue
+            g =json.loads(r["data"] or "{}").get("group")
             if g is not None and running.get(g, 0) >= e.cfg["await_groups"].get(g, 1):
                 continue
             self._start_await(r["id"])
@@ -441,7 +466,7 @@ class Runner:
 
     def _end_await(self, rid, p, code):
         """명령이 끝남 — 결과(exit·queued_s·run_s·log_tail, 긴 로그는 첨부)로 await 티켓을 닫으면 기다리던 티켓이 깨어난다.
-        0이면 done, 아니면 dropped. 판단은 하지 않는다 — 깨어난 모듈이 결과를 보고 정한다(T-0069)."""
+        0이면 done, 취소돼 끊었으면 cancelled, 아니면 dropped. 판단은 하지 않는다 — 깨어난 모듈이 결과를 보고 정한다(T-0069)."""
         e = self.e
         p["out"].close()
         tid = p["await"]
@@ -467,7 +492,7 @@ class Runner:
                 db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (tid, att))
             t = e.store.ticket(tid)
             if t["status"] == "doing" and t["run_id"] == rid:
-                e._close(db, t, "done" if code == 0 else "dropped", result, "@engine")
+                e._close(db, t, "cancelled" if p.get("cancelled") else "done" if code == 0 else "dropped", result, "@engine")
         e.event("run.ended", run=rid, module=AWAIT_ADDR, ticket=tid, exit_code=code)
         e._changed()
 

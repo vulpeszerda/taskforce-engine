@@ -7,7 +7,7 @@ import sys
 import time
 import unittest
 
-from helpers import module, project
+from helpers import module, project, script
 from taskforce.core import AWAIT_ADDR, TFError
 from taskforce.runner import Runner
 from taskforce.sdk import script_module
@@ -222,6 +222,76 @@ class Restart(Base):
             self.assertIsNone(self.e.store.meta_get(f"await_start:{aw}"))
         finally:
             r2.shutdown(grace=0.5)
+
+
+class Slots(Base):
+    """issue #462 — await는 실행 자리를 쓰지 않고, await끼리는 같은 값의 상한을 따로 지킨다."""
+    def test_full_awaits_do_not_block_runs(self):
+        script(self.home, "run", "#!/bin/sh\nwhile [ ! -f go ]; do sleep 0.05; done\n")
+        self.e.cfg["max_concurrency"] = 2
+        ids = [self.e.await_("/A", self.doing(), ["sleep", "30"]) for _ in range(3)]
+        self.r.dispatch()
+        self.assertEqual({p.get("await") for p in self.r.procs.values()}, set(ids[:2]))  # await 상한 2
+        self.e.send("/Leader", "/A", "ask", title="새 일", body="새 일")
+        self.r.dispatch()
+        self.assertEqual(self.r.running_count("A"), 1)  # await가 상한만큼 떠 있어도 실행은 시작된다
+        self.assertEqual(self.r._slots(), (1, 2))
+
+
+class Cancel(Base):
+    """issue #462 — 도는 await를 취소하면 명령과 자식이 끝나고, 기다리던 티켓이 취소를 알고 깨어난다."""
+    def start(self):
+        tid = self.doing()
+        aw = self.e.await_("/A", tid, ["sh", "-c", "sleep 60 & echo $! > child; wait"])
+        self.r.dispatch()
+        child = os.path.join(self.home, "child")
+        self.assertTrue(_wait(lambda: os.path.exists(child) and open(child).read().strip()))
+        return tid, aw, int(open(child).read())
+
+    def alive(self, pid):
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+
+    def test_cancel_running(self):
+        tid, aw, child = self.start()
+        self.assertTrue(self.alive(child))
+        self.e.cancel("/A", aw, "이제 필요 없음")
+        self.r.poll()
+        self.assertEqual(self.r.procs, {})
+        self.assertTrue(_wait(lambda: not self.alive(child)))
+        t = self.e.store.ticket(aw)
+        self.assertEqual(t["status"], "cancelled")
+        self.assertIn("/A가 취소함: 이제 필요 없음", t["result"])
+        self.assertEqual([x["data"]["outcome"] for x in self.resolved(tid)], ["cancelled"])
+        self.assertEqual(self.e.work_count("A"), 1)
+        self.assertIsNone(self.e.store.meta_get(f"await_start:{aw}"))
+
+    def test_cancel_then_restart_does_not_rerun(self):
+        tid, aw, child = self.start()
+        self.e.cancel("/A", aw)
+        self.r.shutdown(grace=0.5)
+        self.r.procs.clear()
+        os.remove(os.path.join(self.home, "child"))
+        r2 = Runner(self.e, "unix:/nonexistent")
+        r2.recover()
+        try:
+            r2.dispatch()
+            self.assertEqual([p for p in r2.procs.values() if p.get("await")], [])
+        finally:
+            r2.shutdown(grace=0.5)
+        self.assertEqual(self.e.store.ticket(aw)["status"], "cancelled")
+        self.assertFalse(os.path.exists(os.path.join(self.home, "child")))
+        self.assertEqual([x["data"]["outcome"] for x in self.resolved(tid)], ["cancelled"])
+        self.assertIsNone(self.e.store.meta_get(f"await_start:{aw}"))
+
+    def test_module_ticket_is_still_only_requested(self):
+        tid = self.doing()
+        self.e.cancel("/Leader", tid)
+        self.r.poll()
+        self.assertEqual(self.e.store.ticket(tid)["status"], "doing")
 
 
 class Cli(unittest.TestCase):
