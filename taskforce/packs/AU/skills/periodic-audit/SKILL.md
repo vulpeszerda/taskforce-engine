@@ -15,12 +15,13 @@ claude가 audit을 받았다면 티켓의 `gate.output`에 근거 목록(`새 �
 근거 목록이면 거기서 시작하고, 실패 이유면 직접 확인한다.
 
 ## 2. 시작점과 기록
-- 지난 정기 감사 기록의 시각부터 `tf observe --since <그 시각>`으로 본다. 기록이 없으면 7일 전부터.
+- 지난 정기 감사 기록의 시각부터 `tf observe --since <그 시각> --limit 1000`으로 본다. 기록이 없으면 7일 전부터.
+  `--limit`가 없으면 가장 최근 200건만 오고 잘렸다는 표시도 없어, 사건이 많으면 감사 구간 앞부분이 빠진다(issue #472).
 - **`tf observe`·`tf dir`·`tf show` 출력은 화면으로 받지 않는다.** `work/<티켓>-*.json`에 저장하고 jq·Grep으로 필요한 칸만 본다
   (`--stats`·`tf dir`는 1만 자 안팎이라 통째로 받으면 그 뒤 모든 턴이 다시 읽는다, issue #313).
   - `tf dir > work/<티켓>-dir.json` → 모듈 목록: `jq -r '.[]|[.address,(.accepts|keys|join(",")),.paused]|@tsv'`. 스키마는 필요한 모듈만 `jq '.[]|select(.address=="/DV")|.accepts'`.
   - `tf observe --since S --stats > work/<티켓>-stats.json` → `jq -c '.prompt_chars'`, 그룹은 `jq -c '.groups[]|select(.usage.runs>0)|{to,kind,runs:.usage.runs,cost:.usage.cost_usd}'`.
-  - 사건 목록은 먼저 개수, 펼칠 땐 글 칸을 자른다: `tf observe --since S > work/<티켓>-ev.json` → `jq -r 'group_by(.type)|map("\(.[0].type) \(length)")[]'`
+  - 사건 목록은 먼저 개수, 펼칠 땐 글 칸을 자른다: `tf observe --since S --limit 1000 > work/<티켓>-ev.json` → `jq -r 'group_by(.type)|map("\(.[0].type) \(length)")[]'`
     → 필요한 종류만 `jq -c '.[]|select(.type=="run.ended")|tostring|.[0:200]'`(issue #470).
 - 감사 기록은 `notes/audits/<날짜>-<티켓>-periodic.md`에 남기고, 한 줄 `감사 시각(다음 감사의 "지난 감사 시각"): <티켓 data.scheduled_at>`을 넣는다
   — 스크립트가 이 줄을 읽는다(형식을 바꾸면 스크립트도 같이 고친다).
