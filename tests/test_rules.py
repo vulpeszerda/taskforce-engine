@@ -91,6 +91,7 @@ class SDKPrompt(unittest.TestCase):
             p = system_prompt("너는 DV다.", rules)
             self.assertIn("티켓 글쓰기 기준", p)
             self.assertIn("## 확인", p)
+            self.assertIn("실행을 마치며 쓰는 마지막 말", p)  # issue #474 — run.ended summary.note도 기준을 따른다
 
 
 class DefaultRules(unittest.TestCase):  # issue #106
@@ -101,6 +102,7 @@ class DefaultRules(unittest.TestCase):  # issue #106
         main(["init", d])
         e = Engine(d)
         self.assertIn("티켓 글쓰기 기준", e.rules()["text"])
+        self.assertIn("실행을 마치며 쓰는 마지막 말", e.rules()["text"])  # issue #474
         self.assertIn("사람(@up)에게 가는 보고 형식", e.rules()["text"])  # issue #115
         write(e, "rules.md", "고쳐 쓴 규칙")
         main(["init", d])  # 다시 init해도 고친 것을 덮지 않는다
