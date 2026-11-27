@@ -17,6 +17,8 @@ description: "(선택 절) 사람이 결정으로 DV에게 코드 수정·머지
    `git -C C worktree add --no-track -b B ../wt/issue-<번호> origin/main`(경로는 C 기준 상대 경로).
 2) `gh issue view <번호> -R R --comments`로 내용을 읽고, W 안에서 구현하고 테스트를 추가한다.
    판정 전에는 구현하지 않는다 — Leader 판정에서 진행된 범위만 가장 단순하게 만들고, PR 본문에 `왜 이 범위인지: …` 한 줄을 적는다.
+   **팩 글에 명령 예시를 새로 쓰면** 그 줄을 인스턴스 홈의 같은 글(`.taskforce/homes/<모듈>/`)과 맞대 옵션을 맞춘다 —
+   홈에서 쓰던 방식을 팩에 옮기다 옵션(예: `--limit`)이 빠지면 그것만 고치는 issue가 따로 한 사슬을 돈다. 내가 쓴 줄을 맞추는 것이므로 범위 안이다.
    **읽기는 좁게** — 한 번 읽은 글은 남은 모든 턴에서 다시 읽혀 비용이 된다:
    - 1만 자 넘는 엔진 파일(`taskforce/core.py`·`cli.py`·`runner.py`·`dashboard.py`·`docs/INTERFACE.md` 등)은 통째로 Read 하지 않는다.
      Grep(`-n`)으로 고칠 줄을 찾고, Read `offset`/`limit`로 그 주변(보통 80줄 이내)만 본다.
