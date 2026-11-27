@@ -287,8 +287,21 @@ def skills_prompt(home):
     return ("\n\n## 스킬\n아래 일을 할 때는 그 SKILL.md를 먼저 읽고 그 절차를 따른다.\n" + "\n".join(rows))
 
 
+def run_note(c, tid, res):
+    """실행 요약(run.ended의 note) — 티켓이 끝났으면 결과 첫 줄, 아니면 마지막 말(issue #478).
+
+    결과 글은 글쓰기 기준을 지키지만 마지막 말은 LLM에 달려 있어 영어로 나오기도 했다."""
+    try:
+        t = c.call("get", id=tid)
+    except Exception:  # noqa: BLE001 — 요약을 못 채워도 실행 결과는 남긴다
+        t = None
+    if isinstance(t, dict) and t.get("status") in ("done", "dropped") and (t.get("result") or "").strip():
+        return t["result"].strip().splitlines()[0][:200]
+    return (res.text or res.error)[:200]
+
+
 def main():
-    root = os.environ.get("TF_MODULE_ROOT") or os.getcwd()
+    root =os.environ.get("TF_MODULE_ROOT") or os.getcwd()
     role = ""
     p = os.path.join(root, "MODULE.md")
     if os.path.exists(p):
@@ -379,7 +392,7 @@ def main():
         kw["system_prompt"] = sp + skills_prompt(home or os.getcwd())
         res, resumed = {"grok": grok.run_agent, "codex": codex.run_agent, "opencode": opencode.run_agent,
                         "kimi": kimi.run_agent}[backend](prompt, **kw), None
-    summary = {"handled": [t["id"]] + [x["id"] for x in fyi], "note": (res.text or res.error)[:200], "usage": res.usage, "stalled": res.stalled,
+    summary = {"handled": [t["id"]] + [x["id"] for x in fyi], "note": run_note(c, t["id"], res), "usage": res.usage, "stalled": res.stalled,
                "backend": backend,  # 어느 CLI가 돌았나 — 사용량 보고가 CLI별로 나눈다(issue #320)
                "model": model,  # 실제로 쓴 모델(None = CLI 기본) — 엔진이 run.ended에 그대로 남긴다(issue #194)
                "prompt_chars": len(sp)}  # 매 턴 다시 읽는 시스템 프롬프트 크기 — 흐름 지표가 모듈별로 보인다(issue #205)
