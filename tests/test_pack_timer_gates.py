@@ -67,8 +67,10 @@ class LeaderTimerGate(Base):
             self.events = {"ticket.created": self.created(  # 남의 정기 일정·내 보고는 근거가 아니다
                 {"from": "@timer", "to": "/AU", "kind": "audit", "ticket": "AU-3", "at": AFTER},
                 {"from": "/Leader", "to": "@up", "kind": "report", "ticket": "LEADER-6", "at": AFTER}, kind=kind),
-                "module.": [{"type": "module.rules_changed", "at": PREV}],  # 지난 일정과 같은 시각 — 이미 본 것
-                "run.ended": [{"run": 1, "exit_code": 0, "at": AFTER}]}
+                "module.": [{"type": "module.rules_changed", "at": PREV},  # 지난 일정과 같은 시각 — 이미 본 것
+                            {"type": "module.backoff", "at": AFTER},  # 한도로 쉰 기록은 새 일이 아니다(issue #481)
+                            {"type": "module.backoff_ended", "at": AFTER}],
+                "run.ended": [{"run": 1, "exit_code": 0, "at": AFTER}, {"run": 3, "exit_code": 75, "at": AFTER}]}
             g = self.gate(self.ticket(kind))
             self.assertEqual(g.returncode, 0, g.stdout)
             self.assertIn(PREV, g.stdout)
