@@ -130,6 +130,24 @@ class FlowStats(unittest.TestCase):
         _consume(json.dumps({"type": "result", "result": "ok", "usage": {}}), res)
         self.assertNotIn("models", res.usage)
 
+    def test_claude_usage_split_results(self):
+        """응답이 여러 번 나뉘어 result가 두 번 와도 겉 칸은 실행 전체 합이다 — cost·modelUsage는 누적값(issue #480)."""
+        res = AgentResult()
+        _consume(json.dumps({"type": "result", "result": "a", "total_cost_usd": 1.0, "num_turns": 40,
+                             "usage": {"input_tokens": 10, "output_tokens": 20, "cache_read_input_tokens": 2000,
+                                       "cache_creation_input_tokens": 30},
+                             "modelUsage": {"m": {"cacheReadInputTokens": 2000, "costUSD": 1.0}}}), res)
+        _consume(json.dumps({"type": "result", "result": "b", "total_cost_usd": 1.2, "num_turns": 1,
+                             "usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 100,
+                                       "cache_creation_input_tokens": 3},
+                             "modelUsage": {"m": {"cacheReadInputTokens": 2100, "costUSD": 1.2}}}), res)
+        self.assertEqual(res.text, "b")
+        self.assertEqual((res.usage["turns"], res.usage["input_tokens"], res.usage["output_tokens"],
+                          res.usage["cache_read_input_tokens"], res.usage["cache_creation_input_tokens"]),
+                         (41, 11, 22, 2100, 33))
+        self.assertEqual(res.usage["cache_read_input_tokens"], res.usage["models"]["m"]["cache_read_input_tokens"])
+        self.assertEqual(res.usage["cost_usd"], 1.2)
+
     def test_claude_permission_denials(self):
         """허용 목록에 안 맞아 막힌 호출은 명령 원문을 usage.permission_denials에 남긴다(issue #390)."""
         res = AgentResult()
