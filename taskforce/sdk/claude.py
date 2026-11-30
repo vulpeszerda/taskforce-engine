@@ -534,10 +534,15 @@ def _consume(line, res):
         res.text = ev.get("result") or ""
         res.ok = not ev.get("is_error", False)
         u = ev.get("usage") or {}
-        res.usage = {"agent": "claude", "input_tokens": u.get("input_tokens"), "output_tokens": u.get("output_tokens"),
-                     "cache_read_input_tokens": u.get("cache_read_input_tokens"),
-                     "cache_creation_input_tokens": u.get("cache_creation_input_tokens"), "cost_usd": ev.get("total_cost_usd"),
-                     "turns": ev.get("num_turns")}
+        # result는 한 실행에 여러 번 올 수 있다(응답이 나뉨). usage·num_turns는 그 응답 몫이고 total_cost_usd·modelUsage는
+        # 세션 누적이다 — 앞 result 몫에 더해 겉 칸도 실행 전체를 담게 한다(issue #480).
+        prev = res.usage or {}
+        res.usage = {"agent": "claude", "cost_usd": ev.get("total_cost_usd")}
+        for k, v in (("input_tokens", u.get("input_tokens")), ("output_tokens", u.get("output_tokens")),
+                     ("cache_read_input_tokens", u.get("cache_read_input_tokens")),
+                     ("cache_creation_input_tokens", u.get("cache_creation_input_tokens")), ("turns", ev.get("num_turns"))):
+            a = prev.get(k)
+            res.usage[k] = v if _num(a) is None else a if _num(v) is None else a + v
         mu = ev.get("modelUsage")  # 모델별 몫(하위 에이전트 포함) — 실제로 쓴 모델이 여기 보인다(issue #195)
         if isinstance(mu, dict) and mu:
             res.usage["models"] = {m: {"input_tokens": v.get("inputTokens"), "output_tokens": v.get("outputTokens"),
@@ -545,6 +550,8 @@ def _consume(line, res):
                                        "cache_creation_input_tokens": v.get("cacheCreationInputTokens"),
                                        "cost_usd": v.get("costUSD")}
                                    for m, v in mu.items() if isinstance(v, dict)}
+        elif prev.get("models"):
+            res.usage["models"] = prev["models"]
         if res.tally and res.tally.tools:
             res.usage.update(res.tally.out())
         if d := denials(ev.get("permission_denials")):
