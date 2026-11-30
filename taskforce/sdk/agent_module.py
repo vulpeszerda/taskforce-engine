@@ -53,7 +53,7 @@ TF_GUIDE = """
   티켓 보기의 comments(요청 쪽 note)·notes(앞선 실행의 내 note)·errors(앞선 실행의 실패)는 스레드에서 고른 것이다.
   **comments는 티켓 body를 보충·수정하는 요청 쪽 지시로 읽어라.** 스레드 전문은 tf show <티켓ID>.
   related는 같은 trace·같은 tf issue로 이어진 열린 티켓이다 — 새 일(임시 대책 등)을 내기 전에 이미 진행 중인 것이 있는지 본다.
-- 남의 도움이 필요하면 새 티켓을 지금 티켓의 블로커로 건다:
+- 남의 도움이 필요하면 새 티켓을 지금 티켓의 블로커로 건다(넘길 일·나중 할 일은 결과에 쓰기 전에 `tf send`로 보내고 그 ID를 같은 줄에 적는다):
   tf send <주소> <종류> --title "<한 줄 요약>" --body-file <파일> [--data '<JSON>'] --blocks <티켓ID> (짧으면 --body)
   걸면 todo로 내려가 progress를 못 쓰니 기다리는 이유는 먼저 progress로 남기고, 실행을 끝낸다.
   결과가 오면 같은 티켓이 다시 오고, log의 blocker_resolved에 결과가 있다.

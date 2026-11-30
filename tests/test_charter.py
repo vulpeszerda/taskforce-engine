@@ -490,6 +490,8 @@ class SDKPrompt(unittest.TestCase):
         p = system_prompt("너는 DV다.", "")
         self.assertIn("병렬로 할 수 있으면 병렬로", p)
         self.assertIn("한 번에 보내 모두 블로커로 건다", p)
+        # issue #484 — 넘길 일은 결과에만 쓰지 말고 먼저 보내고 ID를 적는다
+        self.assertIn("결과에 쓰기 전에 `tf send`로 보내고 그 ID를 같은 줄에 적는다", p)
         self.assertIn("[run] concurrency", p)
         self.assertIn("오래 걸린 티켓은 돌아본다", p)
         # issue #156 — 공용 자원 충돌 대안이 있어야 병렬, concurrency 2 이상이면 MODULE.md에 점검표
