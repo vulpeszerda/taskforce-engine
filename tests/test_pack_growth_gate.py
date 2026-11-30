@@ -1,6 +1,8 @@
 """코어 팩 AR의 성장 점검 사전 확인(issue #397) — 지난 점검 뒤 층에 처리된 일이 없을 때만 0, 그 밖은 AR에게."""
 import json
 import os
+import subprocess
+import sys
 import tomllib
 import unittest
 
@@ -68,6 +70,37 @@ class GrowthGate(Base):
         for name in ("CHARTER.md", "MODULE.md"):
             with open(os.path.join(Engine.PACKS_DIR, "Leader", name), encoding="utf-8") as f:
                 self.assertNotIn("growth-check", f.read())
+        self.assertIn("python3 tools/growth-summary.py", text)  # issue #485
+
+
+class GrowthSummary(Base):
+    """지표 요약 스크립트(issue #485) — tf observe 두 번을 파일로 두고 판단할 칸만 짧게 찍는다."""
+
+    def test_summary(self):
+        g = lambda to, kind, n, cost, p50=0, open_=0: {"to": to, "kind": kind, "received": n, "open": open_,
+                                                     "wait_min": {"p50": p50}, "usage": {"runs": n, "cost_usd": cost}}
+        self.events = {
+            "usage": {"since": PREV, "until": AT, "total": 9,
+                      "groups": [g("/DV", "engine-fix", 3, 2.5, p50=4), g("/EW", "watch", 5, 0.1), g("/DV", "ops", 1, 0.333)]},
+            "run.": [{"type": "run.ended", "module": "DV", "exit_code": 1, "failure": "usage_limit"},
+                     {"type": "run.ended", "module": "DV", "exit_code": 0},
+                     {"type": "run.permission_denied", "module": "AR"}]}
+        with open(os.path.join(self.home, "events.json"), "w") as f:
+            json.dump(self.events, f)
+        self.run_gate("AR", {"kind": "growth-check", "data": {}}, "/AR")  # 가짜 tf를 만든다
+        env = {**os.environ, "PATH": self.bin + os.pathsep + os.environ["PATH"]}
+        p = subprocess.run([sys.executable, os.path.join(Engine.PACKS_DIR, "AR", "tools", "growth-summary.py"), PREV, "out"],
+                           cwd=self.home, capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        s = json.loads(p.stdout)
+        self.assertEqual(s["cost_by_module"], {"/DV": 2.83, "/EW": 0.1})
+        self.assertEqual(s["top_cost"][0]["kind"], "engine-fix")
+        self.assertEqual([w["kind"] for w in s["waiting"]], ["engine-fix"])
+        self.assertEqual(s["busiest"][0]["to"], "/EW")
+        self.assertEqual(s["failures"], {"DV:usage_limit": 1})
+        self.assertEqual(s["permission_denied"], {"AR": 1})
+        for name in ("stats.json", "runs.json"):
+            self.assertTrue(os.path.exists(os.path.join(self.home, "out", name)))
 
 
 if __name__ == "__main__":

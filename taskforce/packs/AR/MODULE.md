@@ -22,9 +22,11 @@
   결과·decision 모두 첫 줄(title) "<모듈>을 새로 만들자/바꾸자 — <왜>" · 본문 배경 → 요약 → 깨지는 것 → 추천. decision이면 data `{"question","recommendation","reasons","module"}` 짧게.
   신설은 사람 승인이 필요하다 — Leader가 올린다.
 - **growth-check**(매주 스스로 하는 성장 점검, issue #397): 사전 확인 `tools/growth-gate.py`는 지난 점검 뒤 층에 처리된 일이 없을 때만 claude 없이 끝낸다.
-  `tf observe`(`--stats`·`--usage`)로 지난 점검 뒤 흐름(쏠림·대기·동시 실행 수·받는 종류·사람이 시킨 일 반복 등)을 직접 보고, 표본 티켓은 `tf show`로 연다.
-  출력은 `> work/<티켓>/stats.json`으로 받고 jq로 칸만 본다(통째로 받으면 뒤 턴마다 다시 읽힌다, issue #422).
-  예: `jq -c '.groups[]|{to,kind,n:.received,open,wait:.wait_min.p50,runs:.usage.runs,cost:.usage.cost_usd}'`
+  지표는 `python3 tools/growth-summary.py <지난 점검 scheduled_at> work/<티켓>` 한 번으로 모은다 — `tf observe`(`--stats --usage`·`--type run.`)
+  출력을 파일로 두고 쏠림·대기·비용·실패·권한 거부를 3천 자 안팎 JSON으로 찍는다(issue #485).
+  이 요약과 notes의 지난 기준값을 견주는 것이 점검의 본체다. 원본 이벤트를 받아 jq로 파고들지 않는다
+  — 턴마다 앞 대화가 다시 읽혀 턴 수가 곧 비용이다(issue #422·#485: jq 17번·40턴).
+  더 파는 것은 기준값에서 크게 벗어난 항목 하나당 저장된 파일에 jq 한두 번·표본 `tf show`까지. 이미 결정된 주제(기각·보류)는 새 근거가 요약에 보일 때만 다시 연다.
   눈에 띄는 것마다 "그대로 둠 · 기존 모듈 확장(받는 종류·동시 실행 수) · 엔진·스크립트 · 신설" 중 무엇이 맞는지 근거와 함께 본다.
   바꿀 것이 있으면 위 design-request처럼 설계안을 써 /Leader에 decision. 없으면 "제안 없음 — <본 것별 이유>"로 done해도 된다.
   무엇을 보는지가 굳어지면 그것을 게이트 기준으로 올릴지 improve로 제안한다.
