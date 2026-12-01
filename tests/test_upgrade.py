@@ -260,6 +260,17 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(upgrade.merge3("h\na\nb\n", "a\nb\n", "a\nB\n"), "h\na\nB\n")  # issue #425
         self.assertIsNone(upgrade.merge3("a\nC\n", "a\nb\n", "a\nB\n"))  # 충돌
 
+    def test_already_applied_whitespace_only_conflict(self):  # issue #490
+        base = "t\n\nold line\nx\n"
+        new = "t\n\nnew words here\nx\n"
+        home = "t\n\nnew words\nhere\nx\n"  # 같은 글을 줄만 다르게 접음 → 충돌하지만 반영됨
+        self.assertIsNone(upgrade.merge3(home, base, new))
+        self.assertTrue(upgrade.already_applied(home, base, new))
+        self.assertFalse(upgrade.already_applied("t\n\nnew word here\nx\n", base, new))  # 글자가 다름
+        # 충돌 밖 다른 팩 변경이 홈에 없으면 아직 안 들어감
+        self.assertFalse(upgrade.already_applied(home, base + "\n\n\n\nend\n", new + "\n\n\n\nEND\n"))
+        self.assertTrue(upgrade.already_applied(home + "\n\n\n\nEND\n", base + "\n\n\n\nend\n", new + "\n\n\n\nEND\n"))
+
     def test_upgrade_reinstalls_verifies_and_restarts(self):
         self.head = NEW
         self.e.upgrade_check("/DV")
