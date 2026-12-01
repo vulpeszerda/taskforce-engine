@@ -99,13 +99,53 @@ def _file_at(owner, repo, path, ref):
 
 
 def already_applied(home, base, new):
-    """옛 팩(base) → 새 팩(new) 변경이 이미 홈에 들어 있나 — 3방향 병합 결과가 홈과 같으면 그렇다(issue #399)."""
-    return home is not None and merge3(home, base, new) == home
+    """옛 팩(base) → 새 팩(new) 변경이 이미 홈에 들어 있나 — 3방향 병합 결과가 홈과 같으면 그렇다(issue #399).
+    충돌해도 충돌 구간마다 홈 쪽과 새 팩 쪽이 공백·줄바꿈만 다르고 나머지가 홈 그대로면 들어 있는 것으로 본다(issue #490)."""
+    r = _merge_file(home, base, new, "--diff3")
+    if r is None:
+        return False
+    code, out = r
+    if code == 0:
+        return out == home
+    if not 0 < code < 128:
+        return False
+    kept, ours, theirs, side = [], [], [], None
+    for ln in out.splitlines(keepends=True):
+        mark = ln[:8].rstrip("\n")
+        if side is None and mark == "<<<<<<< ":
+            side, ours, theirs = "home", [], []
+        elif side == "home" and mark == "||||||| ":
+            side = "base"
+        elif side == "base" and mark == "=======":
+            side = "new"
+        elif side == "new" and mark == ">>>>>>> ":
+            if _squash("".join(ours)) != _squash("".join(theirs)):
+                return False
+            kept += ours
+            side = None
+        elif side == "home":
+            ours.append(ln)
+        elif side == "new":
+            theirs.append(ln)
+        elif side is None:
+            kept.append(ln)
+    return side is None and "".join(kept) == home
+
+
+def _squash(text):
+    return " ".join(text.split())
 
 
 def merge3(home, base, new):
     """옛 팩(base) → 새 팩(new) 변경을 홈에 3방향 병합한 글(`git merge-file`, issue #425).
     겹쳐서 충돌하거나, 어느 쪽이든 없거나(None), git이 안 되면 None(지금처럼 묻는다)."""
+    r = _merge_file(home, base, new)
+    return r[1] if r and r[0] == 0 else None
+
+
+def _merge_file(home, base, new, *opts):
+    """`git merge-file -p` 의 (종료 코드, 출력). 어느 쪽이든 없거나(None) git이 안 되면 None.
+    종료 코드는 0 = 깨끗이 병합, 1~127 = 충돌 수(충돌 표시는 `<<<<<<< home`·`>>>>>>> new`)."""
     if home is None or base is None or new is None:
         return None
     with tempfile.TemporaryDirectory() as d:
@@ -115,10 +155,11 @@ def merge3(home, base, new):
             with open(paths[-1], "w", encoding="utf-8") as f:
                 f.write(text)
         try:
-            r = subprocess.run(["git", "merge-file", "-p", *paths], capture_output=True, text=True, timeout=30)
+            r = subprocess.run(["git", "merge-file", "-p", *opts, "-L", "home", "-L", "base", "-L", "new", *paths],
+                               capture_output=True, text=True, timeout=30)
         except (OSError, subprocess.TimeoutExpired):
             return None
-    return r.stdout if r.returncode == 0 else None
+    return r.returncode, r.stdout
 
 
 MIGRATIONS = "MIGRATIONS.md"
