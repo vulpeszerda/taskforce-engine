@@ -35,6 +35,7 @@ description: "(선택 절) 사람이 결정으로 DV에게 코드 수정·머지
    - 코드 `.py` 변경이 없으면(문서만·팩 글만·테스트만 고친 PR) 건너뛴다.
    - 다 통과하거나, 코드는 바꿨는데 바꾼 테스트 파일이 없으면 머지하지 않는다. 수정이 없으면 실패하는 테스트로 보강한다.
      보강할 수 없으면(리팩터처럼 동작이 같거나, 테스트로 재현할 수 없는 환경 문제) PR 본문에 `no-red-test: <이유>` 한 줄을 쓴다.
+     썼으면 done 결과 `## 확인`에도 같은 줄을 적는다 — AU 정기 감사가 티켓 기록에서 센다(tf issue #494).
 4) 커밋(`git -C W …`) → `git -C W push -u origin B` → `gh pr create -R R`(본문에 `Closes #<번호>`).
 5) **머지 직전 다시 맞추기**(다른 PR이 먼저 머지됐을 수 있다): `git -C W fetch origin` → `git -C W rebase origin/main`
    → 3)의 전체 테스트와 3.5)를 다시 → 통과하면 `git -C W push --force-with-lease` → `gh pr merge <PR> -R R --squash --delete-branch`.

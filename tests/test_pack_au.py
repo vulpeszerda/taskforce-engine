@@ -29,14 +29,18 @@ class PackAUGate(unittest.TestCase):
         self.bin = os.path.join(self.home, "bin")
         os.makedirs(self.bin)
         self.events = {}
+        self.dir = [{"address": "/DV", "accepts": {"engine-fix": {}, "ops": {}}}, {"address": "/LN", "accepts": {"ops": {}}}]
+        self.tickets = {}
 
     def gate(self, ticket=TIMER):
         with open(os.path.join(self.home, "events.json"), "w") as f:
-            json.dump(self.events, f)
-        with open(os.path.join(self.bin, "tf"), "w") as f:  # 가짜 tf observe — --type별 사건, --since를 기록
-            f.write(f"#!{sys.executable}\nimport json, sys\na = sys.argv\n"
+            json.dump({"observe": self.events, "dir": self.dir, "show": self.tickets}, f)
+        with open(os.path.join(self.bin, "tf"), "w") as f:  # 가짜 tf — observe는 --type별 사건과 --since 기록, dir·show는 준비한 값
+            f.write(f"#!{sys.executable}\nimport json, sys\na = sys.argv\nd = json.load(open('events.json'))\n"
+                    f"if a[1] == 'dir': print(json.dumps(d['dir'])); sys.exit()\n"
+                    f"if a[1] == 'show': print(json.dumps(d['show'][a[2]])); sys.exit()\n"
                     f"open('since.txt', 'w').write(a[a.index('--since') + 1])\n"
-                    f"print(json.dumps(json.load(open('events.json')).get(a[a.index('--type') + 1], [])))\n")
+                    f"print(json.dumps(d['observe'].get(a[a.index('--type') + 1], [])))\n")
         os.chmod(os.path.join(self.bin, "tf"), 0o755)
         with open(os.path.join(AU, "agent.toml"), "rb") as f:
             cmd = gate_command(tomllib.load(f)["gates"]["audit"])  # 홈에 tools/ 없이 팩 것을 바로 쓴다(issue #263)
@@ -79,6 +83,23 @@ class PackAUGate(unittest.TestCase):
         self.assertNotEqual(self.gate({**TIMER, "from_addr": "/Leader"}).returncode, 0)
         shutil.rmtree(os.path.join(self.home, "notes"))  # 지난 감사 기록이 없으면 첫 감사 — claude가 7일 전부터
         self.assertNotEqual(self.gate().returncode, 0)
+
+    def test_no_red_test_done_goes_to_claude(self):
+        """engine-fix를 `no-red-test:` 줄로 끝낸 티켓은 근거다 — 쓰는 쪽(DV)과 허락하는 쪽이 같아 AU가 센다(tf issue #494)."""
+        done = lambda tid, by: {"ticket": tid, "from": "doing", "to": "done", "by": by, "at": AFTER}
+        self.events = {"ticket.transition": [done("DV-1", "/DV"), done("DV-2", "/DV"), done("LN-3", "/LN"),
+                                             {**done("DV-0", "/DV"), "at": LAST},  # 지난 감사가 본 경계
+                                             {"ticket": "DV-4", "from": "todo", "to": "doing", "by": "/DV", "at": AFTER}]}
+        self.tickets = {"DV-1": {"id": "DV-1", "kind": "engine-fix", "result": "고쳤다\n## 확인\n- `no-red-test: 리팩터라 동작이 같다`"},
+                        "DV-2": {"id": "DV-2", "kind": "engine-fix", "result": "고쳤다\n## 확인\n- red: test_x 실패"},
+                        "LN-3": {"id": "LN-3", "kind": "ops", "result": "no-red-test: 상관없음"}}
+        g = self.gate()
+        self.assertEqual(g.returncode, 1, g.stdout)
+        self.assertIn(f"no-red-test 점검(since {LAST}): 1건 ['DV-1']", g.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "notes", "audits", "2026-10-31-AU-9-periodic.md")))
+        self.tickets["DV-1"]["result"] = "고쳤다 — 되돌림 확인(no-red-test 관문)은 red"  # 줄이 아니면 세지 않는다
+        g = self.gate()
+        self.assertEqual(g.returncode, 0, g.stdout)
 
     def test_module_md_describes_gate(self):
         text = playbook("AU")
