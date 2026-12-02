@@ -26,9 +26,18 @@ description: "(선택 절) 사람이 결정으로 DV에게 코드 수정·머지
    - Bash `sed -n`·`cat`·`git show`로 큰 범위를 찍지 않는다. diff는 `git -C W diff --stat` 먼저, 필요한 파일만 본다.
    - 테스트 출력은 통과면 끝 몇 줄만, 실패면 `FAIL:`/`ERROR:`와 그 traceback만 본다.
 3) W에서 저장소의 **전체 테스트**를 돌린다 — 전부 통과해야 다음으로.
+3.5) **새 테스트가 수정 없이는 실패하나**(issue #492 — 수정 전 코드에서도 통과하는 테스트는 버그를 못 잡는다):
+   - 이번 PR이 바꾼 **코드 파일**(테스트가 아닌 `.py` — `tests/` 밖이고 이름이 `test_`로 시작하지 않음)만 base(머지 직전 main)로
+     되돌린 임시 작업본을 만든다(예: `git -C C worktree add --detach W-red HEAD` 뒤 그 파일들을 `git -C W-red checkout origin/main -- <파일>`).
+     PR이 새로 만든 코드 파일은 지운다.
+   - 그 상태에서 PR이 넣거나 바꾼 `tests/test_*.py` 모듈만 돌린다. 끝나면 임시 작업본을 지운다.
+   - 하나 이상 실패하면 통과 — 실패한 테스트 이름을 결과 `## 확인`에 적는다. import 오류(새 함수를 못 찾음)도 실패로 친다.
+   - 코드 `.py` 변경이 없으면(문서만·팩 글만·테스트만 고친 PR) 건너뛴다.
+   - 다 통과하거나, 코드는 바꿨는데 바꾼 테스트 파일이 없으면 머지하지 않는다. 수정이 없으면 실패하는 테스트로 보강한다.
+     보강할 수 없으면(리팩터처럼 동작이 같거나, 테스트로 재현할 수 없는 환경 문제) PR 본문에 `no-red-test: <이유>` 한 줄을 쓴다.
 4) 커밋(`git -C W …`) → `git -C W push -u origin B` → `gh pr create -R R`(본문에 `Closes #<번호>`).
 5) **머지 직전 다시 맞추기**(다른 PR이 먼저 머지됐을 수 있다): `git -C W fetch origin` → `git -C W rebase origin/main`
-   → 3)의 전체 테스트를 다시 → 통과하면 `git -C W push --force-with-lease` → `gh pr merge <PR> -R R --squash --delete-branch`.
+   → 3)의 전체 테스트와 3.5)를 다시 → 통과하면 `git -C W push --force-with-lease` → `gh pr merge <PR> -R R --squash --delete-branch`.
    rebase 충돌·테스트 실패면 W에서 고치고 5)를 처음부터 다시. 머지가 "main보다 뒤처짐"으로 거절돼도 5)를 다시.
 6) 정리: `git -C C worktree remove ../wt/issue-<번호>` → `git -C C branch -D B` → `git -C C worktree prune`.
    엔진이 쓰는 설치본이 있으면 머지된 main으로 최신화한다(방법은 인스턴스마다 다르다).
