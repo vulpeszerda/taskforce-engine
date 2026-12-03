@@ -629,6 +629,31 @@ class AutoUpgrade(unittest.TestCase):
             self.assertEqual(f.read(), before)  # 엔진은 홈을 고치지 않는다
         self.assertEqual(events(e2, "engine.upgraded")[-1]["settings_tickets"], [t[0]["id"]])
 
+    def test_upgraded_ticket_marks_files_handled_elsewhere(self):  # issue #496 — 같은 파일을 두 알림이 싣지 않게
+        self.e.install("Leader")
+        self.e.install("DV")
+        root = self.e.store.module("DV")["root"]
+        with open(os.path.join(root, "agent.toml"), "a", encoding="utf-8") as f:
+            f.write("\n# 홈만 고침\n")  # 홈 ≠ 새 팩 → 모듈별 알림
+        with open(os.path.join(self.e.PACKS_DIR, "DV", "MODULE.md"), encoding="utf-8") as f:
+            new_md = f.read()
+        with open(os.path.join(root, "MODULE.md"), "w", encoding="utf-8") as f:
+            f.write(new_md + "\n홈만 다른 끝 줄\n")  # 팩 변경이 이미 홈에 → 이미 들어 있음
+        cmp = {"commits": [{"sha": "bbbbbbb", "title": "고침"}],
+               "packs": {"DV": ["agent.toml", "MODULE.md", "tools/x.py"]}, "migrations": [],
+               "settings": {"DV": [{"file": "agent.toml", "patch": "+a"},
+                                   {"file": "MODULE.md", "patch": "+b", "base": new_md}]}}
+        with mock.patch.object(upgrade, "compare", lambda url, base, head: dict(cmp)):
+            self.prepare_switch()
+        e2 = Engine(self.dir)
+        m = e2._upgrade_marker()
+        first, _ = e2._pack_settings_tickets(m.get("base") or m["from"], m["to"], cmp["settings"])  # base만 옮긴 upgrade가 먼저 보냄
+        e2.upgrade_started()
+        self.assertEqual([t["id"] for t in self.settings_tickets(e2)], first)  # 다시 보내지 않는다(issue #437)
+        t, = self.upgraded_tickets(e2)
+        self.assertIn(f"/DV: tools/x.py · 모듈별 알림 {first[0]}에서 처리 — agent.toml · 이미 홈에 들어 있음 — MODULE.md",
+                      t["body"])
+
     def test_started_marks_pack_files_engine_applied(self):  # issue #317
         self.e.install("Leader")
         cmp = {"commits": [{"sha": "bbbbbbb", "title": "고침"}], "packs": {"DV": ["MODULE.md", "tools/x.py"]},

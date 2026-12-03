@@ -23,6 +23,7 @@ engine-fix 뒤 보고는 DV가 base를 이미 옮겼으니 ops upgrade를 보내
 - `## 이행할 일`(레포 `MIGRATIONS.md`의 새 항목)마다 아래 "이행할 일 맡기기"대로 맡긴다.
 - `## 바뀐 코어 팩 파일`은 위 "tf 업그레이드 완료"처럼 모듈마다 improve를 보낸다. 엔진이 넘긴 지점을 이미 옮겼으니 DV에 ops upgrade는 보내지 않는다.
   "엔진이 홈에 반영함"으로 적힌 파일은 홈이 팩 그대로여서 엔진이 이미 덮어썼다 — improve를 보내지 않는다(issue #317).
+  상태가 붙은 파일("모듈별 알림 <ID>에서 처리" · "이미 홈에 들어 있음" · "엔진이 홈에 반영함")에는 improve를 보내지 않는다 — 상태 없는 파일만 맡긴다(issue #496).
   업그레이드 티켓 없이 그 알림만 오면(incident `data.kind = "pack_files"`) `pack_contract`처럼 daily-report에 한 줄 넣고 done.
 - 둘 다 없음이면 확인만 하고 done. 보낸 티켓을 결과에 적는다.
 
