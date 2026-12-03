@@ -1125,9 +1125,10 @@ class Engine:
         commits, packs, synced = m.get("commits"), m.get("packs"), synced or {}
         covered = bool(packs) and all(f in synced.get(k, []) for k, fs in packs.items() for f in fs)
         notify = commits is None or (packs != {} and not covered) or m.get("migrations") != []
-        ticket = self._upgraded_ticket(m, synced) if notify and self._mod(self.cfg["leader"]) else None
+        # 모듈별 알림을 먼저 — 업그레이드 티켓이 파일마다 어디서 처리됐는지 적게(issue #496)
         settings, applied = (self._pack_settings_tickets(m.get("base") or m["from"], m["to"], m.get("settings"))
-                             if ticket else ([], {}))
+                             if notify else ([], {}))
+        ticket = self._upgraded_ticket(m, synced, applied) if notify and self._mod(self.cfg["leader"]) else None
         if not ticket and not covered:  # 다 반영한 팩 파일은 module.pack_files_updated로 남았다(issue #419)
             self._pack_files_ticket(synced)
         if commits and (ticket or not notify):  # 비교하지 못했으면 base를 두어 upgrade-check가 다시 알리게 한다
@@ -1149,7 +1150,8 @@ class Engine:
         설정(agent.toml·module.toml)은 권한·실행을 바꾸니 병합하지 않고 묻는다.
         홈에 사본이 없는 파일(지웠거나 `{packs}/…`로 팩 것을 바로 씀)도 묻지 않는다 — 반영할 사본이 없다(issue #416).
         같은 (모듈, base→to, 파일 목록)은 한 번만 — base만 옮기는 upgrade와 재시작 뒤 upgrade_started가 같은 구간을
-        다 넘길 수 있다(issue #437, meta pack_settings:sent:<모듈>).
+        다 넘길 수 있다(issue #437, meta pack_settings:sent:<모듈> = [base, to, 파일 목록, 티켓 ID] — 티켓 ID는
+        업그레이드 티켓이 파일마다 "모듈별 알림 <ID>에서 처리"로 적는 데 쓴다, issue #496).
         (보낸 티켓 ID 목록, 이미 반영된 파일 {모듈: [파일]})."""
         if not self._mod(self.cfg["leader"]):
             return [], {}
@@ -1183,10 +1185,8 @@ class Engine:
             if not files:
                 continue
             key = [frm, to, sorted(f["file"] for f in files)]
-            if self.store.meta_get(f"pack_settings:sent:{mid}") == key:  # 같은 업그레이드를 두 경로가 다 넘김(issue #437)
+            if (self.store.meta_get(f"pack_settings:sent:{mid}") or [])[:3] == key:  # 같은 업그레이드를 두 경로가 다 넘김(issue #437)
                 continue
-            with self.store.tx():
-                self.store.meta_set(f"pack_settings:sent:{mid}", key)
             title = f"/{mid} 코어 팩 파일({', '.join(f['file'] for f in files)})이 바뀜 — 홈에 반영할지 판단"
             title = title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
             diffs = "".join(f"### {f['file']}\n```diff\n" + f["patch"][:self.PATCH_MAX]
@@ -1199,9 +1199,12 @@ class Engine:
                     f"## 바뀐 것(base `{frm}` → `{to}`)\n" + diffs
                     + (f"## 홈의 `.git`\n{self._home_git_help(m['root'])}\n"
                        if os.path.isdir(os.path.join(m["root"], ".git")) else ""))
-            sent.append(self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
-                                         {"module": mid, "reason": title, "kind": "pack_settings",
-                                          "files": [f["file"] for f in files]}))
+            tid = self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
+                                   {"module": mid, "reason": title, "kind": "pack_settings",
+                                    "files": [f["file"] for f in files]})
+            with self.store.tx():
+                self.store.meta_set(f"pack_settings:sent:{mid}", key + [tid])
+            sent.append(tid)
         return sent, applied
 
     @staticmethod
@@ -1219,19 +1222,28 @@ class Engine:
         except (OSError, UnicodeDecodeError):
             return None
 
-    def _upgraded_ticket(self, m, synced=None):
+    def _upgraded_ticket(self, m, synced=None, applied=None):
         commits, packs, todo = m.get("commits"), m.get("packs"), m.get("migrations")
         frm, to = m["from"][:7], m["to"][:7]
         # 해시는 `## 확인`에만 — 요약 문장을 그대로 옮겨도 글쓰기 기준을 지키게(issue #334)
         title = "tf 업그레이드" + (f"(커밋 {len(commits)}개)" if commits else "") + " — 바뀐 것·이행할 일"
         unknown = "(비교하지 못했어요 — 레포에서 직접 확인해요)\n"
-        synced = synced or {}
+        synced, applied, base = synced or {}, applied or {}, (m.get("base") or m["from"])[:7]
 
         def pack_line(k, v):
-            done = [f for f in v if f in synced.get(k, [])]
-            rest = [f for f in v if f not in done]
-            return (f"- /{k}: " + " · ".join(([", ".join(rest)] if rest else [])
-                                             + ([f"엔진이 홈에 반영함 — {', '.join(done)}"] if done else [])) + "\n")
+            """파일마다 처리 상태를 붙인다 — 상태가 붙은 파일은 Leader가 improve를 보내지 않는다(issue #496)."""
+            sent = self.store.meta_get(f"pack_settings:sent:{k}") or []
+            sent = sent if len(sent) > 3 and sent[:2] == [base, to] else [None, None, [], None]
+            groups = [(f"모듈별 알림 {sent[3]}에서 처리", [f for f in v if f in sent[2]]),
+                      ("이미 홈에 들어 있음", [f for f in v if f in applied.get(k, [])]),
+                      ("엔진이 홈에 반영함", [f for f in v if f in synced.get(k, [])])]
+            seen, parts = set(), []
+            for label, fs in groups:
+                fs = [f for f in fs if f not in seen]
+                seen.update(fs)
+                parts.append(f"{label} — {', '.join(fs)}" if fs else None)
+            rest = [f for f in v if f not in seen]
+            return f"- /{k}: " + " · ".join(p for p in [", ".join(rest) if rest else None] + parts if p) + "\n"
         extra = [f"- /{k}: 엔진이 홈에 반영함 — {', '.join(fs)}\n" for k, fs in synced.items() if k not in (packs or {})]
         body = ("엔진이 tf를 새 버전으로 올리고 다시 떴어요. 이 인스턴스가 이행할 일이 있으면 기존 절차로 이행해요"
                 " — 엔진은 팩 그대로인 홈 파일(\"엔진이 홈에 반영함\")만 고쳤어요(issue #317).\n\n## 이행할 일(MIGRATIONS.md 새 항목)\n"
