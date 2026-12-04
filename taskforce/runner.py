@@ -16,6 +16,27 @@ from .sdk import claude as claude_sdk
 TEMPFAIL = 75  # EX_TEMPFAIL — 일시적인 환경 실패(사용량 한도·인증·네트워크). 실패로 세지 않고 쉬었다 다시(issue #48)
 BACKOFF_BASE = 60  # 첫 쉼(초) — 75로 끝날 때마다 두 배, 층 설정 tempfail_backoff_max까지
 STOP_GRACE = 5.0  # 끊을 때 SIGTERM 뒤 기다리는 초 — SDK가 claude 그룹을 정리하는 시간(_kill_group 3초)보다 길게
+WORK_KEEP_DAYS = 7  # 홈 work/ 바로 아래 임시 파일을 남기는 날 수(issue #498) — 설정 없이 고정
+
+
+def prune_work(home, now=None):
+    """홈 work/ 바로 아래에서 WORK_KEEP_DAYS일 넘게 바뀌지 않은 파일을 지운다(issue #498).
+    하위 폴더(작업본·복제본)와 그 안은 건드리지 않는다. 지운 이름 목록을 돌려준다."""
+    d = os.path.join(home, "work")
+    cutoff = (time.time() if now is None else now) - WORK_KEEP_DAYS * 86400
+    gone = []
+    try:
+        entries = list(os.scandir(d))
+    except OSError:
+        return gone
+    for ent in entries:
+        try:
+            if ent.is_file(follow_symlinks=False) and ent.stat(follow_symlinks=False).st_mtime < cutoff:
+                os.remove(ent.path)
+                gone.append(ent.name)
+        except OSError:
+            pass
+    return sorted(gone)
 
 
 def _stop_group(proc, grace=STOP_GRACE):
@@ -80,6 +101,9 @@ class Runner:
                     self.e.store.meta_set(f"backoff:{mid}", dict(b, gated=b.get("gated", []) + [gate]))
                     gate = {"ticket": gate, "started_at": before}
         home = self.e.home(mid)
+        pruned = prune_work(home)
+        if pruned:
+            self.e.event("run.work_pruned", run=rid, module=mid, count=len(pruned), days=WORK_KEEP_DAYS)
         cmd = list(man["run"]["command"])
         if cmd[0].startswith("./") or cmd[0].startswith("../"):
             cmd[0] = os.path.normpath(os.path.join(home, cmd[0]))
