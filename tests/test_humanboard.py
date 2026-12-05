@@ -98,7 +98,7 @@ class HumanBoard(unittest.TestCase):
                 self.e.send("/Leader", "@up", "relay", bad)
 
     def test_up_decision_needs_choice(self):  # issue #504 — 사람이 고를 것 없는 @up decision은 보낼 때 거절
-        for bad in ({}, {"recommendation": "R"}, {"options": [{"id": "A", "label": "하나뿐"}]}):
+        for bad in ({}, {"recommendation": "R"}, {"question": "  "}, {"options": [{"id": "A", "label": "하나뿐"}]}):
             with self.assertRaises(TFError):
                 self.e.send("/Leader", "@up", "decision", bad)
         with self.assertRaisesRegex(TFError, "relay"):

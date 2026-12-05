@@ -1879,7 +1879,9 @@ class Engine:
                 raise TFError("다른 인스턴스로 넘길 일은 decision이 아니라 relay로 보내세요 — "
                               "data {\"instance\": 받을 인스턴스, \"text\": 그대로 넘길 지시문}")
             opts = data.get("options")
-            if not (data.get("human_task") or data.get("question") or (isinstance(opts, list) and len(opts) >= 2)):
+            q = data.get("question")
+            if not (data.get("human_task") or (isinstance(q, str) and q.strip())
+                    or (isinstance(opts, list) and len(opts) >= 2)):
                 raise TFError("@up decision에는 사람이 고를 것이 있어야 해요 — data.options(2개 이상)·data.question·"
                               "data.human_task 중 하나를 넣으세요. 알리기만 하면 report, 다른 인스턴스로 넘길 일은 relay예요")
 
