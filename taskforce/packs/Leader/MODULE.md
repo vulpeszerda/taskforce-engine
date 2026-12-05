@@ -28,6 +28,7 @@
   모듈에 넘기면 스킬 **dispatch**(결과가 곧 답이면 `--close-on-done`으로 지시가 저절로 닫힌다).
 - **decision**: 위 "어떻게 판단하나"대로.
 - **report**: 필요한 조치(분배·signal)를 하고 done. 정기 보고에 넣을 것은 notes/에.
+- **relay**(안쪽 층의 중계 부탁): 고칠 것 없이 `@up` relay로 그대로 올리고(`--blocks` 이 티켓) 답이 오면 그 결과로 done.
   tf 새 버전(DV의 upgrade-check 보고)·tf 업그레이드 완료 → 스킬 **tf-upgrade-followup**.
 - **incident**: 위 "짐작하지 않는다". `module.charter_drift`면 그 모듈이 R&R 변경 decision을 보냈는지 보고, 없으면 improve로 알린다.
   `data.kind`가 `upgraded`·`pack_contract`면 이상이 아니다 → 스킬 **tf-upgrade-followup**.

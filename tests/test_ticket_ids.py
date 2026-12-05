@@ -32,7 +32,7 @@ class TicketIds(unittest.TestCase):
         self.assertEqual(self.e.send("/Leader", "/AU", "audit-request", {}), "t.AU-3")
 
     def test_up_uses_UP(self):
-        self.assertEqual(self.e.send("/Leader", "@up", "decision", {}), "t.UP-1")
+        self.assertEqual(self.e.send("/Leader", "@up", "decision", {"question": "Q?"}), "t.UP-1")
         self.assertEqual(self.e.send("/AU", "@up:AU", "report", {}), "t.UP-2")
 
     def test_manifest_prefix(self):
@@ -104,7 +104,7 @@ class TicketIds(unittest.TestCase):
 
     def test_humanboard_reads_new_ids(self):
         from taskforce import humanboard
-        tid = self.e.send("/Leader", "@up", "decision", {})
+        tid = self.e.send("/Leader", "@up", "decision", {"question": "Q?"})
         out = humanboard.apply(self.e, f"결정 보드 답변\n- {tid} | 채택 | 좋아요")
         self.assertEqual(out, [(tid, "채택", "처리")])
         self.assertEqual(self.e.store.ticket(tid)["status"], "done")

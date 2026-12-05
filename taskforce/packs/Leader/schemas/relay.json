@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "properties": {
+    "instance": {
+      "type": "string",
+      "minLength": 1
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": ["instance", "text"]
+}

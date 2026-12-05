@@ -693,7 +693,7 @@ function renderInbox(items){const key=items.map(t=>t.id).join(',');document.getE
   return `<details class="card" data-id="${esc(t.id)}"><summary>${idl(t.id)}
   <span class="tag">${esc(t.kind)}</span> <span class="tag">${esc(t.priority)}</span> <b>${esc(t.via)}</b> <span class="sub">${ts(t.created_at)}</span>
   <span class="tt ttl">${esc(t.title)}</span></summary>
-  ${al}<div class="md">${t.md||''}</div>
+  ${al}${t.kind==='relay'?`<p class="sub">중계 부탁 — 고를 것이 없어요. 사람 창구가 인스턴스 <b>${esc((t.data||{}).instance)}</b>에 아래 지시문을 그대로 넘기고 받은 쪽 티켓 ID를 코멘트로 답해요(issue #504).</p><pre>${esc((t.data||{}).text)}</pre>`:''}<div class="md">${t.md||''}</div>
   <div class="chips">${t.choices.map(c=>`<label><input type="radio" name="c-${esc(t.id)}" value="${esc(c)}">${esc(c)}</label>`).join('')}</div>
   <textarea placeholder="결과·조건·코멘트"></textarea><div class="row"><button onclick="answer('${esc(t.id)}')">답하기</button></div></details>`}).join('')}
 function renderDoing(mods){const all=mods.flatMap(m=>m.doing.map(t=>({...t,mod:m.address})));document.getElementById('doing-n').textContent=`(${all.length})`;

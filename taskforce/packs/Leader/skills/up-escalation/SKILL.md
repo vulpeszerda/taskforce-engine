@@ -1,12 +1,23 @@
 ---
 name: up-escalation
-description: "@up(바깥·사람)에게 decision을 올릴 때 쓴다 — 위임 범위 밖 결정·Leader 자신에 관한 일, 보내는 명령과 본문 순서, 선택지(options) 형식, 사람이 직접 해야 하는 일(human_task) 부탁."
+description: "@up(바깥·사람)에게 decision을 올릴 때 쓴다 — 위임 범위 밖 결정·Leader 자신에 관한 일, 보내는 명령과 본문 순서, 선택지(options) 형식, 사람이 직접 해야 하는 일(human_task) 부탁, 다른 인스턴스로 넘길 일(relay)."
 ---
 
 # @up에 decision 올리기
 
 ## 언제
 위임 범위(R&R의 결정권) 밖의 결정, 또는 **너 자신에 관한 일**(자기 R&R 포함).
+**사람이 고를 것이 없으면 decision으로 올리지 않는다** — 알리기만 하면 report, 다른 인스턴스로 넘길 일은 relay(아래).
+`tf send`도 `options`(2개 이상)·`question`·`human_task`가 모두 없는 `@up decision`을 거절한다.
+
+## 다른 인스턴스로 넘길 일 (relay)
+안을 이미 골랐고 남은 것이 "이 지시문을 다른 인스턴스에 그대로 넘겨 달라"뿐이면 decision·human_task가 아니라 relay다.
+사람 창구가 사람에게 묻지 않고 넘긴 뒤 `넘겼어요 | <받은 쪽 티켓 ID>`(또는 `못 넘겨요 | <이유>`)로 답한다.
+```
+tf send @up relay --title "<인스턴스>에 <무엇>을 넘겨 주세요" --body-file <배경 한 단락> \
+  --data '{"instance":"moonlet","text":"<그대로 넘길 지시문>"}' --blocks <이 티켓>
+```
+- `instance`·`text`는 필수, `kind`(넘길 종류)는 기본 `directive`. `text`는 받는 쪽이 이 글만 읽고 일할 수 있게 쓴다.
 
 ## 보내는 법
 ```

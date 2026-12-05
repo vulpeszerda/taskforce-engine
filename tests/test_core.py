@@ -17,8 +17,8 @@ class Base(unittest.TestCase):
 class AddressRules(Base):
     def test_up_only_leader(self):
         with self.assertRaisesRegex(TFError, "Leader만"):
-            self.e.send("/ST", "@up", "decision", {})
-        self.assertTrue(self.e.send("/Leader", "@up", "decision", {}))
+            self.e.send("/ST", "@up", "decision", {"question": "Q?"})
+        self.assertTrue(self.e.send("/Leader", "@up", "decision", {"question": "Q?"}))
 
     def test_up_au_only_au(self):
         with self.assertRaisesRegex(TFError, "AU만"):
@@ -52,7 +52,7 @@ class AddressRules(Base):
 
     def test_rejections_are_observed(self):
         try:
-            self.e.send("/ST", "@up", "decision", {})
+            self.e.send("/ST", "@up", "decision", {"question": "Q?"})
         except TFError:
             pass
         with open(self.e.events_path) as f:
@@ -91,7 +91,7 @@ class Queues(Base):
                 self.e.drop("/ST", t, blank)
         self.assertEqual(self.e.store.ticket(t)["status"], "doing")
         self.e.done("/ST", t, "기록함")
-        u = self.e.send("/Leader", "@up", "decision", {})
+        u = self.e.send("/Leader", "@up", "decision", {"question": "Q?"})
         self.e.done("@outer", u, "")  # 바깥(사람·바깥 층 거울)은 그대로
         self.assertEqual(self.e.store.ticket(u)["status"], "done")
 
@@ -163,14 +163,14 @@ class Blockers(Base):
         self.assertNotIn("warning", r)
         l = self.e.send("/ST", "/Leader", "decision", {}, blocks=u)
         self.assertFalse(any("사람 결정" in n for n in self.system_notes(d)))
-        up = self.e.send("/Leader", "@up", "decision", {}, blocks=l)  # 나중에 사람 결정 뒤에 섬
+        up = self.e.send("/Leader", "@up", "decision", {"question": "Q?"}, blocks=l)  # 나중에 사람 결정 뒤에 섬
         self.assertFalse(any("경고" in n for n in self.system_notes(l)))  # 직접 escalate는 일부러 기다림
         for w in (d, u):
             self.assertTrue(any(f"{l} → {up} → @up" in n for n in self.system_notes(w)), w)
         self.assertTrue(any(f"{d} → {u} → {l} → {up}" in n for n in self.system_notes(d)))
         with open(self.e.events_path) as f:
             self.assertEqual(f.read().count("blocker.human_wait"), 2)
-        self.e.send("/Leader", "@up", "decision", {}, blocks=l)  # 이미 사람 결정 뒤 — 다시 알리지 않음
+        self.e.send("/Leader", "@up", "decision", {"question": "Q?"}, blocks=l)  # 이미 사람 결정 뒤 — 다시 알리지 않음
         with open(self.e.events_path) as f:
             self.assertEqual(f.read().count("blocker.human_wait"), 2)
         d2 = self.e.send("/Leader", "/DV", "build", {})

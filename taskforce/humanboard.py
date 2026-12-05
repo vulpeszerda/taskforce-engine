@@ -6,6 +6,7 @@ apply는 이 형식의 텍스트를 받는다(옛 결정 보드의 '답변 모�
     - UP-12 | 채택 | 코멘트        (옛 번호 T-000012도 그대로 받는다)
     - UP-13 | B | 코멘트           (data.options가 있는 decision은 안의 id로 고른다)
     - UP-14 | 결과 붙임 | 실행 결과  (data.human_task가 참인 decision — 사람에게 맡긴 일, issue #148)
+    - UP-15 | 넘겼어요 | moonlet.LEADER-3  (relay — 다른 인스턴스로 중계, 코멘트에 받은 쪽 티켓 ID, issue #504)
 """
 import json
 import re
@@ -16,7 +17,9 @@ CHOICES_DECISION = ("채택", "수정 채택", "기각", "보류")  # data.optio
 CHOICES_OPTIONS_TAIL = ("기각", "보류", "다른 방향")  # data.options가 있으면 각 안 뒤에 붙는다(issue #131)
 CHOICES_TASK = ("했어요", "결과 붙임", "못 해요", "보류")  # data.human_task가 참인 decision — 사람에게 맡긴 일(issue #148)
 CHOICES_REPORT = ("확인", "다시 해 줘", "후속 지시")
-NEEDS_NOTE = ("다른 방향", "다시 해 줘", "후속 지시", "결과 붙임", "못 해요")  # 코멘트가 없으면 받지 않는다
+# relay — 다른 인스턴스에 data.text를 그대로 넘겨 달라는 중계 부탁. 사람 창구가 사람에게 묻지 않고 처리한다(issue #504)
+CHOICES_RELAY = ("넘겼어요", "못 넘겨요")
+NEEDS_NOTE = ("다른 방향", "다시 해 줘", "후속 지시", "결과 붙임", "못 해요", "넘겼어요", "못 넘겨요")  # 코멘트가 없으면 받지 않는다
 
 
 def _data(t):
@@ -44,6 +47,8 @@ def _option_choice(o):
 
 def choices(t):
     """티켓 하나에 고를 수 있는 선택지(문자열 목록). 대시보드 inbox의 choices도 이것이다."""
+    if t.get("kind") == "relay":
+        return list(CHOICES_RELAY)
     if t.get("kind") != "decision":
         return list(CHOICES_REPORT)
     if _data(t).get("human_task"):

@@ -22,6 +22,10 @@ kind = "report"
 schema = "schemas/report.json"
 
 [[accepts]]
+kind = "relay"  # 안쪽 층이 @up으로 올린 중계 부탁(issue #504)
+schema = "schemas/relay.json"
+
+[[accepts]]
 kind = "incident"
 schema = "schemas/incident.json"
 
