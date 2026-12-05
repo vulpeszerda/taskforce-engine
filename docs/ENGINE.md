@@ -167,6 +167,25 @@ flowchart LR
   끝나면 `_end_gate`가 doing인 티켓을 todo로(`reason` = `gate only`, `started_at`은 되돌림) 돌리고, 쉼·`fail_count`·연속 실패는 건드리지 않는다.
   이번 쉼에 돌린 티켓은 `backoff:<모듈>`의 `gated`에 적는다. `run.started`에 `gate`(티켓)가 붙는다.
 - 사건: `module.backoff`(module·attempt·seconds·until·failure·run), `module.backoff_ended`(module·attempt). 훅·`watch`로 사람에게 알릴 수 있다.
+- **쉼이 오래 이어지면 사람에게 한 번 알리기**(issue #500): 로그인 만료처럼 사람이 손대야 풀리는 실패는 쉼만 되풀이하고 아무도 모른다.
+  엔진은 "얼마나 길면 알릴지"를 판단하지 않으니(T-0069) 훅으로 건다. 훅은 엔진 코드로 돌아서 claude가 막혀도 동작한다.
+  `attempt`(몇 번째 쉼)는 실행이 정상(0)으로 끝날 때만 처음으로 돌아가므로, "`attempt`가 N일 때만 알림"이면 이어진 쉼 한 번에 한 번만 알린다.
+  (`module.backoff_ended`는 쉼 하나가 끝나 다시 깨운다는 뜻일 뿐 문제가 풀렸다는 뜻이 아니다.)
+  ```toml
+  # .taskforce/config.toml
+  [[hooks]]
+  on = ["module.backoff"]
+  command = ["python3", "hooks/backoff-alert.py"]
+  ```
+  ```python
+  # hooks/backoff-alert.py — 같은 모듈이 N번째 이어서 쉬게 되면 한 번 알린다
+  import json, subprocess, sys
+  N = 6  # 기본 쉼(1·2·4·8·16분)이 끝난 뒤, 약 31분째. retry_after가 있으면 한 번이 더 길다
+  ev = json.loads(sys.stdin.readline())
+  if ev.get("attempt") == N:
+      msg = f"{ev['module']} 모듈이 {N}번째 쉼 중(종류 {ev.get('failure')}) — 로그인·사용량을 확인하세요"
+      subprocess.run(["osascript", "-e", f"display notification {json.dumps(msg)} with title \"taskforce\""])  # 메신저 웹훅 등으로 바꿔 쓴다
+  ```
 - SDK(`taskforce.sdk.agent_module`): 실패 종류가 `quota`·`auth`·`network`·`busy`(기기 전체 Claude 세션이 다 참, issue #247)면 75, `stall`·`crash`·`other`면 1. claude 한도 메시지에 풀리는 시각(`…limit reached|<epoch>`, `resets 10:30am (Asia/Seoul)`)이 있으면 `retry_after`로 싣는다.
   한도는 계정 단위라 SDK가 그 시각을 사용자 단위 공용 파일(`~/.cache/taskforce/claude-quota.json`, `TASKFORCE_CLAUDE_QUOTA`로 바꿈)에 남기고,
   같은 계정의 다른 모듈·인스턴스는 그 시각 전에는 claude를 띄우지 않고 바로 `quota`·`retry_after`로 끝낸다(issue #149). 엔진은 바뀌지 않는다.
