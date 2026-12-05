@@ -184,7 +184,7 @@ flowchart LR
   ev = json.loads(sys.stdin.readline())
   if ev.get("attempt") == N:
       msg = f"{ev['module']} 모듈이 {N}번째 쉼 중(종류 {ev.get('failure')}) — 로그인·사용량을 확인하세요"
-      subprocess.run(["osascript", "-e", f"display notification {json.dumps(msg)} with title \"taskforce\""])  # 메신저 웹훅 등으로 바꿔 쓴다
+      subprocess.run(["osascript", "-e", f"display notification {json.dumps(msg, ensure_ascii=False)} with title \"taskforce\""])  # 메신저 웹훅 등으로 바꿔 쓴다
   ```
 - SDK(`taskforce.sdk.agent_module`): 실패 종류가 `quota`·`auth`·`network`·`busy`(기기 전체 Claude 세션이 다 참, issue #247)면 75, `stall`·`crash`·`other`면 1. claude 한도 메시지에 풀리는 시각(`…limit reached|<epoch>`, `resets 10:30am (Asia/Seoul)`)이 있으면 `retry_after`로 싣는다.
   한도는 계정 단위라 SDK가 그 시각을 사용자 단위 공용 파일(`~/.cache/taskforce/claude-quota.json`, `TASKFORCE_CLAUDE_QUOTA`로 바꿈)에 남기고,
