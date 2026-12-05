@@ -164,6 +164,8 @@ class Engine:
             "heartbeat": mf.parse_duration(c.get("heartbeat", "30s")),
             "aging": mf.parse_duration(c.get("aging", "24h")),
             "fyi_wait": mf.parse_duration(c.get("fyi_wait", "6h")),  # issue #258
+            # @peer:<이름>으로 지시를 바로 넘길 수 있는 같은 기계의 다른 인스턴스(issue #505) — 비면 꺼짐
+            "peers": [str(x) for x in c.get("peers", []) if str(x)],
             "alive_interval": mf.parse_duration(c.get("alive_interval", "60s")),
             "alive_misses": int(c.get("alive_misses", 3)),
             "max_concurrency": int(c.get("max_concurrency", 20)),
@@ -1760,6 +1762,13 @@ class Engine:
             if b and not b.get("ended") and b["until"] > self.clock():  # 환경 실패로 쉬는 중(issue #48)
                 d.update(backoff_until=_now_iso(b["until"]), backoff_attempt=b["attempt"])
             out.append(d)
+        if self.cfg["leader"] and self.cfg["layer"] == "/":  # @peer로 보낼 수 있는 다른 인스턴스(issue #505)
+            rows = {nodes.instance_of(n["id"]): n for n in nodes.listing(all_=True) if n["id"].endswith(":/")}
+            for name in self.cfg["peers"]:
+                n = rows.get(name)
+                out.append({"address": f"@peer:{name}", "peer": True, "alive": bool(n and n["alive"]),
+                            "state": (n.get("state") if n else "없음"),
+                            "summary": f"다른 인스턴스 {name}의 Leader — directive만, Leader만 보냄(결과는 기다리지 않음)"})
         return out
 
     def timers(self, module=None):
@@ -1842,6 +1851,16 @@ class Engine:
             if actor != self.cfg["auditor"]:
                 raise TFError("@up:AU는 그 층의 AU만 보낼 수 있어요")
             return "@up:AU"
+        if isinstance(to, str) and to.startswith("@peer:"):  # 같은 기계의 다른 인스턴스 Leader(issue #505)
+            name = to[len("@peer:"):]
+            if not self.cfg["leader"] or actor != self.cfg["leader"]:
+                raise TFError("@peer는 그 층의 Leader만 보낼 수 있어요")
+            if self.cfg["layer"] != "/":
+                raise TFError("@peer는 최상위 층의 Leader만 보낼 수 있어요 — 안쪽 층은 @up으로 올리세요")
+            if name not in self.cfg["peers"]:
+                raise TFError(f"{name!r}는 이 인스턴스 설정 peers에 없어요(peers: {self.cfg['peers']}) — "
+                              "사람에게 넘길 일은 @up relay로 보내세요")
+            return to
         # Leader가 빈 층(issue #331)은 입구가 없으니 바깥이 받을 모듈에 바로 보낸다
         if actor == "@outer" and self.cfg["leader"] and to != self.cfg["leader"]:
             raise TFError("바깥(사람)은 그 층의 Leader에게만 보낼 수 있어요")
@@ -1924,6 +1943,9 @@ class Engine:
         close_on_done=True면 이 티켓이 done일 때 blocks를 그 결과로 닫는다(issue #280, _close).
         after(티켓 ID 목록)는 새 티켓의 블로커로 건다 — 블로커 주인 규칙의 예외는 보낸 쪽이 만들 때 이것뿐이다.
         모두 done이어야 시작하고, 하나라도 dropped·cancelled면 새 티켓을 취소한다(issue #281)."""
+        if not _trusted and isinstance(to, str) and to.startswith("@peer:"):
+            return self._send_peer(actor, to, kind, title, body, data, priority, refs, attachments, run,
+                                   blocks or after or close_on_done or fyi)
         refs = list(refs or [])
         after = list(dict.fromkeys(after or []))
         attachments = list(attachments or [])
@@ -2047,6 +2069,84 @@ class Engine:
                 self.event("ticket.changed", ticket=bt["id"], by=actor, fields={"blocker_added": tid})
         self._changed()
         return {"id": tid, "existing": False} if dedupe else tid
+
+    PEER_TIMEOUT = 30
+
+    def _send_peer(self, actor, to, kind, title, body, data, priority, refs, attachments, run, waits):
+        """같은 기계의 다른 인스턴스 Leader에 directive를 바로 넣는다(issue #505). 그 인스턴스의 `cli`로
+        `ticket send … --via peer:<나>`를 부른다 — 받는 쪽에는 바깥(@outer)이 보낸 directive로 들어간다.
+        보내고 끝이다(결과를 기다리지 않는다). 다른 프로세스를 부르므로 엔진 잠금 밖에서 한다."""
+        import tempfile
+        try:
+            to = self._resolve_to(actor, to)
+            name = to[len("@peer:"):]
+            if kind != "directive":
+                raise TFError("@peer로는 directive만 보낼 수 있어요")
+            if waits:
+                raise TFError("인스턴스 직통(@peer)은 결과를 기다리지 않아요 — --blocks·--after·--close-on-done·--fyi와 함께 쓸 수 없어요")
+            if priority is not None and priority not in PRIORITIES:
+                raise TFError(f"priority는 {PRIORITIES} 중 하나예요")
+            title, body, _ = self._envelope(kind, title, body, data)
+            attachments = list(attachments or [])
+            self._check_attachments(attachments)
+            n = next((x for x in nodes.listing(all_=True) if x["id"] == f"{name}:/"), None)
+            if not n:
+                raise TFError(f"노드 목록(nodes.toml)에 인스턴스 {name}이 없어요")
+            if not (n.get("cli") and os.path.isfile(n["cli"])) or not os.path.isdir(n.get("path") or ""):
+                raise TFError(f"인스턴스 {name}의 path·cli 파일이 없어요(path={n.get('path')!r}, cli={n.get('cli')!r})")
+            cur = None
+            if run:
+                rows = self.store.db.execute("SELECT id FROM tickets WHERE run_id=? AND status='doing'", (run,)).fetchall()
+                cur = rows[0]["id"] if len(rows) == 1 else None
+            me = nodes.my_instance(self)
+            origin = f"> 보낸 곳: {me} {actor}" + (f" ({cur})" if cur else "") + " — 인스턴스 직통(@peer)"
+            if refs:
+                origin += f" · 참고 티켓: {', '.join(refs)}"
+            with tempfile.TemporaryDirectory() as tmp:
+                cmd = [n["cli"], "ticket", "send", n["path"], "-", "--title", title,
+                       "--via", f"peer:{me}", "--user", f"{actor} {cur}" if cur else actor]
+                if priority:
+                    cmd += ["--priority", priority]
+                for i, ref in enumerate(attachments):  # 원본을 저장 이름 그대로 넘긴다
+                    h = ref[7:]
+                    row = self.store.db.execute("SELECT name FROM attachments WHERE hash=?", (h,)).fetchone()
+                    p = os.path.join(tmp, str(i), (row and row["name"]) or h)
+                    os.makedirs(os.path.dirname(p))
+                    os.symlink(os.path.join(self.attach_dir, h), p)
+                    cmd += ["--attach", p]
+                try:
+                    pr = subprocess.run(cmd, input=origin + "\n\n" + body, capture_output=True, text=True,
+                                        timeout=self.PEER_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    raise TFError(f"인스턴스 {name}에 넣는 명령이 {self.PEER_TIMEOUT}초 안에 끝나지 않았어요")
+                except OSError as e:
+                    raise TFError(f"인스턴스 {name}의 cli를 부르지 못했어요: {e}")
+            if pr.returncode != 0:
+                try:
+                    err = json.loads(pr.stderr.strip().splitlines()[-1])["error"]
+                except (ValueError, KeyError, IndexError, TypeError):
+                    err = (pr.stderr or pr.stdout).strip()[-500:]
+                raise TFError(f"인스턴스 {name}가 받지 않았어요: {err}")
+            try:
+                got = json.loads(pr.stdout)
+                rid = got["id"]
+            except (ValueError, KeyError, TypeError):
+                raise TFError(f"인스턴스 {name}의 응답을 읽지 못했어요: {pr.stdout.strip()[-300:]}")
+        except TFError as e:
+            self.event("peer.rejected", **{"from": actor, "to": to, "kind": kind, "reason": str(e)})
+            raise
+        alive = nodes.alive(n)
+        r = {"id": rid, "peer": name, "alive": alive}
+        if got.get("notice"):
+            r["notice"] = got["notice"]
+        elif not alive:
+            r["notice"] = f"인스턴스 {name}가 꺼져 있어요 — 켜지면 처리돼요"
+        if cur:
+            with self.lock, self.store.tx():
+                self.system_note(cur, f"{actor}가 다른 인스턴스 {name}의 Leader에 지시를 넘겼어요(@peer): {rid}"
+                                      + ("" if alive else " — 꺼져 있어 켜지면 처리돼요"))
+        self.event("peer.sent", **{"from": actor, "to": to}, id=rid, alive=alive, ticket=cur)
+        return r
 
     def _unseen_request_note(self, db, t):
         """주인이 마지막으로 꺼낸(todo → doing) 뒤 주인이 아닌 쪽이 쓴 note들 — 그 실행은 그 지시를 못 봤다(issue #294).
