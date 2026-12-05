@@ -1,6 +1,7 @@
 """사람 창구 — 붙여 넣은 답변 처리(issue #4). 보드 화면은 대시보드(test_dashboard.py)."""
 import unittest
 
+from taskforce.core import TFError
 from taskforce.humanboard import apply, choices
 
 from helpers import module, project
@@ -85,6 +86,26 @@ class HumanBoard(unittest.TestCase):
         self.assertEqual(self.e.store.ticket(d)["result"], "결과 붙임 — exit 0")
         t = self.e.send("/Leader", "@up", "decision", {"question": "재시작해 주세요", "human_task": True})
         self.assertEqual(apply(self.e, f"- {t} | 했어요 | ")[0][1], "했어요")
+
+    def test_relay(self):  # issue #504 — 다른 인스턴스로 넘길 일은 relay, 답은 넘겼어요·못 넘겨요(코멘트 필수)
+        r = self.e.send("/Leader", "@up", "relay", {"instance": "moonlet", "text": "이 지시문을 그대로"})
+        self.assertEqual(choices(self.e.store.ticket(r)), ["넘겼어요", "못 넘겨요"])
+        out = apply(self.e, f"- {r} | 채택 | \n- {r} | 넘겼어요 | \n- {r} | 넘겼어요 | moonlet.LEADER-3\n")
+        self.assertEqual([o[1] for o in out], ["건너뜀", "건너뜀", "넘겼어요"])
+        self.assertEqual(self.e.store.ticket(r)["result"], "넘겼어요 — moonlet.LEADER-3")
+        for bad in ({"instance": "moonlet"}, {"text": "x"}, {"instance": "", "text": "x"}):
+            with self.assertRaises(TFError):
+                self.e.send("/Leader", "@up", "relay", bad)
+
+    def test_up_decision_needs_choice(self):  # issue #504 — 사람이 고를 것 없는 @up decision은 보낼 때 거절
+        for bad in ({}, {"recommendation": "R"}, {"question": "  "}, {"options": [{"id": "A", "label": "하나뿐"}]}):
+            with self.assertRaises(TFError):
+                self.e.send("/Leader", "@up", "decision", bad)
+        with self.assertRaisesRegex(TFError, "relay"):
+            self.e.send("/Leader", "@up", "decision", {"question": "넘겨 주세요", "human_task": True, "instance": "moonlet"})
+        for ok in ({"question": "Q"}, {"human_task": True}, {"options": ["A안", "B안"]}):
+            self.assertTrue(self.e.send("/Leader", "@up", "decision", ok))
+        self.assertTrue(self.e.send("/AU", "/Leader", "decision", {}))  # 층 안의 decision은 그대로
 
     def test_hold_keeps_ticket(self):
         d = self.e.send("/Leader", "@up", "decision", {"question": "Q"})

@@ -197,6 +197,7 @@
 | `directive` | Leader | `text` | `refs` |
 | `decision` | Leader·사람 | — | `question` · `recommendation` · `reasons`(글 또는 목록) · `options[]` · `attachments` |
 | `report` | Leader·사람 | — | `summary` · `period` · `items[]` · `direct_decisions[]`(Leader 정기 보고) |
+| `relay` | Leader·사람(`@up`) | `instance`(받을 인스턴스) · `text`(그대로 넘길 지시문) | `kind`(넘길 종류, 기본 `directive`) — 다른 인스턴스로 넘겨 달라는 중계 부탁 전용(issue #504) |
 | `incident` | Leader | `module` · `reason` | `run` · `ticket` |
 | `improve` | 모든 모듈 | — | `observation` · `suggestion` · `evidence[]`(티켓·사건 참조) |
 | `audit-request` | AU | — | `target` · `suspicion` |
@@ -225,6 +226,7 @@
 | decision, `data.options` 없음 | `채택` · `수정 채택` · `기각` · `보류` |
 | decision, `data.human_task: true`(사람에게 맡긴 일, issue #148) | `했어요` · `결과 붙임`* · `못 해요`* · `보류` |
 | report | `확인` · `다시 해 줘`* · `후속 지시`* |
+| relay(중계 부탁, issue #504) | `넘겼어요`*(코멘트에 받은 쪽 티켓 ID) · `못 넘겨요`* |
 
 \* 코멘트가 있어야 받는다. 안은 id만 적어도 된다(`- UP-13 | B | 코멘트`). 결과에는 `<id>: <label> — 코멘트`로 남는다.
 report에 단 코멘트는 고른 값과 함께 Leader에게 피드백 지시(directive)로 간다.
@@ -234,6 +236,13 @@ report에 단 코멘트는 고른 값과 함께 Leader에게 피드백 지시(di
 
 `data.human_task: true`(decision): 비교할 안 없이 사람이 직접 해야 하는 일(명령 실행·재설치·확인 등)을 맡길 때 쓴다.
 `채택`은 "그 안으로 하자"일 뿐 "했다"가 아니라서 따로 둔다. 이 표시가 있으면 `options`보다 먼저다.
+
+`@up decision`에는 사람이 고를 것이 있어야 한다 — `tf send`는 `data.options`(2개 이상) · `data.question` · `data.human_task`가
+모두 없으면 거절하고, `human_task`인데 `data.instance`가 있으면 "다른 인스턴스로 넘길 일은 `relay`"라며 거절한다(issue #504).
+
+`relay`(`@up`): 다른 인스턴스에 `data.text`를 그대로 넘겨 달라는 부탁. 고를 것이 없으므로 사람 창구(사람 inbox를 처리하는 세션)가
+사람에게 묻지 않고 `data.instance`에 `data.kind`(기본 `directive`)로 넘긴 뒤 `넘겼어요 | <받은 쪽 티켓 ID>`로 답한다.
+넘길 수 없으면 `못 넘겨요 | <이유>`. 안쪽 층의 `relay`는 바깥 Leader에 같은 종류로 올라간다(코어 팩 Leader가 받는다).
 
 ## 7. 열린 점
 

@@ -43,7 +43,11 @@ ERROR_MAX = 2000  # 실행 실패 때 스레드에 싣는 에러 메시지 최�
 LOG_MAX = 200_000  # 실행 로그 열람(run_logs) 때 stdout·stderr를 끝에서 이만큼(바이트)까지
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cost_usd",
               "turns")  # 흐름 지표가 합하는 실행 요약 usage 칸(issue #195)
-UP_KINDS = ("decision", "report")  # 바깥(사람)이 받는 종류(DATA 5절)
+UP_KINDS = ("decision", "report", "relay")  # 바깥(사람)이 받는 종류(DATA 5절)
+# relay = 다른 인스턴스에 그대로 넘겨 달라는 중계 부탁(issue #504). 코어 팩 Leader schemas/relay.json과 같다.
+RELAY_SCHEMA = {"type": "object", "required": ["instance", "text"],
+                "properties": {"instance": {"type": "string", "minLength": 1}, "text": {"type": "string", "minLength": 1},
+                               "kind": {"type": "string", "minLength": 1}}}
 AWAIT_ADDR = "@await"  # tf await의 명령을 돌리는 엔진 내장 스크립트 워커(issue #330)
 AWAIT_TIMEOUT = "30m"  # tf await 제한 시간 기본값
 _SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
@@ -1849,6 +1853,8 @@ class Engine:
         if to in ("@up", "@up:AU"):
             if kind not in UP_KINDS:
                 raise TFError(f"바깥으로는 {UP_KINDS}만 보낼 수 있어요")
+            if to == "@up":
+                self._check_up_data(kind, data if isinstance(data, dict) else {})
             return
         m = self._mod(to)
         accepts = m["manifest"]["accepts"]
@@ -1859,6 +1865,25 @@ class Engine:
         errs = validate(data, accepts[kind], "data")
         if errs:
             raise TFError("data가 스키마에 맞지 않아요: " + "; ".join(errs))
+
+    @staticmethod
+    def _check_up_data(kind, data):
+        """@up으로 가는 relay·decision 검사(issue #504) — 사람이 고를 것 없는 decision을 막는다."""
+        if kind == "relay":
+            errs = validate(data, RELAY_SCHEMA, "data")
+            if errs:
+                raise TFError("relay data가 맞지 않아요 — {\"instance\": 받을 인스턴스, \"text\": 그대로 넘길 지시문}: "
+                              + "; ".join(errs))
+        elif kind == "decision":
+            if data.get("human_task") and data.get("instance"):
+                raise TFError("다른 인스턴스로 넘길 일은 decision이 아니라 relay로 보내세요 — "
+                              "data {\"instance\": 받을 인스턴스, \"text\": 그대로 넘길 지시문}")
+            opts = data.get("options")
+            q = data.get("question")
+            if not (data.get("human_task") or (isinstance(q, str) and q.strip())
+                    or (isinstance(opts, list) and len(opts) >= 2)):
+                raise TFError("@up decision에는 사람이 고를 것이 있어야 해요 — data.options(2개 이상)·data.question·"
+                              "data.human_task 중 하나를 넣으세요. 알리기만 하면 report, 다른 인스턴스로 넘길 일은 relay예요")
 
     @staticmethod
     def _check_title(title):
