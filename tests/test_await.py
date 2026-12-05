@@ -136,6 +136,18 @@ class Await(Base):
         self.assertIn("tf block", t["result"])
         self.assertNotIn("실행 시간 제한", t["result"])
 
+    def test_tf_call_reason_kept_when_stderr_swallowed(self):
+        # issue #510 — 스크립트가 tf의 오류 출력을 삼켜도 끝낸 이유가 log_tail에 남는다(exit -15만 남지 않게)
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        call = (f"import sys; sys.path.insert(0, {root!r}); from taskforce.cli import tf_main; "
+                "sys.exit(tf_main(['show', 'T-1']))")
+        script = f"echo start; until {sys.executable} -c \"{call}\" 2>/dev/null; do sleep 0.1; done"
+        t = self.finish(self.e.await_("/A", self.doing(), ["sh", "-c", script], timeout="20s"))
+        self.assertEqual(t["status"], "dropped")
+        self.assertIn("start", t["result"])
+        self.assertIn("tf await 명령 안에서는 tf를 못 써요", t["result"])
+        self.assertIn("tf show", t["result"])
+
 
 class Groups(Base):
     def test_group_limit_and_ungrouped(self):

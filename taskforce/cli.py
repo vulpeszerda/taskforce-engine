@@ -677,8 +677,15 @@ def tf_main(argv=None):
         if os.environ.get("TF_AWAIT") and not os.environ.get("TF_API"):
             # tf await 명령 안의 tf — 토큰이 없어 다시 불러도 계속 실패한다. 폴링 루프가 제한 시간을 다 쓰지 않게
             # await 명령의 프로세스 그룹을 통째로 끝내 바로 실패로 깨운다(issue #374)
-            print("tf await 명령 안에서는 tf를 못 써요 — 이 await를 실패로 끝내요. "
-                  "티켓을 기다리려면 tf block <id> <blocker>", file=sys.stderr, flush=True)
+            why = ("tf await 명령 안에서는 tf를 못 써요 — 이 await를 실패로 끝내요(exit -15). "
+                   "티켓을 기다리려면 tf block <id> <blocker>")
+            print(why, file=sys.stderr, flush=True)
+            if os.environ.get("TF_AWAIT_LOG"):  # 스크립트가 오류 출력을 삼켜도 결과 log_tail에 남게(issue #510)
+                try:
+                    with open(os.environ["TF_AWAIT_LOG"], "a", encoding="utf-8") as f:
+                        f.write(f"\n[tf] {why} (부른 명령: tf {a.cmd})\n")
+                except OSError:
+                    pass
             os.killpg(os.getpgrp(), signal.SIGTERM)
         return 2
     return 0

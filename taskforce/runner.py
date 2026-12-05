@@ -538,7 +538,9 @@ class Runner:
                     "TF_AWAIT_RESTARTS": str(st["restarts"])})
         env.update(self._secrets(m["manifest"]["run"]["secrets"] if m else []))
         out_path = os.path.join(e.dir, "runs", rid + ".out")
-        out = open(out_path, "wb")
+        # 스크립트가 tf의 오류 출력을 삼켜도 끝낸 이유가 log_tail에 남게 tf가 로그에 직접 덧붙인다(issue #510) — 그래서 덧붙이기 모드
+        env["TF_AWAIT_LOG"] = out_path
+        out = open(out_path, "ab")
         p = {"module": AWAIT_ADDR, "started": e.clock(), "timeout": d["timeout"], "mode": "await", "claude": False,
              "out": out, "out_path": out_path, "await": tid, "group": d.get("group"),
              "queued": e.clock() - t["created_at"], "then": d.get("then"), "command": command,
