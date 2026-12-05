@@ -167,10 +167,14 @@ flowchart LR
   끝나면 `_end_gate`가 doing인 티켓을 todo로(`reason` = `gate only`, `started_at`은 되돌림) 돌리고, 쉼·`fail_count`·연속 실패는 건드리지 않는다.
   이번 쉼에 돌린 티켓은 `backoff:<모듈>`의 `gated`에 적는다. `run.started`에 `gate`(티켓)가 붙는다.
 - 사건: `module.backoff`(module·attempt·seconds·until·failure·run), `module.backoff_ended`(module·attempt). 훅·`watch`로 사람에게 알릴 수 있다.
+  - `module.backoff`: 모듈이 75로 끝나 쉬기 시작했다. `attempt`(몇 번째 쉼)는 **실패 종류(`failure`)와 상관없이** 75마다 1 오른다.
+    `retry_after`가 있으면 쉬는 시간만 그 값이 된다 — 그래서 `busy`(30초)가 이어지면 `attempt`가 30초마다 오른다.
+  - `module.backoff_ended`: 쉼 **한 번**이 끝나 다시 깨운다는 뜻일 뿐, **회복(문제가 풀림)이 아니다**. 깨운 실행이 또 75면 다음 `module.backoff`가 이어진다.
+  - 회복은 따로 사건이 없다. 그 모듈의 `run.ended`가 정상(종료 코드 0)으로 끝나거나, 다음 `module.backoff`의 `attempt`가 다시 1인 것으로 안다.
 - **쉼이 오래 이어지면 사람에게 한 번 알리기**(issue #500): 로그인 만료처럼 사람이 손대야 풀리는 실패는 쉼만 되풀이하고 아무도 모른다.
   엔진은 "얼마나 길면 알릴지"를 판단하지 않으니(T-0069) 훅으로 건다. 훅은 엔진 코드로 돌아서 claude가 막혀도 동작한다.
-  `attempt`(몇 번째 쉼)는 실행이 정상(0)으로 끝날 때만 처음으로 돌아가므로, "`attempt`가 N일 때만 알림"이면 이어진 쉼 한 번에 한 번만 알린다.
-  (`module.backoff_ended`는 쉼 하나가 끝나 다시 깨운다는 뜻일 뿐 문제가 풀렸다는 뜻이 아니다.)
+  `attempt`는 실행이 정상(0)으로 끝날 때만 처음으로 돌아가므로, "`attempt`가 N일 때만 알림"이면 이어진 쉼 한 번에 한 번만 알린다.
+  "`attempt` N ≈ 몇 분"은 기본 쉼에서만 맞는다. `busy`는 사람이 손댈 일이 아니고 30초씩 쉬어 N에 금방 닿으니 건너뛴다.
   ```toml
   # .taskforce/config.toml
   [[hooks]]
@@ -180,8 +184,10 @@ flowchart LR
   ```python
   # hooks/backoff-alert.py — 같은 모듈이 N번째 이어서 쉬게 되면 한 번 알린다
   import json, subprocess, sys
-  N = 6  # 기본 쉼(1·2·4·8·16분)이 끝난 뒤, 약 31분째. retry_after가 있으면 한 번이 더 길다
+  N = 6  # 기본 쉼(1·2·4·8·16분)이 끝난 뒤, 약 31분째. retry_after가 있으면 그 값만큼 쉬므로 시간은 달라진다
   ev = json.loads(sys.stdin.readline())
+  if ev.get("failure") == "busy":  # 세션 자리가 다 참 — 사람이 손댈 일이 아니고 30초마다 attempt가 올라 헛알림이 난다
+      sys.exit(0)
   if ev.get("attempt") == N:
       msg = f"{ev['module']} 모듈이 {N}번째 쉼 중(종류 {ev.get('failure')}) — 로그인·사용량을 확인하세요"
       subprocess.run(["osascript", "-e", f"display notification {json.dumps(msg, ensure_ascii=False)} with title \"taskforce\""])  # 메신저 웹훅 등으로 바꿔 쓴다
