@@ -438,8 +438,12 @@ def record_via(e, name, user, action, r):
     label = "허브" if name == "hub" else name
     what = action + (f" {r['choice']}" if action == "answer" and isinstance(r, dict) and "choice" in r else "")
     if tid and e.store.ticket(tid):
+        if name.startswith("peer:"):  # 다른 인스턴스가 @peer로 넣은 지시(issue #505)
+            text = f"다른 인스턴스 {name[5:]}" + (f"({user})" if user else "") + "가 보냄(@peer)"
+        else:
+            text = f"사람(@outer)이 {label} 경유로 처리: {what}" + (f" — {user}" if user else "")
         with e.lock, e.store.tx():
-            e.system_note(tid, f"사람(@outer)이 {label} 경유로 처리: {what}" + (f" — {user}" if user else ""))
+            e.system_note(tid, text)
     e.event("human.via_hub", via=name, action=action, ticket=tid,
             module=r.get("module") if isinstance(r, dict) else None, user=user or None)
 

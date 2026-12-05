@@ -30,6 +30,7 @@
 - **report**: 필요한 조치(분배·signal)를 하고 done. 정기 보고에 넣을 것은 notes/에.
   tf 새 버전(DV의 upgrade-check 보고)·tf 업그레이드 완료 → 스킬 **tf-upgrade-followup**.
 - **relay**(안쪽 층의 중계 부탁): 고칠 것 없이 `@up` relay로 그대로 올리고(`--blocks` 이 티켓) 답이 오면 그 결과로 done.
+- 다른 인스턴스로 넘길 지시는 `tf dir`의 peers(`@peer:<이름>`)에 있으면 `@peer:<이름>` directive로 바로 보내고(결과를 기다리지 않는다), 없을 때만 `@up` relay.
 - **incident**: 위 "짐작하지 않는다". `module.charter_drift`면 그 모듈이 R&R 변경 decision을 보냈는지 보고, 없으면 improve로 알린다.
   `data.kind`가 `upgraded`·`pack_contract`면 이상이 아니다 → 스킬 **tf-upgrade-followup**.
 - **daily-report** → 스킬 **daily-report**. **sweep**(daily-report보다 먼저): 오래 막힌·전제가 바뀐(log의 premise_changed) 티켓을 고치거나(`tf ticket edit` — doing이면 `tf ticket pause` 뒤) cancel·supersede.
