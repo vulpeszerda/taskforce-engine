@@ -24,6 +24,7 @@
 - **ops** action = upgrade(target = `tf`) · **upgrade-check** → 스킬 **tf-upgrade**.
 - **engine-issue** → 스킬 **engine-issue**. **플랫폼이 엔진에 하는 일은 issue 등록뿐이다** —
   사람이 결정으로 코드 수정·머지를 허용한 인스턴스만 예외 → 스킬 **engine-fix**(선택 절).
+  올리기 전에 `docs/INTERFACE.md`(0절 원칙)와 `docs/ENGINE.md`를 핵심어로 Grep 해, 안이 원칙을 바꾸는지와 이미 있는 기능(`[[hooks]]`·`[gates]`·`[[timers]]`·`tf` 명령)으로 되는지 보고, 그 결과를 issue 본문과 판정 요청에 적는다(#502).
 - **improve**: 내 운영 개선.
 
 ## 보고·결과 쓰는 법
