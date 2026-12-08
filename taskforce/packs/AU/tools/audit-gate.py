@@ -2,7 +2,8 @@
 
 MODULE.md audit의 "먼저 새 근거가 있는지 본다"를 claude 없이 돌린다.
 지난 감사 뒤 사건 티켓·module.* 사건·실패한 실행·no-red-test로 끝난 engine-fix가 모두 없으면 감사 기록을 남기고 종료 코드 0 → 엔진이 claude 없이 done.
-소음은 근거로 세지 않는다(issue #340): module.backoff·backoff_ended 사건과 종료 코드 75(일시 실패 — 엔진이 쉬었다 다시 시도) 실행.
+소음은 근거로 세지 않는다(issue #340): module.backoff·backoff_ended 사건과 종료 코드 75(일시 실패 — 엔진이 쉬었다 다시 시도) 실행,
+정기 일정이 낳은 @up 보고(trace 뿌리가 @timer 티켓, issue #512).
 그 밖(근거 있음, @timer가 아님, 무엇이든 확실하지 않음)은 0이 아닌 코드 → claude가 평소대로 감사한다.
 """
 import glob, json, os, re, subprocess, sys
@@ -44,6 +45,19 @@ def tf_json(*args):
     return json.loads(subprocess.run(["tf", *args], capture_output=True, text=True, timeout=120, check=True).stdout)
 
 
+def timer_report(e):
+    """정기 일정이 낳은 @up 보고(trace 뿌리가 @timer 티켓인 report)는 새 근거가 아니다(tf issue #512).
+
+    trace는 "<층>:<뿌리 티켓 ID>"다. 조치할 일이 있으면 Leader가 improve·decision을 따로 보내므로 그쪽이 근거로 잡힌다."""
+    if e.get("to") != "@up" or e.get("kind") != "report":
+        return False
+    root = str(e.get("trace") or "").rpartition(":")[2]
+    try:
+        return bool(root) and tf_json("show", root).get("from_addr") == "@timer"
+    except subprocess.CalledProcessError:  # 뿌리를 못 찾음(바깥 층 trace 등) — 근거로 센다
+        return False
+
+
 def no_red_test(since):
     """구간 안에 engine-fix를 받는 모듈이 done 하며 결과에 `no-red-test: <이유>` 줄을 쓴 티켓(tf issue #494).
 
@@ -76,7 +90,8 @@ def main():
         print(f"이미 감사한 구간 — 지난 감사 시각 {since} ≥ 이 일정 {at}. claude 실행 없음")
         return 0
     me = os.environ.get("TF_ADDR", "/AU")
-    tickets = [e for e in observe(since, "ticket.created") if e.get("from") not in ("@timer", me)]
+    tickets = [e for e in observe(since, "ticket.created")
+               if e.get("from") not in ("@timer", me) and not timer_report(e)]
     modules = [e for e in observe(since, "module.") if e.get("type") not in NOISE_TYPES]
     failed = [e for e in observe(since, "run.ended") if e.get("exit_code") not in (0, TRANSIENT_EXIT)]
     red = no_red_test(since)
