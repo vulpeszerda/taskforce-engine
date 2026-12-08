@@ -84,6 +84,24 @@ class PackAUGate(unittest.TestCase):
         shutil.rmtree(os.path.join(self.home, "notes"))  # 지난 감사 기록이 없으면 첫 감사 — claude가 7일 전부터
         self.assertNotEqual(self.gate().returncode, 0)
 
+    def test_timer_report_up_is_not_evidence(self):
+        """정기 일정이 낳은 @up 보고는 근거가 아니다 — 사람 지시·incident에서 온 보고는 센다(tf issue #512)."""
+        rep = lambda tid, root: {"from": "/Leader", "to": "@up", "kind": "report", "ticket": tid,
+                                 "trace": f"/:{root}", "at": AFTER}
+        self.tickets = {"LEADER-1": {"id": "LEADER-1", "from_addr": "@timer"},
+                        "LEADER-2": {"id": "LEADER-2", "from_addr": "@outer"}}
+        self.events = {"ticket.created": [rep("LEADER-9", "LEADER-1")]}
+        g = self.gate()
+        self.assertEqual(g.returncode, 0, g.stdout)
+        os.remove(os.path.join(self.home, "notes", "audits", "2026-10-31-AU-9-periodic.md"))
+        for other in (rep("LEADER-8", "LEADER-2"),  # 사람 지시에서 시작된 보고
+                      rep("LEADER-7", "OUT-1"),  # 뿌리를 못 찾음(바깥 층 trace)
+                      {**rep("LEADER-6", "LEADER-1"), "kind": "decision"}):  # 정기 일정이어도 decision은 센다
+            self.events = {"ticket.created": [rep("LEADER-9", "LEADER-1"), other]}
+            g = self.gate()
+            self.assertEqual(g.returncode, 1, (other, g.stdout))
+            self.assertIn(other["ticket"], g.stdout)
+
     def test_no_red_test_done_goes_to_claude(self):
         """engine-fix를 `no-red-test:` 줄로 끝낸 티켓은 근거다 — 쓰는 쪽(DV)과 허락하는 쪽이 같아 AU가 센다(tf issue #494)."""
         done = lambda tid, by: {"ticket": tid, "from": "doing", "to": "done", "by": by, "at": AFTER}
