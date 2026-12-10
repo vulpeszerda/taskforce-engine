@@ -28,8 +28,20 @@ DEFAULT_TOOLS = ["Bash(tf:*)", "Read", "Write", "Edit", "Glob", "Grep"]
 # 쓰기(`sort -o`)·네트워크·아무거나 돌리는 꼴은 넣지 않는다. 홈 스크립트는 모듈이 고치는 홈 코드라 [gates]처럼 돌려도 되고,
 # 홈 git의 add·commit은 tf guide가 권한다(issue #446).
 # `X:*`는 "X 뒤에 공백이나 끝"만 맞는다 — `python3 tools/:*`는 `python3 tools/a.py`를 못 맞혀서 `*`를 붙여 쓴다(issue #446)
+# 가운데 `*`가 있으면 `:*`는 접두 꼴이 아니라 글자 `:` 뒤 아무 글자다 — `git -C * log:*`는 아무것도 못 맞혔다(실측, issue #518).
+# 그래서 `git -C`는 인자 없는 꼴과 `… *` 꼴을 따로 둔다(`log *`는 `log`만 쓴 명령을 못 맞힌다).
+GIT_C_READ = [f"Bash(git -C * {c}{a})" for c in ("log", "show", "status", "diff") for a in ("", " *")]
+# 가운데 `*`는 공백을 넘어 아무 글자나 맞혀서 위 허용은 `git -C /a commit -m "fix log"`도 맞힌다.
+# 그래서 쓰기 서브커맨드와 git 전역 옵션(`-c core.fsmonitor=<명령>`이면 아무 명령이나 돈다, 실측)을 거부로 막는다.
+# 거부가 허용보다 앞선다. 읽기 인자에 같은 단어가 들면 막히지만 안전한 쪽으로 틀린다.
+GIT_WRITE = ("add", "am", "apply", "bisect", "branch", "checkout", "cherry-pick", "clean", "clone", "commit", "config",
+             "fetch", "filter-branch", "gc", "init", "merge", "mv", "notes", "prune", "pull", "push", "rebase", "reflog",
+             "remote", "replace", "reset", "restore", "revert", "rm", "stash", "submodule", "switch", "symbolic-ref",
+             "tag", "update-ref", "worktree")
+GIT_C_DENY = ["Bash(git -C * -c *)", "Bash(git -C * --config-env*)", "Bash(git -C * --exec-path*)",
+              "Bash(git -C * --output*)", *(f"Bash(git -C * {c}{a})" for c in GIT_WRITE for a in ("", " *"))]
 READ_ONLY_BASH = ["Bash(ls:*)", "Bash(wc:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(cat:*)", "Bash(diff:*)",
-                  "Bash(git log:*)", "Bash(git diff:*)", "Bash(git -C * log:*)", "Bash(git -C * diff:*)",
+                  "Bash(git log:*)", "Bash(git diff:*)", *GIT_C_READ,
                   "Bash(git add:*)", "Bash(git commit:*)", "Bash(python3 tools/*)"]
 SKILLS_DIR = "skills"  # `.claude/` 아래는 Claude Code 보호 경로라 사람 없는 실행이 쓸 수 없다(issue #229)
 
@@ -424,6 +436,8 @@ def _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, t
     cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
            *ISOLATION, *([] if persist or resume else NO_SESSION), *(["--resume", resume] if resume else []),
            *skill, "--allowedTools", *allowed, "--tools", visible_tools(allowed, tools)]
+    if set(GIT_C_READ) & set(allowed):  # issue #518
+        cmd += ["--disallowedTools", *GIT_C_DENY]
     if system_prompt:
         cmd += ["--append-system-prompt", system_prompt]
     if model:

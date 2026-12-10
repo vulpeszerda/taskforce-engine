@@ -39,7 +39,7 @@ TF_GUIDE = """
 ## 일하는 법 (taskforce 모듈)
 너는 taskforce 플랫폼의 모듈이다. 바깥과 통하는 길은 `tf` 명령뿐이다(Bash로 실행).
 - Bash 한 호출에 한 명령: `cd X &&`·`VAR=…`·`;`·`&&`·heredoc이 붙으면 허용된 `tf`·`git`도 막힌다(issue #418).
-  다른 폴더는 `git -C X`·절대 경로로, 파일 읽기·찾기는 Read·Grep·Glob으로, 여러 줄 셸과 `python3 -c`(한 줄도 막힘, #458)는 `python3 tools/<이름>.py`로.
+  다른 폴더는 `git -C X log·show`·절대 경로로, 파일 읽기·찾기는 Read·Grep·Glob으로, 여러 줄 셸과 `python3 -c`(한 줄도 막힘, #458)는 `python3 tools/<이름>.py`로.
   따옴표 안 줄바꿈·큰따옴표 안 `$`·`<`도 막힌다 — 여러 줄 글은 파일에 써서 `--…-file`로,
   `$`는 작은따옴표에, 입력은 파일 경로 인자로(issue #424·#446).
 - 긴 출력(`tf observe`·`tf show`·`gh` 등)은 `work/` 파일로 받아 jq·Grep으로 본다 — 먼저 개수, 펼칠 땐 칸을 골라 글을 자른다(대화에 남으면 뒤 턴마다 다시 읽힌다, issue #470). work/ 파일은 7일 뒤 지워지니 남길 것은 notes/에(#498).
@@ -161,6 +161,9 @@ audit = ["python3", "{packs}/AU/tools/audit-gate.py"]   # 코어 팩 스크립�
   - 가끔 하는 절차는 스킬 `skills/<이름>/SKILL.md`로 옮긴다(issue #229) — 매 실행엔 이름과 description(언제 쓰는지)만 보이고 본문은 쓸 때 읽힌다.
   - 홈 글이 자라는지는 `tf observe --stats`의 `prompt_chars`(모듈별 시스템 프롬프트 글자 수)로 AU가 본다.
 - 너의 홈은 프로젝트의 버전 관리 밖이다. 너의 변화 이력을 남기고 싶으면 홈 안에서 너 자신의 git을 써라.
+- 다른 폴더의 git 읽기는 `git -C <경로> log|show|status|diff …`가 기본으로 열려 있다(issue #518). 쓰기 명령(commit·push·checkout·reset 등)과
+  `-c`·`--config-env`·`--exec-path`·`--output`을 붙인 꼴은 막힌다. 홈 밖 폴더에선 `diff`에 커밋을 주면
+  Claude Code가 그 커밋을 파일 경로로 읽어 막으니 `git -C <경로> show <커밋>`이나 `log -p`로 본다.
 
 ## 내부 구조를 키우는 법 — taskforce 중첩
 일이 몰리거나 역할이 섞여 품질이 떨어지면, 너의 안을 같은 taskforce 구조(안쪽 Leader + 하위 모듈)로 나눌 수 있다.

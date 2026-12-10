@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 
 from taskforce.cli import tf_main
 from taskforce.sdk.agent_module import TF_GUIDE, TF_GUIDE_MORE, system_prompt
-from taskforce.sdk.claude import DEFAULT_TOOLS, READ_ONLY_BASH, _env, run_agent, visible_tools, with_read_only
+from taskforce.sdk.claude import DEFAULT_TOOLS, GIT_C_DENY, READ_ONLY_BASH, _env, run_agent, visible_tools, with_read_only
 from taskforce.writing import DEFAULT_RULES
 
 from helpers import script
@@ -67,23 +67,35 @@ class VisibleTools(unittest.TestCase):
                 argv = json.load(f)
             got = argv[argv.index("--allowedTools") + 1:argv.index("--tools")]
             self.assertEqual(got, [*(allowed or DEFAULT_TOOLS), *READ_ONLY_BASH])
+            deny = argv[argv.index("--disallowedTools") + 1:]  # issue #518 — git -C 전역 옵션으로 명령 실행 막기
+            self.assertIn("Bash(git -C * -c *)", deny)
         self.assertEqual(with_read_only(["Read", "Write"]), ["Read", "Write"])  # Bash가 없으면 Bash를 열지 않는다
         self.assertNotIn("Bash(sort:*)", READ_ONLY_BASH)  # sort -o는 쓴다
-        for t in ("Bash(git -C * log:*)", "Bash(diff:*)"):  # issue #424
+        for t in ("Bash(git -C * log *)", "Bash(diff:*)"):  # issue #424·#518
             self.assertIn(t, READ_ONLY_BASH)
 
-    def test_guide_forms_allowed(self):  # issue #446 — 안내가 권하는 꼴은 기본 목록이 실제로 맞혀야 한다
-        def match(rule, cmd):  # Claude Code 규칙: `X:*`는 X 뒤에 공백·끝, 그 밖의 `*`는 아무 글자
+    def test_guide_forms_allowed(self):  # issue #446·#518 — 안내가 권하는 꼴은 기본 목록이 실제로 맞혀야 한다
+        def match(rule, cmd):  # Claude Code 규칙(실측 #518): 다른 `*`가 없을 때만 끝 `:*`가 "X 뒤에 공백·끝", `*`는 아무 글자
             pat = rule[len("Bash("):-1]
-            pat = re.escape(pat[:-2]) + r"( .*)?" if pat.endswith(":*") else re.escape(pat)
-            return re.fullmatch(pat.replace(r"\*", ".*"), cmd) is not None
+            if pat.endswith(":*") and "*" not in pat[:-2]:
+                return re.fullmatch(re.escape(pat[:-2]) + r"( .*)?", cmd) is not None
+            return re.fullmatch(re.escape(pat).replace(r"\*", ".*"), cmd) is not None
         rules = [t for t in with_read_only(DEFAULT_TOOLS) if t.startswith("Bash(")]
         for cmd in ("python3 tools/audit-digest.py biz-tf.AU-15 2026-11-18T04:35 biz-tf.LEADER-67",
                     "python3 tools/audit-digest.py", "git -C work/x log --oneline -3",
+                    "git -C /Users/u/workspace/biz-tf log --oneline -5", "git -C /a/b log", "git -C /a/b show --stat HEAD",
+                    "git -C /a/b status --short", "git -C /a/b diff --stat",
                     "git add agent.toml tools/audit-digest.py skills/periodic-audit/SKILL.md", "git commit -m 'gate 추가'",
                     "tf send /AU improve --title '32%($1.80)' --body-file work/a.md"):
             self.assertTrue(any(match(r, cmd) for r in rules), cmd)
+        for cmd in ("git -C /a/b commit -m x", "git -C /a/b push", "git -C /a/b checkout main",  # 쓰기는 열지 않는다
+                    'git -C /a commit -m "fix log handling"', "git -C /a push origin log x", "git -C /a checkout -- show",
+                    "git -C /a reset --hard HEAD~1 --show-stat-log x"):  # 읽기 단어가 뒤에 든 쓰기(검수 #519)
+            self.assertFalse(any(match(r, cmd) for r in rules) and not any(match(r, cmd) for r in GIT_C_DENY), cmd)
+        for cmd in ("git -C /a/b -c core.fsmonitor=x status", "git -C /a/b show --output=/tmp/x HEAD"):  # 거부가 앞선다
+            self.assertTrue(any(match(r, cmd) for r in GIT_C_DENY), cmd)
         self.assertFalse(match("Bash(python3 tools/:*)", "python3 tools/a.py"))  # #424의 꼴은 못 맞혔다
+        self.assertFalse(match("Bash(git -C * log:*)", "git -C /a/b log --oneline -1"))  # #518 전의 꼴도 못 맞혔다
 
     def test_shell_rule_in_guide(self):  # issue #418·#424·#446 — 한 호출에 한 명령, 여러 줄 글은 파일로, `$`는 작은따옴표
         for s in ("한 호출에 한 명령", "git -C X", "Read·Grep·Glob", "python3 tools/", "--text-file", "작은따옴표", "파일 경로 인자",
