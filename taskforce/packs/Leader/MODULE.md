@@ -38,7 +38,7 @@
 - 위 정기 일정 셋은 사전 확인 `tools/timer-gate.py`(agent.toml `[gates]`)가 먼저 돈다 — 지난 같은 일정 뒤 남이 만든 티켓·module.* 사건(backoff 빼고)·
   실패한 실행(종료 코드 75 빼고)이 없으면(usage-report는 전날 자신 말고 사용량이 없으면) claude 없이 끝난다. 내게 왔다면 `gate.output`의 근거부터 본다(issue #310).
 - **improve**: 내 운영 개선 — 반영할지와 이유를 남긴다.
-- **함께 온 알림**(fyi — 프롬프트 끝): 위 종류별 방식대로 보고, 할 일이 없으면 `tf done <ID> "확인: <한 줄>"`로 닫는다(issue #258).
+- **함께 온 알림**(fyi — 프롬프트 끝): 위 종류별 방식대로 보고, 할 일이 없으면 `tf done <ID> "<한 문장 요약 — 무엇을 읽었고 할 일 없음>"`로 닫는다(issue #258·#515).
 
 ## 이 층의 모듈
 /AU 감사(audit-request) · /AR 설계(design-request) · /DV 구축·운영(build · engine-issue · ops) · /ST 지식(record · recall) · /LN 학습(signal). 모두 improve를 받는다. 최신은 `tf dir`.
