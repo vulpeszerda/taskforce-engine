@@ -67,6 +67,9 @@ class VisibleTools(unittest.TestCase):
                 argv = json.load(f)
             got = argv[argv.index("--allowedTools") + 1:argv.index("--tools")]
             self.assertEqual(got, [*(allowed or DEFAULT_TOOLS), *READ_ONLY_BASH])
+            if allowed:  # issue #521 — git을 통째로 허락받은 모듈은 작업본 `git -C W commit`을 쓴다: 거부 목록을 붙이지 않는다
+                self.assertNotIn("--disallowedTools", argv)
+                continue
             deny = argv[argv.index("--disallowedTools") + 1:]  # issue #518 — git -C 전역 옵션으로 명령 실행 막기
             self.assertIn("Bash(git -C * -c *)", deny)
         self.assertEqual(with_read_only(["Read", "Write"]), ["Read", "Write"])  # Bash가 없으면 Bash를 열지 않는다

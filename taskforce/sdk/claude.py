@@ -40,6 +40,8 @@ GIT_WRITE = ("add", "am", "apply", "bisect", "branch", "checkout", "cherry-pick"
              "tag", "update-ref", "worktree")
 GIT_C_DENY = ["Bash(git -C * -c *)", "Bash(git -C * --config-env*)", "Bash(git -C * --exec-path*)",
               "Bash(git -C * --output*)", *(f"Bash(git -C * {c}{a})" for c in GIT_WRITE for a in ("", " *"))]
+# 모듈이 git을 통째로 허락받았으면 거부 목록을 붙이지 않는다 — 거부가 그 허락까지 이겨 작업본 커밋을 막았다(issue #521)
+GIT_ALL = ("Bash(git:*)", "Bash(git *)")
 READ_ONLY_BASH = ["Bash(ls:*)", "Bash(wc:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(cat:*)", "Bash(diff:*)",
                   "Bash(git log:*)", "Bash(git diff:*)", *GIT_C_READ,
                   "Bash(git add:*)", "Bash(git commit:*)", "Bash(python3 tools/*)"]
@@ -436,7 +438,7 @@ def _run(exe, prompt, system_prompt, cwd, allowed_tools, model, stall_timeout, t
     cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
            *ISOLATION, *([] if persist or resume else NO_SESSION), *(["--resume", resume] if resume else []),
            *skill, "--allowedTools", *allowed, "--tools", visible_tools(allowed, tools)]
-    if set(GIT_C_READ) & set(allowed):  # issue #518
+    if set(GIT_C_READ) & set(allowed) and not set(GIT_ALL) & set(allowed_tools or DEFAULT_TOOLS):  # issue #518·#521
         cmd += ["--disallowedTools", *GIT_C_DENY]
     if system_prompt:
         cmd += ["--append-system-prompt", system_prompt]
