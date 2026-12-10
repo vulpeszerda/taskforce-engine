@@ -2433,6 +2433,7 @@ class Engine:
             db.execute("UPDATE tickets SET updated_at=? WHERE id=?", (now, w))
             self.system_note(w, f"블로커 {t['id']}가 끝남({status}) — 결과는 log의 blocker_resolved")
             self.event("blocker.resolved", ticket=w, blocker=t["id"], outcome=status)
+            self._notify_closed_waiter(db, w, t, status, result, atts)
         if status == "done":  # 표시한 블로커가 done이고 남은 블로커가 없으면 깨우지 않고 그 결과로 닫는다(issue #280)
             for w in waiters:
                 wt = self.store.ticket(w)
@@ -2463,6 +2464,25 @@ class Engine:
                     self.system_note(rt["id"], f"참고 티켓 {t['id']}가 {status}됨 — 전제가 바뀌었을 수 있어요"
                                      + (f"(대체: {superseded_by})" if superseded_by else ""))
                     self.event("ticket.changed", ticket=rt["id"], by="@engine", fields={"premise_changed": t["id"]})
+
+    def _notify_closed_waiter(self, db, w, r, status, result, atts):
+        """기다리던 티켓 w가 이미 닫혀 있으면 R의 결과를 받을 곳이 없다 — w의 주인 모듈에 알림(fyi) 티켓을
+        하나 보낸다(issue #514). "회신 티켓이 따로 없다"(INTERFACE 3-1)의 유일한 예외다. w와 같은 종류·data로,
+        log에 blocker_resolved를 실어 모듈이 블로커가 풀려 다시 온 티켓처럼 읽게 한다([gates]도 건너뛴다)."""
+        wt = self.store.ticket(w)
+        owner = self._owner(wt)
+        if wt["status"] not in TERMINAL or not self._mod(owner):
+            return
+        body = (f"`{w}`({wt['status']})가 기다리던 블로커 `{r['id']}`가 뒤늦게 끝났어요({status}). "
+                f"`{w}`는 이미 닫혀 있어 결과를 받을 곳이 없어 엔진이 이 알림으로 보내요(issue #514).\n\n"
+                f"- 닫힌 티켓: `{w}` — {wt['title'] or ''}\n- 블로커: `{r['id']}` — {r['title'] or ''}\n\n"
+                f"## {r['id']} 결과\n{result or '(비어 있음)'}\n\n"
+                "결과에 이어서 할 일이 있으면 처리하고, 없으면 그대로 done 하세요.")
+        tid = self.send("@engine", owner, wt["kind"], body, refs=[w, r["id"]], attachments=atts,
+                        title=f"닫힌 {w}로 결과가 돌아옴 — 블로커 {r['id']} {status}"[:80],
+                        data=json.loads(wt["data"] or "{}"), _trusted=True, fyi=True)
+        self.store.add_log(tid, "blocker_resolved", {"blocker": r["id"], "outcome": status, "result": result,
+                                                     "attachments": atts, "closed_waiter": w})
 
     # ------------------------------------------------------------------ 블로커
     def block(self, actor, tid, blocker, close_on_done=False):
