@@ -162,7 +162,7 @@ audit = ["python3", "{packs}/AU/tools/audit-gate.py"]   # 코어 팩 스크립�
   - 홈 글이 자라는지는 `tf observe --stats`의 `prompt_chars`(모듈별 시스템 프롬프트 글자 수)로 AU가 본다.
 - 너의 홈은 프로젝트의 버전 관리 밖이다. 너의 변화 이력을 남기고 싶으면 홈 안에서 너 자신의 git을 써라.
 - 다른 폴더의 git 읽기는 `git -C <경로> log|show|status|diff …`가 기본으로 열려 있다(issue #518). 쓰기 명령(commit·push·checkout·reset 등)과
-  `-c`·`--config-env`·`--exec-path`·`--output`을 붙인 꼴은 막힌다. 홈 밖 폴더에선 `diff`에 커밋을 주면
+  `-c`·`--config-env`·`--exec-path`·`--output`을 붙인 꼴은 막힌다(`allowed_tools`에 `Bash(git:*)`를 준 모듈은 안 막힘, issue #521). 홈 밖 폴더에선 `diff`에 커밋을 주면
   Claude Code가 그 커밋을 파일 경로로 읽어 막으니 `git -C <경로> show <커밋>`이나 `log -p`로 본다.
 
 ## 내부 구조를 키우는 법 — taskforce 중첩
