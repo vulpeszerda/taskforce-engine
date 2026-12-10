@@ -88,8 +88,10 @@ class VisibleTools(unittest.TestCase):
                     "git add agent.toml tools/audit-digest.py skills/periodic-audit/SKILL.md", "git commit -m 'gate 추가'",
                     "tf send /AU improve --title '32%($1.80)' --body-file work/a.md"):
             self.assertTrue(any(match(r, cmd) for r in rules), cmd)
-        for cmd in ("git -C /a/b commit -m x", "git -C /a/b push", "git -C /a/b checkout main"):  # 쓰기는 열지 않는다
-            self.assertFalse(any(match(r, cmd) for r in rules), cmd)
+        for cmd in ("git -C /a/b commit -m x", "git -C /a/b push", "git -C /a/b checkout main",  # 쓰기는 열지 않는다
+                    'git -C /a commit -m "fix log handling"', "git -C /a push origin log x", "git -C /a checkout -- show",
+                    "git -C /a reset --hard HEAD~1 --show-stat-log x"):  # 읽기 단어가 뒤에 든 쓰기(검수 #519)
+            self.assertFalse(any(match(r, cmd) for r in rules) and not any(match(r, cmd) for r in GIT_C_DENY), cmd)
         for cmd in ("git -C /a/b -c core.fsmonitor=x status", "git -C /a/b show --output=/tmp/x HEAD"):  # 거부가 앞선다
             self.assertTrue(any(match(r, cmd) for r in GIT_C_DENY), cmd)
         self.assertFalse(match("Bash(python3 tools/:*)", "python3 tools/a.py"))  # #424의 꼴은 못 맞혔다
