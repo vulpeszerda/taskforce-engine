@@ -366,7 +366,7 @@ def main():
         notes = [{k: x.get(k) for k in ("id", "from_addr", "kind", "title", "body", "data", "refs", "attachments")}
                  for x in fyi]
         extra = (f"\n\n## 함께 온 알림 {len(notes)}개(fyi — 보낸 쪽이 응답을 기다리지 않는다)\n"
-                 "위 티켓과 함께 처리해라. 알아 두기만 하면 되는 것은 `tf done <ID> \"확인: <한 줄>\"`로 닫고, "
+                 "위 티켓과 함께 처리해라. 알아 두기만 하면 되는 것은 `tf done <ID> \"<한 문장 요약 — 무엇을 읽었고 할 일 없음>\"`로 닫고, "
                  "할 일이 있으면 평소처럼 처리한다. 모두 이번 실행에서 닫는다.\n\n"
                  f"```json\n{json.dumps(notes, ensure_ascii=False, indent=2)}\n```")
     prompt = (f"다음 티켓을 처리해라.\n\n```json\n{json.dumps(view, ensure_ascii=False, indent=2)}\n```\n"

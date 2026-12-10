@@ -133,6 +133,9 @@ class SDK(unittest.TestCase):
                                           "body": "알아만 둬", "data": {}}])
         self.assertIn("함께 온 알림 1개", prompt)
         self.assertIn('"id": "L-2"', prompt)
+        # 닫기 예시는 결과 첫 줄 요약 기준과 맞아야 한다 — "확인: <한 줄>"은 요약 대신 확인값을 첫 줄에 쓰게 했다(issue #515)
+        self.assertNotIn("확인: <한 줄>", prompt)
+        self.assertIn("한 문장 요약", prompt)
         self.assertEqual(summary["handled"], ["L-1", "L-2"])
 
     def test_no_fyi_no_section(self):
