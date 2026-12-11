@@ -651,8 +651,22 @@ class AutoUpgrade(unittest.TestCase):
         e2.upgrade_started()
         self.assertEqual([t["id"] for t in self.settings_tickets(e2)], first)  # 다시 보내지 않는다(issue #437)
         t, = self.upgraded_tickets(e2)
-        self.assertIn(f"/DV: tools/x.py · 모듈별 알림 {first[0]}에서 처리 — agent.toml · 이미 홈에 들어 있음 — MODULE.md",
-                      t["body"])
+        self.assertIn(f"/DV: 모듈별 알림 {first[0]}에서 처리 — agent.toml · 이미 홈에 들어 있음 — MODULE.md"
+                      " · 홈에 없음(모듈이 뺌) — tools/x.py", t["body"])  # 홈에 사본이 없는 파일(issue #524)
+
+    def test_upgraded_ticket_marks_files_missing_from_home(self):  # issue #524 — 모듈이 지운 팩 파일
+        self.e.install("Leader")
+        self.e.install("DV")
+        root = self.e.store.module("DV")["root"]
+        os.remove(os.path.join(root, "MODULE.md"))  # 모듈이 홈에서 뺌
+        cmp = {"commits": [{"sha": "bbbbbbb", "title": "고침"}],
+               "packs": {"DV": ["MODULE.md", "CHARTER.md"]}, "migrations": []}
+        with mock.patch.object(upgrade, "compare", lambda url, base, head: dict(cmp)):
+            self.prepare_switch()
+        e2 = Engine(self.dir)
+        e2.upgrade_started()
+        t, = self.upgraded_tickets(e2)
+        self.assertIn("/DV: CHARTER.md · 홈에 없음(모듈이 뺌) — MODULE.md\n", t["body"])
 
     def test_started_marks_pack_files_engine_applied(self):  # issue #317
         self.e.install("Leader")

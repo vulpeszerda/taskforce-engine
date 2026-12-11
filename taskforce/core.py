@@ -1237,12 +1237,16 @@ class Engine:
         synced, applied, base = synced or {}, applied or {}, (m.get("base") or m["from"])[:7]
 
         def pack_line(k, v):
-            """파일마다 처리 상태를 붙인다 — 상태가 붙은 파일은 Leader가 improve를 보내지 않는다(issue #496)."""
+            """파일마다 처리 상태를 붙인다 — 상태가 붙은 파일은 Leader가 improve를 보내지 않는다(issue #496).
+            설치된 모듈의 홈에 사본이 없는 파일(모듈이 지움 — 새 파일은 sync가 복사해 위 상태가 먼저 붙는다)은
+            "홈에 없음(모듈이 뺌)" — 반영할 사본이 없다(issue #524)."""
             sent = self.store.meta_get(f"pack_settings:sent:{k}") or []
             sent = sent if len(sent) > 3 and sent[:2] == [base, to] else [None, None, [], None]
+            mod = self._mod(f"/{k}")
             groups = [(f"모듈별 알림 {sent[3]}에서 처리", [f for f in v if f in sent[2]]),
                       ("이미 홈에 들어 있음", [f for f in v if f in applied.get(k, [])]),
-                      ("엔진이 홈에 반영함", [f for f in v if f in synced.get(k, [])])]
+                      ("엔진이 홈에 반영함", [f for f in v if f in synced.get(k, [])]),
+                      ("홈에 없음(모듈이 뺌)", [f for f in v if mod and not os.path.exists(os.path.join(mod["root"], f))])]
             seen, parts = set(), []
             for label, fs in groups:
                 fs = [f for f in fs if f not in seen]
