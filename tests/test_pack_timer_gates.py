@@ -136,8 +136,20 @@ class LNLearnGate(Base):
         g = self.gate("LN-2", data={"scheduled_at": AT})
         self.assertEqual(g.returncode, 0, g.stdout)
 
+    def test_resync_after_learn_edits_ledger(self):  # issue #526 — learn이 장부를 고쳐도 다음 learn이 헛돌지 않게
+        self.write("signals.md", "- 신호 1\n")
+        self.assertNotEqual(self.gate("LN-1").returncode, 0)
+        self.write("effects.md", "- LN-1이 잰 결과\n")  # learn 실행 중 장부 수정
+        r = subprocess.run([*gate_cmd("LN", "learn"), "--resync", "LN-1"], cwd=self.home,
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        g = self.gate("LN-2")
+        self.assertEqual(g.returncode, 0, g.stdout)  # 새 신호 없음 — claude 없이
+        self.write("signals.md", "- 신호 1\n- 신호 2\n")
+        self.assertNotEqual(self.gate("LN-3").returncode, 0)  # 새 신호 — claude
+
     def test_playbook_describes_gate(self):
-        self.assertIn("tools/learn-gate.py", playbook("LN"))
+        self.assertIn("tools/learn-gate.py --resync", playbook("LN"))
         self.assertIn("notes/effects.md", playbook("LN"))
 
 
