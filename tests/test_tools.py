@@ -13,7 +13,7 @@ from taskforce.sdk.agent_module import TF_GUIDE, TF_GUIDE_MORE, system_prompt
 from taskforce.sdk.claude import DEFAULT_TOOLS, GIT_C_DENY, READ_ONLY_BASH, _env, run_agent, visible_tools, with_read_only
 from taskforce.writing import DEFAULT_RULES
 
-from helpers import script
+from helpers import rule_match, script
 
 ARGV_CLAUDE = """
 #!{py}
@@ -78,11 +78,7 @@ class VisibleTools(unittest.TestCase):
             self.assertIn(t, READ_ONLY_BASH)
 
     def test_guide_forms_allowed(self):  # issue #446·#518 — 안내가 권하는 꼴은 기본 목록이 실제로 맞혀야 한다
-        def match(rule, cmd):  # Claude Code 규칙(실측 #518): 다른 `*`가 없을 때만 끝 `:*`가 "X 뒤에 공백·끝", `*`는 아무 글자
-            pat = rule[len("Bash("):-1]
-            if pat.endswith(":*") and "*" not in pat[:-2]:
-                return re.fullmatch(re.escape(pat[:-2]) + r"( .*)?", cmd) is not None
-            return re.fullmatch(re.escape(pat).replace(r"\*", ".*"), cmd) is not None
+        match = rule_match
         rules = [t for t in with_read_only(DEFAULT_TOOLS) if t.startswith("Bash(")]
         for cmd in ("python3 tools/audit-digest.py biz-tf.AU-15 2026-11-18T04:35 biz-tf.LEADER-67",
                     "python3 tools/audit-digest.py", "git -C work/x log --oneline -3",

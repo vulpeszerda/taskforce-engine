@@ -1,4 +1,5 @@
 import os
+import re
 import tempfile
 import textwrap
 
@@ -14,6 +15,14 @@ os.environ["TASKFORCE_CLAUDE_QUOTA"] = os.path.join(tempfile.mkdtemp(prefix="tf-
 os.environ["TASKFORCE_CLAUDE_USAGE"] = os.path.join(tempfile.mkdtemp(prefix="tf-usage-"), "claude-usage.json")  # issue #186
 os.environ["TASKFORCE_CLAUDE_SLOTS"] = tempfile.mkdtemp(prefix="tf-slots-")  # 기기 전체 Claude 세션 슬롯(issue #247)
 os.environ["TASKFORCE_CLAUDE_SESSIONS"] = tempfile.mkdtemp(prefix="tf-sessions-")  # 이어 붙일 세션 기록(issue #259)
+
+
+def rule_match(rule, cmd):
+    """Claude Code의 `Bash(…)` 규칙 하나가 명령을 맞히나(실측 #518): 다른 `*`가 없을 때만 끝 `:*`가 "X 뒤에 공백·끝", `*`는 아무 글자."""
+    pat = rule[len("Bash("):-1]
+    if pat.endswith(":*") and "*" not in pat[:-2]:
+        return re.fullmatch(re.escape(pat[:-2]) + r"( .*)?", cmd) is not None
+    return re.fullmatch(re.escape(pat).replace(r"\*", ".*"), cmd) is not None
 
 
 def project(instance=None):
