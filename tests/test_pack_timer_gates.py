@@ -140,7 +140,11 @@ class LNLearnGate(Base):
         self.write("signals.md", "- 신호 1\n")
         self.assertNotEqual(self.gate("LN-1").returncode, 0)
         self.write("effects.md", "- LN-1이 잰 결과\n")  # learn 실행 중 장부 수정
-        r = subprocess.run([*gate_cmd("LN", "learn"), "--resync", "LN-1"], cwd=self.home,
+        # 홈 래퍼로 부른다 — 팩 절대 경로 직접 호출은 무인 실행에서 막힌다(issue #528)
+        os.makedirs(os.path.join(self.home, "tools"))
+        shutil.copy(os.path.join(Engine.PACKS_DIR, "LN", "tools", "gate-resync.py"), os.path.join(self.home, "tools"))
+        learn_gate = gate_cmd("LN", "learn")[-1]
+        r = subprocess.run([sys.executable, "tools/gate-resync.py", learn_gate, "LN-1"], cwd=self.home,
                            capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         g = self.gate("LN-2")
@@ -149,7 +153,8 @@ class LNLearnGate(Base):
         self.assertNotEqual(self.gate("LN-3").returncode, 0)  # 새 신호 — claude
 
     def test_playbook_describes_gate(self):
-        self.assertIn("tools/learn-gate.py --resync", playbook("LN"))
+        self.assertIn("python3 tools/gate-resync.py <팩 learn-gate.py> <티켓ID>", playbook("LN"))
+        self.assertNotIn("tools/learn-gate.py --resync", playbook("LN"))
         self.assertIn("notes/effects.md", playbook("LN"))
 
 
