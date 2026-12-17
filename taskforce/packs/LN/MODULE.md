@@ -27,7 +27,9 @@
   안 줄었거나 재발 → 한 단계 위로 다시 연다(플레이북이었으면 그 모듈에 규칙으로 improve, 규칙이었으면 /Leader에 엔진·구조 decision).
   재발 signal이 오면 날짜를 기다리지 않고 바로 다시 연다.
   장부(signals.md·on-hold.md·effects.md)가 그대로이고 다시 볼 날이 지난 항목도 없으면 `tools/learn-gate.py`가 claude 없이 끝낸다(issue #310·#344).
-  장부를 고쳤으면 실행 끝에 `python3 tools/learn-gate.py --resync <티켓ID>`를 돌린다(경로는 티켓 보기 `gate.command`의 것 — 다음 learn이 내 수정으로 헛돌지 않게, issue #526).
+  장부를 고쳤으면 실행 끝에 `python3 tools/gate-resync.py <팩 learn-gate.py> <티켓ID>`를 돌린다(팩 learn-gate.py 경로는 티켓 보기 `gate.command`의 것 —
+  다음 learn이 내 수정으로 헛돌지 않게, issue #526). 팩 경로를 직접 부르면 무인 실행에서 막힌다(#528). 홈에 `tools/gate-resync.py`가 없으면
+  `import subprocess, sys` · `sys.exit(subprocess.run([sys.executable, sys.argv[1], "--resync", sys.argv[2]]).returncode)` 두 줄로 만든다.
 - **improve**: 내 학습 방식 개선.
 
 ## 보낼 때
