@@ -3171,9 +3171,22 @@ class Engine:
                 open_ = self.store.db.execute(  # 같은 @timer 티켓이 아직 열려 있으면 쌓지 않는다(issue #126)
                     "SELECT id FROM tickets WHERE from_addr='@timer' AND to_addr=? AND kind=? "
                     "AND status IN ('todo','doing','paused') LIMIT 1", ("/" + tm["module"], tm["name"])).fetchone()
+                skip_key = f"timer_skips:{tm['module']}:{tm['name']}"
                 if open_:
                     self.event("timer.skipped", module=tm["module"], name=tm["name"], ticket=open_["id"])
+                    # 같은 열린 티켓 때문에 연속 2번 건너뛰면 Leader에 한 번 알린다 — 조용히 멈추지 않게(issue #532)
+                    prev = self.store.meta_get(skip_key) or {}
+                    n = prev.get("n", 0) + 1 if prev.get("ticket") == open_["id"] else 1
+                    with self.store.tx():
+                        self.store.meta_set(skip_key, {"ticket": open_["id"], "n": n})
+                    if n == 2:
+                        self.incident(tm["module"], f"정기 일정 `{tm['name']}`이 {open_['id']}가 열려 있어 연속 {n}번 "
+                                      "건너뛰어졌어요(timer.skipped). 그 티켓이 끝나야 다음 일정이 돌아요 — 블로커가 "
+                                      "걸려 있거나 멈춰 있는지 봐 주세요.", ticket=open_["id"])
                     continue
+                if self.store.meta_get(skip_key):
+                    with self.store.tx():
+                        self.store.meta_set(skip_key, None)
                 self.engine_send("@timer", "/" + tm["module"], tm["name"], f"정기 일정 {tm['name']}",
                                  f"정기 일정 `{tm['name']}`이 돌아왔어요({_now_iso(now)}).",
                                  {"scheduled_at": _now_iso(now)})
