@@ -1,4 +1,5 @@
 """엔진 핵심 규칙 — INTERFACE.md(taskforce/1)의 각 절을 그대로 검증한다."""
+import json
 import unittest
 
 from taskforce.core import TFError
@@ -355,6 +356,31 @@ class Time(Base):
         self.e.store.db.execute("UPDATE timers SET next_at=0")
         self.e.tick_time(1)
         self.assertEqual(count(), 2)
+
+    def test_timer_skipped_twice_sends_incident_once(self):  # issue #532
+        self.e.register(module(self.dir, "LN", ["signal"], timers=[("learn", "1s")])[1])
+        incidents = lambda: self.e.store.db.execute(
+            "SELECT data FROM tickets WHERE kind='incident' AND from_addr='@engine'").fetchall()
+        tick = lambda: (self.e.store.db.execute("UPDATE timers SET next_at=0"), self.e.tick_time(1))
+        tick()
+        first = self.e.next("/LN")["id"]
+        tick()  # 건너뜀 1번 — 아직 알리지 않는다
+        self.assertEqual(len(incidents()), 0)
+        tick()  # 연속 2번 → Leader에 incident
+        rows = incidents()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(json.loads(rows[0][0])["ticket"], first)
+        tick()  # 3번째는 다시 알리지 않는다
+        self.assertEqual(len(incidents()), 1)
+        self.e.take("/LN", first)
+        self.e.done("/LN", first, "ok")
+        tick()  # 일정이 다시 돌면 세던 것을 지운다
+        second = self.e.next("/LN")["id"]
+        self.assertNotEqual(second, first)
+        tick()
+        self.assertEqual(len(incidents()), 1)
+        tick()
+        self.assertEqual(len(incidents()), 2)
 
 
 class AuditFindings(Base):

@@ -30,7 +30,8 @@
 
 ```
 1. timer     — 때가 된 [[timers]] 구독마다 @timer 티켓을 그 모듈 backlog에
-               (같은 구독의 @timer 티켓이 아직 todo·doing이면 만들지 않고 timer.skipped만 기록)
+               (같은 구독의 @timer 티켓이 아직 todo·doing이면 만들지 않고 timer.skipped만 기록.
+               같은 티켓 때문에 연속 2번 건너뛰면 @engine이 Leader에 incident 한 번 — issue #532)
 2. 시간 사건 — deadline 지난 티켓: "기한 초과" log + 기다리는 티켓을 한 번 깨움
                대기가 길어진 todo: 에이징(우선순위 한 단계, 최대 P1)
                사건 경보: 15분 안에 같은 (module, reason) incident 5회 · dropped 10건 ·
