@@ -1,6 +1,6 @@
 ---
 name: engine-fix
-description: "(선택 절) 사람이 결정으로 DV에게 코드 수정·머지를 허용한 인스턴스에서 issue 하나를 고쳐 머지할 때 쓴다 — 작업본 분리, 테스트, PR, 머지 직전 rebase, 설치본 최신화·확인, 재시작 판단, 멈출 때."
+description: "(선택 절) 사람이 결정으로 DV에게 코드 수정·머지를 허용한 인스턴스에서 issue 하나를 고쳐 머지할 때 쓴다 — 작업본 분리, 테스트, PR, 머지 전 검수, 머지 직전 rebase, 설치본 최신화·확인, 재시작 판단, 멈출 때."
 ---
 
 # (선택 절) 코드 저장소에서 일할 때
@@ -15,7 +15,7 @@ description: "(선택 절) 사람이 결정으로 DV에게 코드 수정·머지
    C가 없으면 `gh repo clone R C`. `git -C C fetch origin`(다른 실행과 겹쳐 `cannot lock ref`가 나면 잠깐 뒤 다시). <!-- cmd-ok -->
    W가 이미 있으면(같은 티켓이 다시 온 경우) 그대로 이어 쓴다. 없으면
    `git -C C worktree add --no-track -b B ../wt/issue-<번호> origin/main`(경로는 C 기준 상대 경로). <!-- cmd-ok -->
-2) `gh issue view <번호> -R R --comments`로 내용을 읽고, W 안에서 구현하고 테스트를 추가한다.
+2) `gh issue view <번호> -R R --json title,body,comments`로 내용을 읽고, W 안에서 구현하고 테스트를 추가한다.
    판정 전에는 구현하지 않는다 — Leader 판정에서 진행된 범위만 가장 단순하게 만들고, PR 본문에 `왜 이 범위인지: …` 한 줄을 적는다.
    **팩 글에 명령 예시를 새로 쓰면** 그 줄을 인스턴스 홈의 같은 글(`.taskforce/homes/<모듈>/`)과 맞대 옵션을 맞춘다 —
    홈에서 쓰던 방식을 팩에 옮기다 옵션(예: `--limit`)이 빠지면 그것만 고치는 issue가 따로 한 사슬을 돈다. 내가 쓴 줄을 맞추는 것이므로 범위 안이다.
@@ -39,6 +39,12 @@ description: "(선택 절) 사람이 결정으로 DV에게 코드 수정·머지
      보강할 수 없으면(리팩터처럼 동작이 같거나, 테스트로 재현할 수 없는 환경 문제) PR 본문에 `no-red-test: <이유>` 한 줄을 쓴다.
      썼으면 done 결과 `## 확인`에도 같은 줄을 적는다 — AU 정기 감사가 티켓 기록에서 센다(tf issue #494).
 4) 커밋(`git -C W …`) → `git -C W push -u origin B` → `gh pr create -R R`(본문에 `Closes #<번호>`). <!-- cmd-ok -->
+4.5) **머지 전 검수**(issue #542): 구현한 대화를 이어받지 않는 새 `Agent` 서브에이전트(`fork` 말고, `run_in_background: false`)에 맡긴다.
+   - 넘기는 것은 issue 제목·본문·코멘트(2)의 명령)와 PR diff(`gh pr diff <PR> -R R`)뿐이다. 내 설명·PR 본문은 넘기지 않는다. <!-- cmd-ok -->
+     파일은 고치지 말고, 꼭 고쳐야 할 것(must-fix)과 그 근거만 답하게 한다.
+   - must-fix가 있으면 고치고 3)과 3.5)를 처음부터 다시 돌린다(검수는 테스트를 대신하지 않는다) → 커밋·push → 새 서브에이전트에게 한 번 더 검수받는다.
+     두 번째에도 남으면 머지하지 않고 "멈출 때"를 따른다.
+   - 검수 결과(횟수, must-fix와 처리)를 done 결과 `## 확인`에 한 줄 적는다.
 5) **머지 직전 다시 맞추기**(다른 PR이 먼저 머지됐을 수 있다): `git -C W fetch origin` → `git -C W rebase origin/main` <!-- cmd-ok -->
    → 3)의 전체 테스트와 3.5)를 다시 → 통과하면 `git -C W push --force-with-lease` → `gh pr merge <PR> -R R --squash --delete-branch`. <!-- cmd-ok -->
    rebase 충돌·테스트 실패면 W에서 고치고 5)를 처음부터 다시. 머지가 "main보다 뒤처짐"으로 거절돼도 5)를 다시.
@@ -73,7 +79,7 @@ description: "(선택 절) 사람이 결정으로 DV에게 코드 수정·머지
    (`nohup … launchctl kickstart &`처럼 백그라운드로 띄우는 방식은 실행 종료 때 프로세스 그룹 정리로 지워져 동작하지 않는다 — 쓰지 않는다.)
 
 ## 멈출 때
-테스트가 통과하지 않거나, issue가 인터페이스 `taskforce/1`·원칙을 바꾸는 것이라 사람 판단이 필요하면
+테스트가 통과하지 않거나, 두 번째 검수에도 must-fix가 남거나(4.5)), issue가 인터페이스 `taskforce/1`·원칙을 바꾸는 것이라 사람 판단이 필요하면
 머지하지 않는다(PR을 만들었다면 열어 둔다). issue에 이유를 코멘트하고 `needs-human` 라벨을 단 뒤
 /Leader에 report 후 done(결과에 "사람 판단 필요"와 이유). 재시작은 하지 않는다.
 작업본 W는 PR을 열어 뒀으면 남기고(사람이 이어 볼 수 있게), PR이 없으면 6)처럼 지운다.
