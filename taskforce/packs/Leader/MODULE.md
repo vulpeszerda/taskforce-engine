@@ -36,8 +36,9 @@
   `data.kind`가 `upgraded`·`pack_contract`면 이상이 아니다 → 스킬 **tf-upgrade-followup**.
 - **daily-report** → 스킬 **daily-report**. **sweep**(daily-report보다 먼저): 오래 막힌·전제가 바뀐(log의 premise_changed) 티켓을 고치거나(`tf ticket edit` — doing이면 `tf ticket pause` 뒤) cancel·supersede.
 - **usage-report** → 스킬 **usage-report**(전날 토큰을 무엇에 썼는지 @up에 보고).
-- 위 정기 일정 셋은 사전 확인 `tools/timer-gate.py`(agent.toml `[gates]`)가 먼저 돈다 — 지난 같은 일정 뒤 남이 만든 티켓·module.* 사건(backoff 빼고)·
-  실패한 실행(종료 코드 75 빼고)이 없으면(usage-report는 전날 자신 말고 사용량이 없으면) claude 없이 끝난다. 내게 왔다면 `gate.output`의 근거부터 본다(issue #310).
+- 위 정기 일정 셋은 사전 확인 `tools/timer-gate.py`(agent.toml `[gates]`)가 먼저 돈다 — 할 일이 없으면 claude 없이 끝난다. 내게 왔다면 `gate.output`의 근거부터 본다(issue #310).
+  daily-report는 지난 일정 뒤 남이 만든 티켓·module.* 사건(backoff 빼고)·실패한 실행(종료 코드 75 빼고)을, usage-report는 전날 자신 말고 사용량을 본다.
+  sweep은 안 끝난 티켓 가운데 일정을 막았거나·실행이 실패했거나·전제가 바뀌었거나·24시간 넘게 멈춘 것을 보고, 있으면 안 끝난 티켓 목록도 준다(issue #551).
 - **improve**: 내 운영 개선 — 반영할지와 이유를 남긴다.
 - **함께 온 알림**(fyi — 프롬프트 끝): 위 종류별 방식대로 보고, 할 일이 없으면 `tf done <ID> "<한 문장 요약 — 무엇을 읽었고 할 일 없음>"`로 닫는다(issue #258·#515).
 

@@ -37,7 +37,8 @@ class Base(unittest.TestCase):
         with open(os.path.join(self.bin, "tf"), "w") as f:  # 가짜 tf observe — --type별 사건, --usage면 "usage", 인자 기록
             f.write(f"#!{sys.executable}\nimport json, sys\na = sys.argv\nev = json.load(open('events.json'))\n"
                     f"open('args.txt', 'a').write(' '.join(a[1:]) + '\\n')\n"
-                    f"print(json.dumps(ev.get('usage', {{}}) if '--usage' in a else ev.get(a[a.index('--type') + 1], [])))\n")
+                    f"print(json.dumps(ev['show'][a[2]] if a[1] == 'show' else ev.get('usage', {{}}) if '--usage' in a\n"
+                    f"                 else ev.get(a[a.index('--type') + 1], [])))\n")
         os.chmod(os.path.join(self.bin, "tf"), 0o755)
         env = {**os.environ, "PATH": self.bin + os.pathsep + os.environ["PATH"], "TF_ADDR": addr}
         return subprocess.run(gate_cmd(module, ticket["kind"]), cwd=self.home, input=json.dumps(ticket),
@@ -63,17 +64,89 @@ class LeaderTimerGate(Base):
             self.assertIn("timer-gate.py", gate_cmd("Leader", kind)[-1])
 
     def test_quiet_since_last_exits_0(self):
-        for kind in ("sweep", "daily-report"):
-            self.events = {"ticket.created": self.created(  # 남의 정기 일정·내 보고는 근거가 아니다
-                {"from": "@timer", "to": "/AU", "kind": "audit", "ticket": "AU-3", "at": AFTER},
-                {"from": "/Leader", "to": "@up", "kind": "report", "ticket": "LEADER-6", "at": AFTER}, kind=kind),
-                "module.": [{"type": "module.rules_changed", "at": PREV},  # 지난 일정과 같은 시각 — 이미 본 것
-                            {"type": "module.backoff", "at": AFTER},  # 한도로 쉰 기록은 새 일이 아니다(issue #481)
-                            {"type": "module.backoff_ended", "at": AFTER}],
-                "run.ended": [{"run": 1, "exit_code": 0, "at": AFTER}, {"run": 3, "exit_code": 75, "at": AFTER}]}
-            g = self.gate(self.ticket(kind))
-            self.assertEqual(g.returncode, 0, g.stdout)
-            self.assertIn(PREV, g.stdout)
+        self.events = {"ticket.created": self.created(  # 남의 정기 일정·내 보고는 근거가 아니다
+            {"from": "@timer", "to": "/AU", "kind": "audit", "ticket": "AU-3", "at": AFTER},
+            {"from": "/Leader", "to": "@up", "kind": "report", "ticket": "LEADER-6", "at": AFTER}),
+            "module.": [{"type": "module.rules_changed", "at": PREV},  # 지난 일정과 같은 시각 — 이미 본 것
+                        {"type": "module.backoff", "at": AFTER},  # 한도로 쉰 기록은 새 일이 아니다(issue #481)
+                        {"type": "module.backoff_ended", "at": AFTER}],
+            "run.ended": [{"run": 1, "exit_code": 0, "at": AFTER}, {"run": 3, "exit_code": 75, "at": AFTER}]}
+        g = self.gate(self.ticket())
+        self.assertEqual(g.returncode, 0, g.stdout)
+        self.assertIn(PREV, g.stdout)
+
+    def sweep(self, tickets, **events):
+        """tickets = {id: (받는 곳, 상태, 상태가 바뀐 시각, 안 풀린 블로커)} — 만든 때는 모두 한 달 전."""
+        old = "2026-10-08T09:00:00+09:00"
+        self.events = {
+            "ticket.created": [*({"from": "/AU", "to": v[0], "kind": "k", "ticket": k, "at": old} for k, v in tickets.items()),
+                               *self.created(kind="sweep")],
+            "ticket.transition": [{"ticket": "LEADER-5", "from": "doing", "to": "done", "at": PREV},
+                                  *({"ticket": k, "from": "doing", "to": v[1], "at": v[2], "run": f"R-{k}"}
+                                    for k, v in tickets.items())],
+            "show": {k: {"id": k, "to_addr": v[0], "kind": "k", "title": f"제목 {k}", "status": v[1],
+                         "blockers": [{"blocker_id": b, "resolved_at": None} for b in v[3:]]} for k, v in tickets.items()},
+            **events}
+        return self.gate(self.ticket("sweep"))
+
+    def test_sweep_quiet_when_no_open_ticket_needs_care(self):
+        closed = {"DV-1": ("/DV", "done", AFTER)}
+        g = self.sweep(closed, **{  # 끝난 티켓의 건너뜀·실패·바뀐 전제, 새 티켓·module.* 사건은 근거가 아니다(issue #551)
+            "timer.skipped": [{"module": "DV", "name": "k", "ticket": "DV-1", "at": AFTER}],
+            "run.ended": [{"run": "R-DV-1", "exit_code": 1, "at": AFTER}],
+            "ticket.changed": [{"ticket": "DV-1", "fields": {"premise_changed": "AU-1"}, "at": AFTER}],
+            "module.": [{"type": "module.charter_updated", "at": AFTER}]})
+        self.assertEqual(g.returncode, 0, g.stdout)
+        fresh = {"DV-2": ("/DV", "todo", AFTER)}
+        for events in ({}, {"run.ended": [{"run": "R-DV-2", "exit_code": 75, "at": AFTER}]},
+                       {"ticket.changed": [{"ticket": "DV-2", "fields": {"premise_changed": "AU-1"}, "at": PREV},  # 지난번에 본 것
+                                           {"ticket": "DV-2", "fields": ["title"], "at": AFTER}]}):
+            g = self.sweep(fresh, **events)
+            self.assertEqual(g.returncode, 0, (events, g.stdout))
+
+    def test_sweep_wakes_for_each_condition(self):
+        fresh = {"DV-2": ("/DV", "todo", AFTER)}
+        for name, events in (
+                ("건너뛴 일정", {"timer.skipped": [{"module": "DV", "name": "k", "ticket": "DV-2", "at": AFTER}]}),
+                ("실패한 실행", {"run.ended": [{"run": "R-DV-2", "exit_code": 1, "at": AFTER}]}),
+                ("바뀐 전제", {"ticket.changed": [{"ticket": "DV-2", "fields": {"premise_changed": "AU-1"}, "at": AFTER}]})):
+            g = self.sweep(fresh, **events)
+            self.assertEqual(g.returncode, 1, (name, g.stdout))
+            self.assertIn(name, g.stdout)
+            self.assertIn("제목 DV-2", g.stdout)  # 안 끝난 티켓 목록
+        g = self.sweep({**fresh, "DV-3": ("/DV", "doing", "2026-10-09T09:00:00+09:00")})  # 8일보다 오래된 것도
+        self.assertEqual(g.returncode, 1, g.stdout)
+        self.assertIn("멈춘 티켓: DV-3", g.stdout)
+        self.assertNotIn("멈춘 티켓: DV-2", g.stdout)
+        self.assertIn("제목 DV-2", g.stdout)
+
+    def test_sweep_ignores_waiting_for_outside(self):
+        up = {"LEADER-1": ("@up", "todo", PREV)}
+        g = self.sweep({**up, "LEADER-2": ("/Leader", "todo", PREV, "LEADER-1"), "DV-3": ("/DV", "todo", PREV, "LEADER-2")})
+        self.assertEqual(g.returncode, 0, g.stdout)
+        g = self.sweep({**up, "DV-3": ("/DV", "todo", PREV, "LEADER-1", "AU-4"), "AU-4": ("/AU", "todo", AFTER)})
+        self.assertIn("멈춘 티켓: DV-3", g.stdout)  # 안쪽 블로커도 있다
+        g = self.sweep({"DV-3": ("/DV", "todo", PREV, "DV-4"), "DV-4": ("@await", "doing", PREV)})
+        self.assertIn("멈춘 티켓: DV-4", g.stdout)  # tf await는 바깥이 아니다
+
+    def test_sweep_ignores_skip_while_resting_on_quota(self):
+        skip = "2026-11-08T13:00:00+09:00"
+        rest = {"type": "module.backoff", "module": "DV", "failure": "quota", "at": AFTER, "until": "2026-11-08T14:00:00+09:00"}
+        skipped = [{"module": "DV", "name": "k", "ticket": "DV-2", "at": skip}]
+        for want, ticket, rests in (
+                (0, ("/DV", "todo", AFTER), [rest]),
+                (1, ("/DV", "todo", AFTER), [{**rest, "failure": "auth"}]),
+                (1, ("/DV", "todo", AFTER), [{**rest, "module": "AU"}]),
+                (1, ("/DV", "todo", AFTER), [rest, {"type": "module.backoff_ended", "module": "DV", "at": skip}]),
+                (1, ("/DV", "doing", AFTER), [rest]),
+                (1, ("/DV", "todo", AFTER, "AU-4"), [rest])):
+            g = self.sweep({"DV-2": ticket, "AU-4": ("/AU", "todo", AFTER)},
+                           **{"timer.skipped": skipped, "module.backoff": rests})
+            self.assertEqual(g.returncode, want, (ticket, rests, g.stdout))
+
+    def test_sweep_doubt_goes_to_claude(self):
+        self.assertEqual(self.sweep({}, **{"ticket.created": []}).returncode, 2)  # 지난 sweep이 없음 — 첫 실행
+        self.assertEqual(self.sweep({"DV-2": ("/DV", "todo", AFTER)}, show={}).returncode, 2)  # 티켓을 못 엶
 
     def test_activity_or_doubt_goes_to_claude(self):
         for events in ({"ticket.created": self.created({"from": "/DV", "to": "/Leader", "ticket": "DV-1", "at": AFTER})},
