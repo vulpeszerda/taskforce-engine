@@ -100,6 +100,7 @@ class VisibleTools(unittest.TestCase):
         for s in ("한 호출에 한 명령", "git -C X", "Read·Grep·Glob", "python3 tools/", "--text-file", "작은따옴표", "파일 경로 인자",
                   "`python3 -c`(한 줄도 막힘"):  # issue #458
             self.assertIn(s, TF_GUIDE)
+        self.assertIn(r'큰따옴표 안 `$`·`<`·`\"`도 막힌다', system_prompt("너는 DV다.", ""))  # issue #536 — 받는 글에 역슬래시까지
 
 
 class AutoMemoryOff(unittest.TestCase):
