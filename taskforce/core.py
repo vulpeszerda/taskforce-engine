@@ -3171,6 +3171,14 @@ class Engine:
             self.engine_send("@engine", self.cfg["leader"], "incident", title, body, data)
 
     # ------------------------------------------------------------------ ⑦ 하트비트의 시간 사건
+    def _waits_quota(self, mid, t, now):
+        """사용량 한도로 쉬는 모듈의 todo 티켓이고 안 풀린 블로커가 없으면 True — 쉼이 끝나면 엔진이 스스로 다시 꺼내므로
+        정기 일정의 건너뜀으로 세지 않는다(issue #547)."""
+        b = self.store.meta_get(f"backoff:{mid}")
+        return bool(b and not b.get("ended") and b["until"] > now and b.get("failure") == "quota" and t["status"] == "todo"
+                    and not self.store.db.execute("SELECT 1 FROM blockers WHERE ticket_id=? AND resolved_at IS NULL",
+                                                  (t["id"],)).fetchone())
+
     def tick_time(self, elapsed):
         """1. timer · 2. 기한·에이징 — 시간이 지나서 생기는 일만(ENGINE 3절). 생존·디스패치는 실행기가.
         바뀐 것이 있을 때만 _changed — 늘 부르면 하트비트 루프가 쉬지 않고 돈다(issue #267). 타이머 티켓은 send가 부른다."""
@@ -3186,11 +3194,13 @@ class Engine:
                     db.execute("UPDATE timers SET next_at=? WHERE module=? AND name=?",
                                (self._timer_next(dict(tm), now), tm["module"], tm["name"]))
                 open_ = self.store.db.execute(  # 같은 @timer 티켓이 아직 열려 있으면 쌓지 않는다(issue #126)
-                    "SELECT id FROM tickets WHERE from_addr='@timer' AND to_addr=? AND kind=? "
+                    "SELECT id, status FROM tickets WHERE from_addr='@timer' AND to_addr=? AND kind=? "
                     "AND status IN ('todo','doing','paused') LIMIT 1", ("/" + tm["module"], tm["name"])).fetchone()
                 skip_key = f"timer_skips:{tm['module']}:{tm['name']}"
                 if open_:
                     self.event("timer.skipped", module=tm["module"], name=tm["name"], ticket=open_["id"])
+                    if self._waits_quota(tm["module"], open_, now):
+                        continue
                     # 같은 열린 티켓 때문에 연속 2번 건너뛰면 Leader에 한 번 알린다 — 조용히 멈추지 않게(issue #532)
                     prev = self.store.meta_get(skip_key) or {}
                     n = prev.get("n", 0) + 1 if prev.get("ticket") == open_["id"] else 1

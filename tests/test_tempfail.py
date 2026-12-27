@@ -138,6 +138,47 @@ class TempFail(unittest.TestCase):
         self.clock.t += 61
         self.assertNotIn("backoff_until", {m["address"]: m for m in dashboard.board(self.e)["modules"]}["/ST"])
 
+    def timer_skips(self, failure, prepare=None):
+        """정기 티켓을 failure로 쉬게 한 뒤 쉬는 동안 일정이 세 번 돌아온 때의 (incident 수, 다시 돌리는 함수)."""
+        self.e.register(module(self.dir, "ST", ["recall"], timers=[("sweep", "30m")])[1])
+
+        def tick():
+            self.e.store.db.execute("UPDATE timers SET next_at=0")
+            self.e.tick_time(1)
+            return self.e.store.db.execute("SELECT COUNT(*) FROM tickets WHERE kind='incident'").fetchone()[0]
+        tick()
+        t = self.e.next("/ST")["id"]
+        self.run_end(TEMPFAIL, {"failure": failure, "retry_after": 3600}, ticket=t)
+        if prepare:
+            prepare(t)
+        for _ in range(3):
+            n = tick()
+        self.assertEqual(len(self.types("timer.skipped")), 3)  # 기록은 늘 남긴다
+        return n, tick
+
+    def test_timer_skips_not_counted_while_quota_backoff(self):  # issue #547
+        n, tick = self.timer_skips("quota")
+        self.assertEqual(n, 0)
+        self.clock.t += 3601  # 쉼이 끝났는데도 멈춰 있으면 연속 2번째에 알린다
+        self.assertEqual(tick(), 0)
+        self.assertEqual(tick(), 1)
+
+    def test_timer_skips_counted_for_auth_backoff(self):  # 사람이 손대야 풀린다(issue #547)
+        self.assertEqual(self.timer_skips("auth")[0], 1)
+
+    def test_timer_skips_counted_when_blocked_in_quota_backoff(self):  # 쉼이 끝나도 풀리지 않는다(issue #547)
+        def block(t):
+            b = self.e.send("/ST", "/Leader", "report", {})
+            with self.e.store.tx() as db:
+                db.execute("INSERT INTO blockers(ticket_id, blocker_id) VALUES(?,?)", (t, b))
+        self.assertEqual(self.timer_skips("quota", block)[0], 1)
+
+    def test_timer_skips_counted_when_ticket_paused_in_quota_backoff(self):  # issue #547
+        def pause(t):
+            with self.e.store.tx() as db:
+                db.execute("UPDATE tickets SET status='paused' WHERE id=?", (t,))
+        self.assertEqual(self.timer_skips("quota", pause)[0], 1)
+
     def test_tempfail_without_ticket_does_not_pause(self):
         for _ in range(4):  # 티켓을 잡기 전에 75로 끝나도 연속 실패 멈춤(D12)에 세지 않는다
             self.run_end(TEMPFAIL)
