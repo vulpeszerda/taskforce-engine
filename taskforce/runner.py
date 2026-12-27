@@ -222,7 +222,7 @@ class Runner:
             msg = "…" + msg[-(ERROR_MAX - 1):]
         return (kind[:40] if kind else None), msg
 
-    def _backoff(self, mid, summary):
+    def _backoff(self, mid, summary, failure=None):
         """75로 끝난 모듈을 쉬게 한다 — 1분 → 2분 → 4분 … 최대 tempfail_backoff_max. 요약에 retry_after(초)가 있으면 그 값.
         정상(0)으로 한 번 끝나면 처음부터 센다. 엔진 재시작에도 이어지게 meta에 둔다."""
         e = self.e
@@ -233,7 +233,7 @@ class Runner:
             secs = float(ra)
         else:
             secs = min(BACKOFF_BASE * 2 ** min(n - 1, 30), e.cfg["tempfail_backoff_max"])
-        info = {"attempt": n, "seconds": secs, "until": e.clock() + secs, "ended": False}
+        info = {"attempt": n, "seconds": secs, "until": e.clock() + secs, "ended": False, "failure": failure}
         if prev.get("gated") and not prev.get("ended") and e.clock() < prev["until"]:
             info["gated"] = prev["gated"]  # 쉬는 중에 끝난 다른 실행이 쉼을 늘림 — 같은 쉼이니 게이트를 다시 돌리지 않는다(issue #464)
         e.store.meta_set(f"backoff:{mid}", info)
@@ -325,7 +325,7 @@ class Runner:
                 db.execute("UPDATE runs SET ended_at=?, exit_code=?, status=?, summary=? WHERE id=?",
                            (e.clock(), code, "failed",
                             json.dumps(summary, ensure_ascii=False) if summary is not None else None, rid))
-                b = self._backoff(mid, summary)
+                b = self._backoff(mid, summary, failure)
                 at = _now_iso(b["until"])
                 for tid in held:
                     e.store.add_log(tid, "run_tempfail", {"run": rid, "exit_code": code, "failure": failure,
