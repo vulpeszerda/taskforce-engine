@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "required": [
+    "original",
+    "changes"
+  ],
+  "properties": {
+    "original": {
+      "type": "string",
+      "minLength": 1
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}
