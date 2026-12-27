@@ -7,6 +7,7 @@ description: "모듈 계약(받는 종류·스키마)·설치·빼기, 또는 R&
 
 승인 결과를 남긴 뒤 /DV에 보낸다(approval=승인 티켓 ID).
 계약 변경(update_contract)·빼기(uninstall)도 같다 — 승인 decision 티켓을 **먼저 `tf done`한 다음에만** ops를 보낸다(done 전이면 DV가 거절한다).
+@up으로 올리는 승인 decision에는 `data.module`과 함께 `data.approves`(`charter` · `contract` · `install` · `uninstall` 중 하나)를 넣는다 — 없으면 `tf send`가 거절한다.
 
 ## 계약·설치
 | 경우 | 누가 승인 | DV에 보낼 것 |
@@ -24,6 +25,7 @@ description: "모듈 계약(받는 종류·스키마)·설치·빼기, 또는 R&
 `tf charter <모듈>`로 등록본과 홈의 CHARTER.md를 비교한다.
 - **승인한다**: 층 규칙·바깥 R&R 안에서 그 모듈의 미션·책임을 다듬거나 좁힌다, 다른 모듈의 책임과 겹치지 않는다.
 - **@up으로 올린다**: 결정권을 넓힌다, 금지를 푼다, 다른 모듈의 책임을 가져온다, 모듈 경계(구조)를 바꾼다, **Leader 자신의 R&R**(엔진도 사람 승인을 요구한다).
+  묻기 전에 홈 CHARTER.md부터 고치고, `data.approves`=`charter`와 `data.charter`(`home_hash` 앞 12자)를 넣는다.
 - 승인하면 **이 순서를 지킨다**(순서를 건너뛰면 DV가 거절해 티켓을 다시 만들어야 한다):
   1. data.charter가 지금 홈의 sha256 앞 12자(`home_hash`)와 같은지 확인한다.
   2. **이 승인 decision 티켓을 먼저 `tf done`한다.**

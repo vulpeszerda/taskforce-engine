@@ -17,7 +17,7 @@ class Uninstall(unittest.TestCase):
     def decision(self, mid="MW", by_human=True):
         body = {"question": "모듈 빼기", "module": mid}
         if by_human:
-            t = self.e.send("/Leader", "@up", "decision", body)
+            t = self.e.send("/Leader", "@up", "decision", {**body, "approves": "uninstall"})
             self.e.done("@outer", t, "승인")
         else:
             t = self.e.send("/DV", "/Leader", "decision", body)

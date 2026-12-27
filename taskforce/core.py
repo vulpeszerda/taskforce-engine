@@ -600,11 +600,17 @@ class Engine:
         - data.charter가 있으면(받는 쪽 무관): 모듈은 하나, 값은 그 모듈 홈 CHARTER.md 전문 또는 home_hash 앞 12자 이상.
           홈이 등록본과 같으면(R&R 변경이 팩에 있음 — install·upgrade) 값이 sha256 앞 12자 이상 꼴인지만 본다.
         - @up decision에 data.charter가 없으면: data.module 중 홈 CHARTER.md가 등록본과 다른 모듈이 있을 때 거절한다.
-          R&R이 그대로인 모듈(계약·설치·삭제 승인)은 data.charter 없이 그대로 보낸다."""
+          R&R이 그대로인 모듈(계약·설치·삭제 승인)은 data.charter 없이 그대로 보낸다.
+        - data.module이 있는 @up decision은 무엇을 승인받는지 data.approves로 밝힌다. "charter"면 홈이 등록본과 같아도
+          data.charter가 있어야 한다 — 홈을 고치기 전에 R&R 변경을 먼저 묻는 틈을 막는다(issue #409)."""
         data = data if isinstance(data, dict) else {}
         got, want = data.get("module"), data.get("charter")
         mods = [m.strip() for m in got.split(",")] if isinstance(got, str) else got if isinstance(got, list) else []
         mods = [mid for mid in (str(m).strip().lstrip("/") for m in mods) if mid]
+        if up and mods and data.get("approves") not in ("charter", "contract", "install", "uninstall"):
+            raise TFError("data.module이 있는 @up decision은 무엇을 승인받는지 data.approves에 밝혀야 해요 — "
+                          "charter(R&R 변경) · contract(계약 변경) · install(설치·코드 갱신) · uninstall(빼기) 중 하나. "
+                          "모듈 등록에 쓸 승인이 아니면 data.module을 빼세요")
         if want is not None:
             if not isinstance(want, str) or not want.strip() or len(mods) != 1:
                 raise TFError("R&R 승인은 모듈마다 decision 하나예요 — data.module에 모듈 하나, data.charter에 "
@@ -632,6 +638,9 @@ class Engine:
             if home and home != (self.store.meta_get(f"charter:{mid}") or {}).get("text", ""):
                 raise TFError(f"{mid}의 홈 CHARTER.md가 등록본과 달라요 — R&R 변경 승인이면 data.charter"
                               f"(tf charter {mid}의 home_hash 앞 12자, 지금 {self._hash(home)[:12]})를 넣어 보내세요")
+        if mods and data["approves"] == "charter":
+            raise TFError(f"R&R 변경 승인(data.approves=charter)에는 data.charter가 있어야 해요 — 먼저 홈 CHARTER.md를 "
+                          f"고치고 tf charter {mods[0]}의 home_hash(팩이면 --pack의 pack_hash) 앞 12자를 넣어 보내세요")
 
     def _check_charter_approval(self, approval, mid, text):
         """R&R 변경 승인: 그 층 Leader가 done 한 decision(data.module, data.charter). Leader 자신의 R&R은 사람 승인.

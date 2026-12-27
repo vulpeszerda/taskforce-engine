@@ -82,6 +82,8 @@ every     = "1d"                   # 또는 cron = "0 9 * * MON"
     결과의 `relaxed`는 형식 변경 중 필수 칸만 뺀(`required` 목록만 줄고 다른 것은 그대로) 종류 — 받던 데이터를 모두 계속 받는 완화다. 엔진이 차이와 승인 티켓(done 된 decision, `data.module`)을 기계적으로 확인한다. `id`는 바꿀 수 없다(새 모듈로 설치).
 - **승인 티켓 조건**(`--approval`, issue #133): 모든 명령에 공통으로 ① `kind` = `decision` ② `status` = `done` ③ `data.module`에 대상 모듈이 들어 있음(모듈 하나, 쉼표 목록 `"AU, LN"` 또는 배열 — 여러 모듈을 한 티켓으로 승인할 수 있다, issue #163).
   ④ 누가 답해야 하는지는 명령·변경마다 다르다. 사람 승인 = `@up`으로 올라가 사람이 done 한 decision. Leader 승인 = 그 층 Leader가 받아 done 한 decision(사람 승인도 된다). report나 Leader가 done 한 decision은 사람 승인이 아니다.
+  - **`data.approves`**(issue #409): `data.module`이 있는 `@up` decision은 무엇을 승인받는지 밝힌다 — `charter`(R&R 변경) · `contract`(계약 변경) · `install`(설치·코드 갱신) · `uninstall`(빼기) 중 하나. 없거나 다른 값이면 보낼 때 거절한다.
+    `charter`면 홈 `CHARTER.md`가 등록본과 같아도 `data.charter`가 있어야 한다. 모듈 등록에 쓸 승인이 아니면 `data.module`을 뺀다. `@up`이 아닌 decision에는 요구하지 않는다.
 
   | 명령 | 필요한 승인 |
   |---|---|
@@ -141,6 +143,7 @@ flowchart TD
   `data.charter` = 승인한 `CHARTER.md` 전문 또는 sha256 앞 12자 이상 — 엔진이 반영할 내용과 같은지 확인한다(승인한 것과 다른 내용이 들어가지 않게).
   **Leader 자신의 R&R은 사람 승인**(`@up`). `@up` decision의 `data.module` 중 홈 `CHARTER.md`가 등록본과 다른 모듈이 있으면
   `data.charter` 없이는 보낼 때 거절한다 — 사람이 승인한 뒤에야 반영에서 거절되지 않게(issue #377).
+  `data.approves` = `charter`인 `@up` decision은 홈을 아직 안 고쳤어도 `data.charter` 없이는 거절한다(issue #409) — 먼저 홈을 고치고 묻는다.
   `data.charter`가 있는 decision은 받는 쪽과 무관하게 보낼 때 본다(issue #405): `data.module`은 모듈 하나(R&R 승인은 모듈마다 decision 하나),
   값은 그 모듈 홈 `CHARTER.md` 전문 또는 `home_hash` 앞 12자 이상. 홈이 등록본과 같으면(팩 승인 — install·upgrade) sha256 앞 12자 이상 꼴인지만 본다. 반영은 등록 담당이 `update_charter`로, 그러면 엔진이 `module.charter_updated`(누가·승인 티켓·sha256·첫 줄 요약)를 남긴다.
   **Leader는 이 사건을 사람에게 가는 보고(매일 보고 또는 `@up` report)에 반드시 넣는다.**

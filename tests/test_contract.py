@@ -32,7 +32,7 @@ class Contract(unittest.TestCase):
 
     def _decision(self, decided_by_human, mid="ST"):
         if decided_by_human:
-            t = self.e.send("/Leader", "@up", "decision", {"question": "계약 변경", "module": mid})
+            t = self.e.send("/Leader", "@up", "decision", {"question": "계약 변경", "module": mid, "approves": "contract"})
             self.e.done("@outer", t, "승인")
         else:
             frm = "/" + mid if isinstance(mid, str) and "," not in mid else "/Leader"
