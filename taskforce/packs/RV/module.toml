@@ -1,0 +1,18 @@
+interface = "taskforce/1"
+id = "RV"
+version = "0.1.0"
+prefix = "RV"  # 티켓 번호 접두어(RV-12) — 내부 항목, 바꾸면 새 티켓부터
+summary = "검수 — 바꾼 결과를 원래 요구사항과 대조해 합격·불합격을 판정한다"
+
+[run]
+command = ["python3", "-m", "taskforce.sdk.agent_module"]
+mode = "oneshot"
+timeout = "30m"
+
+[[accepts]]
+kind = "review"
+schema = "schemas/review.json"
+
+[[accepts]]
+kind = "improve"
+schema = "schemas/improve.json"

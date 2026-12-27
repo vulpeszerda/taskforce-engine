@@ -40,7 +40,7 @@ echo "$PATH" > path.txt
 class BundledPacks(unittest.TestCase):
     def test_install_by_name(self):
         d, e = project()
-        self.assertEqual(sorted(Engine.bundled_packs()), ["AR", "AU", "DV", "LN", "Leader", "ST"])
+        self.assertEqual(sorted(Engine.bundled_packs()), ["AR", "AU", "DV", "LN", "Leader", "RV", "ST"])
         e.install("Leader")
         home = os.path.join(d, ".taskforce", "homes", "Leader")
         self.assertTrue(os.path.isfile(os.path.join(home, "MODULE.md")))

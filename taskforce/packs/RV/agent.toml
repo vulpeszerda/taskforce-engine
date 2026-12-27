@@ -1,0 +1,5 @@
+# 검수는 읽기만 한다 — GitHub도 보는 명령만 연다(issue #339). Write·Edit은 자기 홈의 노트·작업 파일용
+allowed_tools = [
+  "Bash(tf:*)", "Bash(gh issue view:*)", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh pr checks:*)",
+  "Read", "Write", "Edit", "Glob", "Grep",
+]
