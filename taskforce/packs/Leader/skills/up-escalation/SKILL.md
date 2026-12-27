@@ -22,8 +22,9 @@ tf send @up relay --title "<인스턴스>에 <무엇>을 넘겨 주세요" --bod
 ## 보내는 법
 ```
 tf send @up decision --title "<정할 것 한 문장>" --body-file <본문> \
-  --data '{"question":…,"recommendation":…,"reasons":…,"module":…}' --blocks <이 티켓>
+  --data '{"question":…,"recommendation":…,"reasons":…}' --blocks <이 티켓>
 ```
+- 모듈의 R&R·계약·설치·빼기 승인이면 data에 `module`과 `approves`도 넣는다(스킬 contract-charter-approval). 그 밖의 결정에는 `module`을 넣지 않는다.
 - 보내고 이 실행을 끝낸다. 답이 오면 이 티켓이 다시 오고 log에 결과가 있다 — 그 결과로 done.
 - body는 배경 → 질문 → 선택지(각각 무엇이 달라지나) → 추천과 근거 순서, data의 값은 한 줄씩 짧게.
 - HTML 보고서·공유 링크는 층 규칙의 "사람(@up)에게 가는 보고 형식"을 따른다.

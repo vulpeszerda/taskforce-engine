@@ -51,7 +51,7 @@ class Base(unittest.TestCase):
         if charter is not None:
             body["charter"] = charter
         if by_human:
-            t = self.e.send("/Leader", "@up", "decision", body)
+            t = self.e.send("/Leader", "@up", "decision", {**body, "approves": "charter"})
             self.e.done("@outer", t, "승인")
         else:
             t = self.e.send("/" + mid, "/Leader", "decision", body)
@@ -175,17 +175,33 @@ class Guard(Base):
     def test_up_decision_needs_charter_when_home_differs(self):
         """@up decision의 data.module 중 홈 R&R이 등록본과 다르면 data.charter 없이는 보낼 때 거절한다(issue #377).
         R&R이 그대로인 모듈(계약·삭제 승인)과 @up이 아닌 decision은 그대로 보낸다."""
-        self.e.send("/Leader", "@up", "decision", {"question": "삭제", "module": "ST"})
+        self.e.send("/Leader", "@up", "decision", {"question": "삭제", "module": "ST", "approves": "uninstall"})
         new = "미션: 층을 이끈다."
         write(self.e.home("Leader"), "CHARTER.md", new)
         for mod in ("Leader", "/Leader", "ST, Leader", ["ST", "Leader"]):
-            with self.assertRaisesRegex(TFError, "data.charter.*" + h12(new)):
-                self.e.send("/Leader", "@up", "decision", {"question": "R&R 변경", "module": mod})
+            for approves in ("charter", "contract"):
+                with self.assertRaisesRegex(TFError, "data.charter.*" + h12(new)):
+                    self.e.send("/Leader", "@up", "decision",
+                                {"question": "R&R 변경", "module": mod, "approves": approves})
         self.assertEqual(self.events("ticket.rejected")[-1]["to"], "@up")
-        self.e.send("/Leader", "@up", "decision", {"question": "R&R 변경", "module": "Leader", "charter": h12(new)})
+        self.e.send("/Leader", "@up", "decision",
+                    {"question": "R&R 변경", "module": "Leader", "approves": "charter", "charter": h12(new)})
         self.e.send("/Leader", "@up", "decision", {"question": "질문"})
         write(self.home, "CHARTER.md", "미션: 무엇이든 한다.")
         self.e.send("/ST", "/Leader", "decision", {"question": "R&R 변경", "module": "ST"})
+
+    def test_up_decision_says_what_it_approves(self):
+        """홈을 고치기 전에 R&R 변경을 묻는 @up decision도 data.charter 없이는 거절한다 — data.module이 있으면
+        data.approves로 무엇을 승인받는지 밝힌다(issue #409)."""
+        with self.assertRaisesRegex(TFError, "먼저 홈 CHARTER.md를 고치고 tf charter Leader의 home_hash"):
+            self.e.send("/Leader", "@up", "decision",
+                        {"question": "R&R 변경", "module": "/Leader", "approves": "charter"})
+        for extra in ({}, {"approves": "R&R"}, {"approves": ["charter"]}, {"charter": h12("새 R&R")}):
+            with self.assertRaisesRegex(TFError, "data.approves"):
+                self.e.send("/Leader", "@up", "decision", {"question": "Q", "module": "ST", **extra})
+        for approves, mod in (("contract", "ST, DV"), ("install", "New"), ("uninstall", ["ST"])):
+            self.e.send("/Leader", "@up", "decision", {"question": "Q", "module": mod, "approves": approves})
+        self.e.send("/ST", "/Leader", "decision", {"question": "계약 변경", "module": "ST"})
 
     def test_any_decision_checks_charter_value(self):
         """data.charter가 있으면 받는 쪽과 무관하게 보낼 때 본다 — 모듈 하나, 값은 홈 해시(issue #405)."""
@@ -193,11 +209,12 @@ class Guard(Base):
         write(self.home, "CHARTER.md", new)
         for frm, to in (("/ST", "/Leader"), ("/Leader", "@up")):
             with self.assertRaisesRegex(TFError, "홈 CHARTER.md와 달라요.*" + h12(new)):
-                self.e.send(frm, to, "decision", {"question": "R&R", "module": "ST", "charter": "growth-check(매주)"})
-        with self.assertRaisesRegex(TFError, "모듈마다 decision 하나"):
-            self.e.send("/Leader", "@up", "decision", {"question": "R&R", "module": "ST, Leader", "charter": h12(new)})
-        with self.assertRaisesRegex(TFError, "모듈마다 decision 하나"):
-            self.e.send("/Leader", "@up", "decision", {"question": "R&R", "module": "ST", "charter": {"ST": h12(new)}})
+                self.e.send(frm, to, "decision", {"question": "R&R", "module": "ST", "approves": "charter",
+                                                  "charter": "growth-check(매주)"})
+        for mod, charter in (("ST, Leader", h12(new)), ("ST", {"ST": h12(new)})):
+            with self.assertRaisesRegex(TFError, "모듈마다 decision 하나"):
+                self.e.send("/Leader", "@up", "decision",
+                            {"question": "R&R", "module": mod, "approves": "charter", "charter": charter})
         with self.assertRaisesRegex(TFError, "sha256 앞 12자"):  # 홈이 등록본과 같은 모듈(팩 승인)은 해시 꼴만
             self.e.send("/DV", "/Leader", "decision", {"question": "R&R", "module": "DV", "charter": "새 문구"})
         self.e.send("/ST", "/Leader", "decision", {"question": "R&R", "module": "ST", "charter": h12(new)})
