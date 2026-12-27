@@ -2453,6 +2453,7 @@ class Engine:
                 for h in atts:
                     db.execute("INSERT OR IGNORE INTO ticket_attachments(ticket_id,hash) VALUES(?,?)", (w, h))
                 self._close(db, wt, "done", f"{t['id']} 결과:\n{result or ''}", "@engine")
+                self._notify_closed_waiter(db, w, t, status, result, atts, auto=True)
         if status in ("dropped", "cancelled"):
             # 앞 단계가 끝나지 못했으니 --after로 건 뒤 티켓은 돌리지 않는다 — 취소가 그 티켓을 기다리던
             # 보낸 쪽 티켓을 깨운다(뒤 티켓의 뒤 티켓도 차례로 취소, issue #281)
@@ -2471,21 +2472,28 @@ class Engine:
                                      + (f"(대체: {superseded_by})" if superseded_by else ""))
                     self.event("ticket.changed", ticket=rt["id"], by="@engine", fields={"premise_changed": t["id"]})
 
-    def _notify_closed_waiter(self, db, w, r, status, result, atts):
-        """기다리던 티켓 w가 이미 닫혀 있으면 R의 결과를 받을 곳이 없다 — w의 주인 모듈에 알림(fyi) 티켓을
-        하나 보낸다(issue #514). "회신 티켓이 따로 없다"(INTERFACE 3-1)의 유일한 예외다. w와 같은 종류·data로,
+    def _notify_closed_waiter(self, db, w, r, status, result, atts, auto=False):
+        """기다리던 티켓 w가 이미 닫혀 있거나(issue #514) 방금 R의 결과로 자동으로 닫혔으면(auto, issue #537)
+        R의 결과를 읽을 실행이 없다 — w의 주인 모듈에 알림(fyi) 티켓을 하나 보낸다. "회신 티켓이 따로 없다"(INTERFACE 3-1)의 유일한 예외다. w와 같은 종류·data로,
         log에 blocker_resolved를 실어 모듈이 블로커가 풀려 다시 온 티켓처럼 읽게 한다([gates]도 건너뛴다)."""
         wt = self.store.ticket(w)
         owner = self._owner(wt)
         if wt["status"] not in TERMINAL or not self._mod(owner):
             return
-        body = (f"`{w}`({wt['status']})가 기다리던 블로커 `{r['id']}`가 뒤늦게 끝났어요({status}). "
-                f"`{w}`는 이미 닫혀 있어 결과를 받을 곳이 없어 엔진이 이 알림으로 보내요(issue #514).\n\n"
+        if auto:
+            title = f"{w}가 블로커 {r['id']} 결과로 자동으로 닫힘"
+            why = (f"`{w}`가 기다리던 블로커 `{r['id']}`가 끝나, 엔진이 깨우지 않고 그 결과로 `{w}`를 닫았어요"
+                   "(close-on-done). 결과에 남은 판정·할 일을 놓치지 않게 이 알림으로 보내요(issue #537).")
+        else:
+            title = f"닫힌 {w}로 결과가 돌아옴 — 블로커 {r['id']} {status}"
+            why = (f"`{w}`({wt['status']})가 기다리던 블로커 `{r['id']}`가 뒤늦게 끝났어요({status}). "
+                   f"`{w}`는 이미 닫혀 있어 결과를 받을 곳이 없어 엔진이 이 알림으로 보내요(issue #514).")
+        body = (f"{why}\n\n"
                 f"- 닫힌 티켓: `{w}` — {wt['title'] or ''}\n- 블로커: `{r['id']}` — {r['title'] or ''}\n\n"
                 f"## {r['id']} 결과\n{result or '(비어 있음)'}\n\n"
                 "결과에 이어서 할 일이 있으면 처리하고, 없으면 그대로 done 하세요.")
         tid = self.send("@engine", owner, wt["kind"], body, refs=[w, r["id"]], attachments=atts,
-                        title=f"닫힌 {w}로 결과가 돌아옴 — 블로커 {r['id']} {status}"[:80],
+                        title=title[:80],
                         data=json.loads(wt["data"] or "{}"), _trusted=True, fyi=True)
         self.store.add_log(tid, "blocker_resolved", {"blocker": r["id"], "outcome": status, "result": result,
                                                      "attachments": atts, "closed_waiter": w})

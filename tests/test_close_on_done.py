@@ -25,11 +25,43 @@ class CloseOnDone(unittest.TestCase):
         self.assertIn(ref, [x["hash"] for x in t["attachments"]])
         self.assertIsNone(self.e.next("/Leader"))  # 깨우지 않는다
 
+    def _notices(self, to="/Leader"):
+        return [self.e.store.ticket_full(r["id"]) for r in self.e.store.db.execute(
+            "SELECT id FROM tickets WHERE to_addr=? AND from_addr='@engine'", (to,)).fetchall()]
+
+    def test_auto_close_sends_one_notice_without_waking(self):  # issue #537 — 결과 속 판정 부탁이 묻히지 않게
+        r = self.e.send("/Leader", "/DV", "build", {}, blocks=self.a, close_on_done=True)
+        self.e.take("/DV", r)
+        ref = self.e.attach_put("/DV", b"shot")
+        self.e.done("/DV", r, "PR 닫기 판정은 Leader가 정한다", attachments=[ref])
+        self.assertEqual(self.e.store.ticket(self.a)["status"], "done")
+        rows = self._notices()
+        self.assertEqual(len(rows), 1)
+        n = rows[0]
+        self.assertEqual((n["kind"], n["status"], n["fyi"]), ("directive", "todo", 1))
+        self.assertEqual(n["data"], {"text": "고쳐 줘"})
+        self.assertEqual(sorted(n["refs"]), sorted([self.a, r]))
+        self.assertIn("자동으로 닫힘", n["title"])
+        self.assertIn("PR 닫기 판정은 Leader가 정한다", n["body"])
+        self.assertIn(ref, [x["hash"] for x in n["attachments"]])
+        log = [l for l in n["log"] if l["type"] == "blocker_resolved"]
+        self.assertEqual((log[0]["data"]["blocker"], log[0]["data"]["closed_waiter"]), (r, self.a))
+        self.assertIsNone(self.e.next("/Leader"))  # 알림만으로는 깨우지 않는다
+
+    def test_chained_auto_close_notifies_each_owner_once(self):  # issue #537 — 닫힌 요청마다 하나씩
+        r = self.e.send("/Leader", "/DV", "build", {}, blocks=self.a, close_on_done=True)
+        self.e.take("/DV", r)
+        s = self.e.send("/DV", "/ST", "recall", {}, blocks=r, close_on_done=True)
+        self.e.take("/ST", s); self.e.done("/ST", s, "찾았다")
+        self.assertEqual(self.e.store.ticket(self.a)["status"], "done")
+        self.assertEqual((len(self._notices("/DV")), len(self._notices("/Leader"))), (1, 1))
+
     def test_dropped_wakes(self):
         r = self.e.send("/Leader", "/DV", "build", {}, blocks=self.a, close_on_done=True)
         self.e.take("/DV", r); self.e.drop("/DV", r, "못 함")
         self.assertEqual(self.e.store.ticket(self.a)["status"], "todo")
         self.assertEqual(self.e.next("/Leader")["id"], self.a)
+        self.assertEqual(self._notices(), [])
 
     def test_other_blocker_left_wakes_later(self):
         r = self.e.send("/Leader", "/DV", "build", {}, blocks=self.a, close_on_done=True)
