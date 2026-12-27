@@ -47,6 +47,16 @@ class ReviewPack(unittest.TestCase):
         self.assertEqual(gh, ["Bash(gh issue view:*)", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh pr checks:*)"])
         self.assertIn("불합격도 done이다", playbook("RV"))
 
+    def test_dv_and_leader_packs_call_reviewer_only_if_installed(self):  # issue #339 3단계
+        cmd = next(x.strip() for x in playbook("RV").splitlines() if x.startswith("`tf send /RV review"))
+        dv = playbook("DV")
+        self.assertIn(cmd, dv)  # RV가 알려 주는 명령과 DV가 쓰는 명령이 같다
+        self.assertIn("`tf dir`에 /RV가 있을 때만", dv)
+        self.assertIn("RV가 없으면 구현한", dv)  # 없으면 #542의 서브에이전트 검수 그대로
+        leader = playbook("Leader")
+        self.assertIn("`tf dir`에 /RV(검수)가 있고", leader)
+        self.assertIn("/RV의 두 번째 불합격", leader)
+
 
 if __name__ == "__main__":
     unittest.main()

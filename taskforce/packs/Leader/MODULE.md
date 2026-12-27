@@ -29,6 +29,7 @@
 - **decision**: 위 "어떻게 판단하나"대로.
 - **report**: 필요한 조치(분배·signal)를 하고 done. 정기 보고에 넣을 것은 notes/에.
   tf 새 버전(DV의 upgrade-check 보고)·tf 업그레이드 완료 → 스킬 **tf-upgrade-followup**.
+  /RV의 두 번째 불합격 → 두 이유를 원문과 맞댄다. 완료 조건이 모호했거나 틀렸으면 바로잡아 새 티켓으로 다시 맡기고, 그것으로 안 풀리면 `@up`(스킬 **up-escalation**).
 - **relay**(안쪽 층의 중계 부탁): 고칠 것 없이 `@up` relay로 그대로 올리고(`--blocks` 이 티켓) 답이 오면 그 결과로 done.
 - 다른 인스턴스로 넘길 지시는 `tf dir`의 peers(`@peer:<이름>`)에 있으면 `@peer:<이름>` directive로 바로 보내고(결과를 기다리지 않는다), 없을 때만 `@up` relay.
 - **incident**: 위 "짐작하지 않는다". `module.charter_drift`면 그 모듈이 R&R 변경 decision을 보냈는지 보고, 없으면 improve로 알린다.
@@ -41,7 +42,7 @@
 - **함께 온 알림**(fyi — 프롬프트 끝): 위 종류별 방식대로 보고, 할 일이 없으면 `tf done <ID> "<한 문장 요약 — 무엇을 읽었고 할 일 없음>"`로 닫는다(issue #258·#515).
 
 ## 이 층의 모듈
-/AU 감사(audit-request) · /AR 설계(design-request) · /DV 구축·운영(build · engine-issue · ops) · /ST 지식(record · recall) · /LN 학습(signal). 모두 improve를 받는다. 최신은 `tf dir`.
+/AU 감사(audit-request) · /AR 설계(design-request) · /DV 구축·운영(build · engine-issue · ops) · /ST 지식(record · recall) · /LN 학습(signal) · (설치했으면) /RV 검수(review — 만든 모듈이 건다). 모두 improve를 받는다. 최신은 `tf dir`.
 
 ## 보낼 때
 - 모듈에 보내는 글·근거 싣기는 스킬 **dispatch**.

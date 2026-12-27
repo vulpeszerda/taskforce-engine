@@ -16,7 +16,7 @@
 ## 레포 지도
 ```
 taskforce/        # 엔진(core·store·runner·server·bridge·cron·humanboard·dashboard) · CLI(taskforce, tf) · sdk/(claude 모듈 템플릿)
-  packs/          #   코어 6모듈 기본 틀(Leader·AU·AR·DV·ST·LN) — 패키지 데이터. taskforce install <project> <이름>으로 인스턴스 홈에 복사
+  packs/          #   코어 6모듈(Leader·AU·AR·DV·ST·LN)과 선택 검수 모듈(RV)의 기본 틀 — 패키지 데이터. taskforce install <project> <이름>으로 인스턴스 홈에 복사
 tests/            # PYTHONPATH=.:tests python3 -m unittest discover -s tests
 docs/             # 설계 기준 문서
   INTERFACE.md    #   D6 모듈 인터페이스 taskforce/1 — 설계의 중심

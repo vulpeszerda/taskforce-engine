@@ -98,8 +98,8 @@
   .c-aud{border-top-color:var(--aud)} .c-imp{border-top-color:var(--imp)} .c-mem{border-top-color:var(--mem)}
 </style></head><body><div class="wrap">
 <header><span class="tag">D3</span><span class="tag">확정</span><span class="tag">T-0084 채택</span><span class="tag">2026-10-27</span>
-<h1>코어 모듈 명세 — 6개 모듈의 경계</h1>
-<p>층 0의 코어 모듈 <b>Leader · AU · AR · DV · ST · LN</b>을 인터페이스 <code>taskforce/1</code> 위에서 정의해요. 여기서 정하는 건 경계뿐이에요 — 받는 종류(매니페스트), 내보내는 티켓, 결정권, 금지. 안을 어떻게 만들지는 각 모듈의 몫이에요. 원문은 <code>docs/MODULES.md</code>예요.</p></header>
+<h1>코어 모듈 명세 — 코어 6개와 선택 1개의 경계</h1>
+<p>층 0의 코어 모듈 <b>Leader · AU · AR · DV · ST · LN</b>과, 원할 때만 설치하는 검수 모듈 <b>RV</b>(원문 6-1절)를 인터페이스 <code>taskforce/1</code> 위에서 정의해요. 여기서 정하는 건 경계뿐이에요 — 받는 종류(매니페스트), 내보내는 티켓, 결정권, 금지. 안을 어떻게 만들지는 각 모듈의 몫이에요. 원문은 <code>docs/MODULES.md</code>예요.</p></header>
 <section><h2>1. 모듈 사이 흐름</h2><p class="lead">사람과 이야기하는 건 Leader뿐이고(Leader에 관한 감사만 AU 직통), 모든 제안은 Leader로 모여요. 화살표 이름은 받는 쪽이 선언한 종류예요.</p><svg viewBox="0 0 1000 480" role="img" aria-label="코어 모듈 사이 티켓 흐름">
 <defs><marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker>
 <marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--aud)"/></marker></defs>
@@ -180,7 +180,8 @@
 <tr><td><code>design-request</code></td><td>AR</td><td>누구든</td></tr>
 <tr><td><code>build</code> · <code>engine-issue</code> · <code>ops</code></td><td>DV</td><td>Leader</td></tr>
 <tr><td><code>record</code> · <code>recall</code></td><td>ST</td><td>누구든</td></tr>
-<tr><td><code>signal</code></td><td>LN</td><td>Leader</td></tr></table>
+<tr><td><code>signal</code></td><td>LN</td><td>Leader</td></tr>
+<tr><td><code>review</code></td><td>RV(선택)</td><td>DV</td></tr></table>
 <p class="fn">정하지 않은 것: 종류별 body 스키마(D4) · 정기 일정 기본값(D12) · 각 모듈의 안쪽 구성(구현 때 각 모듈이).</p></section>
 <section><h2>5. 결정</h2><table class="q"><tr><th>티켓</th><th>결정</th><th>추천</th></tr>
 <tr><td>T-0084</td><td>D3 코어 모듈 명세 초안 승인 — 공통 규약 · 엔진은 issue 등록만 · 새 모듈 4단계 · 완료 기준 ④ 읽기 (T-0082 대체)</td><td><span class="rec">채택</span></td></tr></table></section>
