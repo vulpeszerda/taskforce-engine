@@ -1216,7 +1216,9 @@ class Engine:
                        if os.path.isdir(os.path.join(m["root"], ".git")) else ""))
             tid = self.engine_send("@engine", self.cfg["leader"], "incident", title, body,
                                    {"module": mid, "reason": title, "kind": "pack_settings",
-                                    "files": [f["file"] for f in files]})
+                                    "files": [f["file"] for f in files]},
+                                   # 설정·계약이 없으면 서두를 일이 아니다 — 따로 깨우지 않는다(issue #554)
+                                   fyi=not any(f["file"].split("/")[0] in self.PACK_FILES_SKIP for f in files))
             with self.store.tx():
                 self.store.meta_set(f"pack_settings:sent:{mid}", key + [tid])
             sent.append(tid)
@@ -2351,12 +2353,20 @@ class Engine:
         """next + take를 한 번에(issue #52) — 같은 모듈의 실행 여럿이 동시에 불러도 한 티켓은 한 실행만 쥔다.
         꺼낼 것이 없으면 None."""
         with self.lock:
-            while (t := self.next(actor)) and self._pack_settings_settled(t):
-                with self.store.tx() as db:  # 실행 직전에 홈이 이미 새 팩과 같다 — claude 없이 닫는다(issue #406)
-                    self._close(db, t, "done", "홈이 이미 새 팩과 같아요 — 꺼내기 직전에 엔진이 확인하고 닫았어요"
-                                f"({', '.join(self._ticket_data(t)['files'])})", "@engine")
-                self._changed()
+            while (t := self.next(actor)) and self._close_if_settled(t):
+                pass
             return self.take(actor, t["id"], run_id=run_id) if t else None
+
+    def _close_if_settled(self, t):
+        """실행 직전에 홈이 이미 새 팩과 같은 팩 차이 incident면 claude 없이 닫고 True(issue #406) —
+        claim과 claim_fyi가 같이 쓴다(issue #554)."""
+        if not self._pack_settings_settled(t):
+            return False
+        with self.store.tx() as db:
+            self._close(db, t, "done", "홈이 이미 새 팩과 같아요 — 꺼내기 직전에 엔진이 확인하고 닫았어요"
+                        f"({', '.join(self._ticket_data(t)['files'])})", "@engine")
+        self._changed()
+        return True
 
     @staticmethod
     def _ticket_data(t):
@@ -2858,7 +2868,8 @@ class Engine:
                 "SELECT t.id FROM tickets t WHERE t.to_addr=? AND t.status='todo' AND t.fyi=1 AND "
                 "(t.wake_once=1 OR NOT EXISTS (SELECT 1 FROM blockers b WHERE b.ticket_id=t.id AND b.resolved_at IS NULL)) "
                 "ORDER BY t.created_at, t.id", (actor,))]
-            return [self.take(actor, tid, run_id=run_id) for tid in ids]
+            return [self.take(actor, tid, run_id=run_id) for tid in ids
+                    if not self._close_if_settled(self.store.ticket_full(tid))]
 
     def _check_observer(self, actor):
         """관찰 기록(observe·flow_stats·usage_report)을 읽을 수 있는 주소 — Leader·AU·AR(설계 근거로 읽기만, issue #396)·사람."""

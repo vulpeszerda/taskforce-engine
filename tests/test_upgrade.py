@@ -239,11 +239,11 @@ class Upgrade(unittest.TestCase):
         self.e.install("Leader")
         self.e.install("DV")
         root = self.e.store.module("DV")["root"]
-        for name in ("agent.toml", "MODULE.md"):
+        for name in ("agent.toml", "module.toml"):
             with open(os.path.join(root, name), "a", encoding="utf-8") as f:
                 f.write("\n# 홈만 고침\n")
         sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "agent.toml", "patch": "+a"}]})
-        sent2, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "MODULE.md", "patch": "+b"}]})
+        sent2, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "module.toml", "patch": "+b"}]})
         # 이행 티켓이 먼저 홈을 고쳐 둠 — agent.toml만 새 팩과 같아짐
         shutil.copy(os.path.join(self.e.PACKS_DIR, "DV", "agent.toml"), os.path.join(root, "agent.toml"))
         t = self.e.claim("/Leader")
@@ -251,6 +251,36 @@ class Upgrade(unittest.TestCase):
         closed = self.e.store.ticket(sent[0])
         self.assertEqual(closed["status"], "done")
         self.assertIn("agent.toml", closed["result"])
+
+    def test_pack_file_ticket_wakes_only_for_settings_or_contract(self):  # issue #554
+        self.e.install("Leader")
+        self.e.install("DV")
+        root = self.e.store.module("DV")["root"]
+        os.makedirs(os.path.join(root, "schemas"), exist_ok=True)
+        for name in ("agent.toml", "module.toml", "MODULE.md", "RULES.md", "schemas/build.json"):
+            with open(os.path.join(root, name), "a", encoding="utf-8") as f:
+                f.write("\n# 홈만 고침\n")
+        for files, fyi in ((["MODULE.md", "RULES.md"], 1), (["MODULE.md", "agent.toml"], 0), (["module.toml"], 0),
+                           (["MODULE.md", "schemas/build.json"], 0)):
+            sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": f, "patch": "+a"} for f in files]})
+            t = self.e.store.ticket(sent[0])
+            self.assertEqual((json.loads(t["data"])["files"], t["fyi"]), (files, fyi))
+
+    def test_pack_file_fyi_closed_at_claim_fyi_if_home_caught_up(self):  # issue #554 — 알림으로 가도 #406 확인을 거친다
+        self.e.install("Leader")
+        self.e.install("DV")
+        root = self.e.store.module("DV")["root"]
+        for name in ("MODULE.md", "RULES.md"):
+            with open(os.path.join(root, name), "a", encoding="utf-8") as f:
+                f.write("\n홈만 고침\n")
+        sent, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "MODULE.md", "patch": "+a"}]})
+        sent2, _ = self.e._pack_settings_tickets(OLD, NEW, {"DV": [{"file": "RULES.md", "patch": "+b"}]})
+        self.assertIsNone(self.e.claim("/Leader"))  # 알림만으로는 깨우지 않는다
+        shutil.copy(os.path.join(self.e.PACKS_DIR, "DV", "MODULE.md"), os.path.join(root, "MODULE.md"))
+        self.assertEqual([t["id"] for t in self.e.claim_fyi("/Leader")], sent2)  # 아직 다른 것만 넘긴다
+        closed = self.e.store.ticket(sent[0])
+        self.assertEqual(closed["status"], "done")
+        self.assertIn("MODULE.md", closed["result"])
 
     def test_already_applied_three_way(self):  # issue #399
         self.assertTrue(upgrade.already_applied("h\na\nB\n", "a\nb\n", "a\nB\n"))
