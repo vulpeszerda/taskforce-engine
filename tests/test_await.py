@@ -1,6 +1,6 @@
 """tf await(issue #330) — 긴 비LLM 명령을 내장 스크립트 워커 @await에게 맡기고 티켓은 블로커로 쉰다.
 끝나면 결과(--then·exit·queued_s·run_s·log_tail)로 깨우고, 그룹마다 층 [await.groups] 동시 수를 지키고,
-엔진 재시작은 기다리지 않으며(lost → todo로 다시), 스크립트 모듈 템플릿은 아는 op만 처리한다."""
+엔진 재시작은 기다리지 않으며(lost → todo로 다시, 자동 업그레이드만 30분까지 기다림), 스크립트 모듈 템플릿은 아는 op만 처리한다."""
 import json
 import os
 import sys
@@ -192,6 +192,46 @@ class Restart(Base):
             self.assertTrue(_wait(lambda: open(count).read().count("run") == 2))
         finally:
             r2.shutdown(grace=0.5)
+
+    def running_await(self):
+        """go 파일이 생길 때까지 도는 await 하나와, 테스트가 옮기는 시계."""
+        now = [time.time()]
+        self.e.clock = lambda: now[0]
+        aw = self.e.await_("/A", self.doing(), ["sh", "-c", "while [ ! -f go ]; do sleep 0.05; done"], timeout="5h")
+        self.r.dispatch()
+        self.assertEqual(self.r.oneshot_running(), 0)  # 예약이 없으면 세지 않는다
+        return aw, now
+
+    def test_auto_upgrade_waits_until_await_ends(self):
+        # issue #553 — 30분 안에 끝나면 끊지 않고, 끝나는 대로 다시 뜬다
+        aw, now = self.running_await()
+        self.e.request_restart("@engine", "tf a → b")
+        self.assertEqual(self.r.oneshot_running(), 1)
+        now[0] += self.e.RESTART_HOLD_AFTER - 60
+        self.assertEqual(self.r.oneshot_running(), 1)
+        self.assertFalse(self.e.restart_holding())  # 그동안 새 실행은 계속 시작한다
+        open(os.path.join(self.home, "go"), "w").close()
+        self.assertEqual(self.finish(aw)["status"], "done")
+        self.assertEqual(self.r.oneshot_running(), 0)
+
+    def test_auto_upgrade_wait_is_capped_once(self):
+        # issue #553 — 30분을 넘기면 기다리지 않고, 40분 주기가 되풀이돼도 다시 기다리지 않는다
+        _, now = self.running_await()
+        self.e.request_restart("@engine", "tf a → b")
+        self.assertEqual(self.r.oneshot_running(), 1)
+        now[0] += self.e.RESTART_HOLD_AFTER
+        self.assertEqual(self.r.oneshot_running(), 0)
+        now[0] += self.e.RESTART_DRAIN_MAX  # 새 실행을 다시 띄우는 두 번째 주기
+        self.assertFalse(self.e.restart_holding())
+        self.assertEqual(self.r.oneshot_running(), 0)
+
+    def test_requested_restart_does_not_wait(self):
+        # issue #553 — 사람·Leader가 부른 재시작은 자동 업그레이드 예약을 덮어써도 기다리지 않는다
+        self.running_await()
+        self.e.request_restart("@engine", "tf a → b")
+        for by in ("@outer", "/Leader"):
+            self.e.request_restart(by, "지금")
+            self.assertEqual(self.r.oneshot_running(), 0)
 
     def restart(self, aw, clock_skip):
         self.r.shutdown(grace=0.5)

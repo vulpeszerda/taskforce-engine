@@ -895,16 +895,26 @@ class Engine:
         자동 업그레이드(@engine)는 RESTART_HOLD_AFTER 동안 새 실행을 계속 띄우고, 그사이 oneshot 실행이 모두 끝나면
         그때 다시 뜬다 — 오래 도는 실행 하나 때문에 층 전체가 멈추지 않게. 넘으면 RESTART_DRAIN_MAX 동안 멈추고
         도는 실행이 끝나기를 기다린다. 그래도 안 끝나면 다시 띄우는 구간으로 돌아가 이를 되풀이한다(issue #312)."""
-        req = self.restart_request()
-        if not req:
+        if not self.restart_request():
             return False
-        if req.get("by") != "@engine":
-            return True
+        age = self._auto_restart_age()
+        return age is None or age % (self.RESTART_HOLD_AFTER + self.RESTART_DRAIN_MAX) >= self.RESTART_HOLD_AFTER
+
+    def restart_waits_await(self):
+        """도는 tf await 명령도 기다릴 재시작 예약인가 — 자동 업그레이드(@engine)만, 예약 뒤 RESTART_HOLD_AFTER까지
+        한 번(issue #553). 머지가 잇따를 때 긴 명령이 되풀이해 처음부터 다시 돌지 않게 한다."""
+        age = self._auto_restart_age()
+        return age is not None and age < self.RESTART_HOLD_AFTER
+
+    def _auto_restart_age(self):
+        """자동 업그레이드(@engine)가 재시작을 예약한 뒤 지난 초. 그런 예약이 없거나 시각을 못 읽으면 None."""
+        req = self.restart_request()
+        if not req or req.get("by") != "@engine":
+            return None
         try:
-            at = datetime.datetime.strptime(req["at"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+            return self.clock() - datetime.datetime.strptime(req["at"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
         except (KeyError, TypeError, ValueError):
-            return True
-        return (self.clock() - at) % (self.RESTART_HOLD_AFTER + self.RESTART_DRAIN_MAX) >= self.RESTART_HOLD_AFTER
+            return None
 
     def clear_restart(self):
         with self.lock, self.store.tx():
