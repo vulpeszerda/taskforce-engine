@@ -153,8 +153,10 @@ class Runner:
 
     def oneshot_running(self):
         """끝나기를 기다려야 하는 실행 수 — daemon은 스스로 끝나지 않으니 재시작 때 종료 정리로 끈다.
-        tf await 명령도 기다리지 않는다 — 긴 빌드가 재시작을 막지 않게 끄고, 다시 뜨면 lost → todo로 다시 돈다(issue #330)."""
-        return sum(1 for p in self.procs.values() if p.get("mode") not in ("daemon", "await"))
+        tf await 명령도 기다리지 않는다 — 긴 빌드가 재시작을 막지 않게 끄고, 다시 뜨면 lost → todo로 다시 돈다(issue #330).
+        자동 업그레이드 재시작만 예약 뒤 30분까지 기다린다(issue #553)."""
+        skip = ("daemon",) if self.e.restart_waits_await() else ("daemon", "await")
+        return sum(1 for p in self.procs.values() if p.get("mode") not in skip)
 
     def _slots(self):
         """(실행 수, await 수) — await는 실행 자리를 쓰지 않고 같은 상한으로 따로 센다(issue #462)."""
