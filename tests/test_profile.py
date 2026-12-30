@@ -22,12 +22,25 @@ class ProfileTest(unittest.TestCase):
         e = Engine.init(self.d)
         self.assertEqual(roles(e), ("/Leader", "/AU", "/DV"))
         self.assertEqual(e.cfg["architect"], "/AR")  # issue #396
+        self.assertEqual(e.cfg["librarian"], "/ST")  # issue #559
+
+    def test_librarian_key_missing_or_empty(self):  # issue #559 — 키가 없는 옛 설정은 ST, ""이면 꺼짐
+        Engine.init(self.d)
+        p = os.path.join(self.d, ".taskforce", "config.toml")
+        with open(p) as f:
+            text = f.read()
+        self.assertIn('librarian = "ST"\n', text)
+        for line, want in (("", "/ST"), ('librarian = ""\n', None)):
+            with open(p, "w") as f:
+                f.write(text.replace('librarian = "ST"\n', line))
+            self.assertEqual(Engine(self.d).cfg["librarian"], want)
 
     def test_default_nested_is_worker(self):
         with mock.patch.dict(os.environ, {"TF_NODE": "x:/M"}):
             e = Engine.init(self.d)
         self.assertEqual(roles(e), (None, None, None))
         self.assertIsNone(e.cfg["architect"])
+        self.assertIsNone(e.cfg["librarian"])
         with open(os.path.join(self.d, ".taskforce", "config.toml"), "rb") as f:
             c = tomllib.load(f)
         self.assertEqual((c["leader"], c["parent"]), ("", "x:/M"))

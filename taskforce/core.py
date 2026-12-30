@@ -81,6 +81,7 @@ leader = "Leader"
 auditor = "AU"
 registrar = "DV"
 architect = "AR"
+librarian = "ST"
 heartbeat = "30s"
 aging = "24h"
 fyi_wait = "6h"           # 알림 티켓(--fyi)만 쌓였을 때 가장 오래된 것이 이만큼 기다리면 한 번 깨운다(issue #258)
@@ -114,10 +115,10 @@ backup_keep = 7           # 남길 사본 수
 
 # init 프로필별 역할 줄(issue #331) — DEFAULT_CONFIG의 full 줄을 worker 줄로 바꿔 쓴다
 PROFILES = {
-    "full": 'leader = "Leader"\nauditor = "AU"\nregistrar = "DV"\narchitect = "AR"\n',
+    "full": 'leader = "Leader"\nauditor = "AU"\nregistrar = "DV"\narchitect = "AR"\nlibrarian = "ST"\n',
     "worker": ('# 프로필 worker(issue #331) — 역할이 비었다: 권한은 바깥(@outer)만, 엔진 알림은 보내지 않는다.\n'
                '# LLM 모듈을 더하면 그 ID를 적는다(예: leader = "Leader").\n'
-               'leader = ""\nauditor = ""\nregistrar = ""\narchitect = ""\n'),
+               'leader = ""\nauditor = ""\nregistrar = ""\narchitect = ""\nlibrarian = ""\n'),
 }
 assert PROFILES["full"] in DEFAULT_CONFIG
 
@@ -160,7 +161,8 @@ class Engine:
             "parent": c.get("parent", ""),      # init 때 TF_NODE가 있었으면 그 값(부모 노드 ID)
             # 역할 = 권한을 가진 주소. ""이면 그 역할이 비었다 — 권한은 @outer만, 알림은 보내지 않는다(issue #331)
             **{k: ("/" + c.get(k, d) if c.get(k, d) else None)
-               for k, d in (("leader", "Leader"), ("auditor", "AU"), ("registrar", "DV"), ("architect", "AR"))},
+               for k, d in (("leader", "Leader"), ("auditor", "AU"), ("registrar", "DV"), ("architect", "AR"),
+                            ("librarian", "ST"))},
             "heartbeat": mf.parse_duration(c.get("heartbeat", "30s")),
             "aging": mf.parse_duration(c.get("aging", "24h")),
             "fyi_wait": mf.parse_duration(c.get("fyi_wait", "6h")),  # issue #258
@@ -2794,9 +2796,10 @@ class Engine:
         t = self.store.ticket_full(found["id"]) if found else None
         if not t:
             raise TFError(f"{tid} 티켓이 없어요")
-        parties = {t["from_addr"], self._owner(t), self.cfg["leader"], self.cfg["auditor"]}
+        # librarian(ST)은 여기 읽기만 — 쓰기·observe·첨부는 열지 않는다(issue #559)
+        parties = {t["from_addr"], self._owner(t), self.cfg["leader"], self.cfg["auditor"], self.cfg["librarian"]}
         if actor not in parties and actor != "@outer" and not self._refd_by_mine(actor, t["id"]):
-            raise TFError(f"{tid}를 볼 수 없어요(보낸 쪽·주인·Leader·AU, 그 티켓을 refs로 받은 쪽만)")
+            raise TFError(f"{tid}를 볼 수 없어요(보낸 쪽·주인·Leader·AU·ST, 그 티켓을 refs로 받은 쪽만)")
         return self._with_related(t)
 
     def _refd_by_mine(self, actor, tid):

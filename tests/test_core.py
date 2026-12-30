@@ -411,16 +411,33 @@ class AuditFindings(Base):
             self.e.subscribe("/AR", timeout=0)
 
     def test_receiver_can_read_refs(self):  # issue #343
-        t = self.e.send("/Leader", "/ST", "record", {})
-        self.e.note("/ST", t, "근거 스레드")
+        self.e.register(module(self.dir, "LN", ["signal"])[1])
+        t = self.e.send("/Leader", "/LN", "signal", {})
+        self.e.note("/LN", t, "근거 스레드")
         b = self.e.send("/Leader", "/DV", "build", {}, refs=[t])
         got = self.e.get("/DV", t)
         self.assertEqual(got["id"], t)
         self.assertTrue(any("근거 스레드" in (x.get("text") or "") for x in got["thread"]))
         with self.assertRaisesRegex(TFError, "볼 수 없어요"):  # 거꾸로(refs로 붙은 쪽이 붙인 티켓)는 안 열린다
-            self.e.get("/ST", b)
+            self.e.get("/LN", b)
         with self.assertRaises(TFError):  # 읽기만 — 쓰기는 그대로 막힌다
             self.e.note("/DV", t, "쓰기는 안 됨")
+
+    def test_st_reads_any_ticket_but_nothing_else(self):  # issue #559
+        ref = self.e.attach_put("/Leader", b"doc")
+        t = self.e.send("/Leader", "/DV", "build", {})
+        self.e.note("/Leader", t, "사람 지시", [ref])
+        got = self.e.get("/ST", t)
+        self.assertTrue(any("사람 지시" in (x.get("text") or "") for x in got["thread"]))
+        with self.assertRaises(TFError):
+            self.e.note("/ST", t, "쓰기는 안 됨")
+        with self.assertRaisesRegex(TFError, "Leader·AU·AR만"):
+            self.e.observe("/ST")
+        with self.assertRaisesRegex(TFError, "이 첨부를 볼 수 없어요"):
+            self.e.attach_get("/ST", ref)
+        self.e.cfg["librarian"] = None  # 역할을 비우면 다른 모듈과 같다
+        with self.assertRaisesRegex(TFError, "볼 수 없어요"):
+            self.e.get("/ST", t)
 
 
 class Human(Base):
