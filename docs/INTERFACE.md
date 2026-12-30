@@ -309,7 +309,7 @@ resume(T) ── T: paused ──▶ todo + 주인을 깨움       (하위 티�
 | `edit(id, title?, body?, data?, priority?, deadline?, refs?, attachments?)` | 고치기(준 것만 바꾸고, refs·attachments는 준 목록으로 통째로 바꿈) — todo·paused만, doing이면 먼저 pause. 고치기 전 값은 log·스레드에(`tf ticket edit <id> …`, 4-3). 옛 `amend` 대신 |
 | `cancel(id, reason)` | 취소 — todo면 바로 cancelled, doing이면 "취소 요청"(주인이 정리 후 drop) |
 | `supersede(id, 새 티켓 내용)` | 바꿔 끼우기 — 새 티켓을 만들고 옛 티켓을 cancelled, 걸려 있던 블로커는 새 티켓으로 옮김 |
-| `get(id)` | 내가 보냈거나 받은 티켓 조회(`log`·`thread` 포함). 내가 받은 티켓의 `refs`에 든 티켓도 읽기 전용으로 연다(issue #343) |
+| `get(id)` | 내가 보냈거나 받은 티켓 조회(`log`·`thread` 포함). 내가 받은 티켓의 `refs`에 든 티켓도 읽기 전용으로 연다(issue #343). 그 층의 ST는 층의 모든 티켓을 읽기 전용으로 연다 — 첨부 파일과 관찰 기록은 아니다(issue #559) |
 
 ## 6. 기본 서비스 (모든 층에 같은 방식)
 
@@ -414,7 +414,7 @@ T′ done → 연결부가 T를 done (결과·첨부 그대로) → 바깥에서
 
 관찰 기록(`observe` · 흐름 지표 `--stats` · 사용량 `--usage`)을 읽을 수 있는 주체는 그 층의 Leader·AU·AR·사람(`@outer`)이다.
 AR은 설계(모듈 신설·분할, 동시 실행 수 조정)의 근거로 읽기만 한다 — 구독·로그·다른 모듈 규칙 보기는 여전히 Leader·AU 몫이다(issue #396).
-역할 주소는 `config.toml`의 `leader`·`auditor`·`architect` 키로 정한다(빈 값이면 그 역할이 없다).
+역할 주소는 `config.toml`의 `leader`·`auditor`·`architect`·`librarian`(ST — 티켓 읽기만, 5절 `get`) 키로 정한다(빈 값이면 그 역할이 없다).
 
 ## 10. 호환성
 
