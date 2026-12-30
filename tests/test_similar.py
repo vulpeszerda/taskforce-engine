@@ -54,7 +54,7 @@ class Similar(unittest.TestCase):
     def test_only_parties_can_ask(self):
         b = self.send()
         with self.assertRaises(TFError):
-            self.e.similar("/ST", b)
+            self.e.similar("/LN", b)  # ST는 층의 티켓을 읽으므로(issue #559) 관계없는 모듈로 본다
 
 
 class FakeClient:
