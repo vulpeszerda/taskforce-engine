@@ -7,6 +7,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from datetime import datetime
 
 from taskforce.core import Engine
 from taskforce.sdk.agent_module import gate_command
@@ -75,19 +76,24 @@ class LeaderTimerGate(Base):
         self.assertEqual(g.returncode, 0, g.stdout)
         self.assertIn(PREV, g.stdout)
 
-    def sweep(self, tickets, **events):
-        """tickets = {id: (받는 곳, 상태, 상태가 바뀐 시각, 안 풀린 블로커)} — 만든 때는 모두 한 달 전."""
+    def sweep(self, tickets, prev=PREV, at=AT, prev_status="done", **events):
+        """tickets = {id: (받는 곳, 상태, 상태가 바뀐 시각, 블로커…)} — 만든 때는 모두 한 달 전. 블로커는 ID(안 풀림)나 dict.
+        prev·at = 지난·이번 sweep의 예정 시각(기본값은 일요일→월요일이라 주가 바뀐다). 지난 sweep은 예정보다 10초 늦게 만들어졌다."""
         old = "2026-10-08T09:00:00+09:00"
         self.events = {
             "ticket.created": [*({"from": "/AU", "to": v[0], "kind": "k", "ticket": k, "at": old} for k, v in tickets.items()),
-                               *self.created(kind="sweep")],
-            "ticket.transition": [{"ticket": "LEADER-5", "from": "doing", "to": "done", "at": PREV},
+                               {"from": "@timer", "to": "/Leader", "kind": "sweep", "ticket": "LEADER-5",
+                                "at": prev.replace(":00+", ":10+")},
+                               {"from": "@timer", "to": "/Leader", "kind": "sweep", "ticket": "LEADER-9", "at": at}],
+            "ticket.transition": [{"ticket": "LEADER-5", "from": "doing", "to": prev_status, "at": prev},
                                   *({"ticket": k, "from": "doing", "to": v[1], "at": v[2], "run": f"R-{k}"}
                                     for k, v in tickets.items())],
-            "show": {k: {"id": k, "to_addr": v[0], "kind": "k", "title": f"제목 {k}", "status": v[1],
-                         "blockers": [{"blocker_id": b, "resolved_at": None} for b in v[3:]]} for k, v in tickets.items()},
+            "show": {"LEADER-5": {"id": "LEADER-5", "status": prev_status, "data": {"scheduled_at": prev}},
+                     **{k: {"id": k, "to_addr": v[0], "kind": "k", "title": f"제목 {k}", "status": v[1],
+                            "blockers": [b if isinstance(b, dict) else {"blocker_id": b, "resolved_at": None}
+                                         for b in v[3:]]} for k, v in tickets.items()}},
             **events}
-        return self.gate(self.ticket("sweep"))
+        return self.gate(self.ticket("sweep", data={"scheduled_at": at}))
 
     def test_sweep_quiet_when_no_open_ticket_needs_care(self):
         closed = {"DV-1": ("/DV", "done", AFTER)}
@@ -119,6 +125,29 @@ class LeaderTimerGate(Base):
         self.assertIn("멈춘 티켓: DV-3", g.stdout)
         self.assertNotIn("멈춘 티켓: DV-2", g.stdout)
         self.assertIn("제목 DV-2", g.stdout)
+
+    def test_sweep_counts_only_newly_stuck(self):  # issue #561 — 지난 sweep이 이미 본 티켓으로 다시 띄우지 않는다
+        mon, tue, wed = (f"2026-11-{d}T09:00:00+09:00" for d in ("09", "10", "11"))
+        old = ("/DV", "paused", "2026-11-01T09:00:00+09:00")
+        g = self.sweep({"DV-1": old, "DV-2": ("/DV", "todo", old[2], "DV-1")}, prev=tue, at=wed)
+        self.assertEqual(g.returncode, 0, g.stdout)
+        for moved in ("2026-11-09T12:00:00+09:00",  # 지난 sweep 때는 21시간 — 오래 멈췄다가 상태가 바뀐 티켓도 같다
+                      "2026-11-09T09:00:05+09:00"):  # 지난 예정 시각엔 24시간 전, 만든 시각엔 24시간 뒤 — 놓치지 않는다
+            g = self.sweep({"DV-1": old, "DV-3": ("/DV", "todo", moved)}, prev=tue, at=wed)
+            self.assertEqual(g.returncode, 1, (moved, g.stdout))
+            self.assertIn("멈춘 티켓: DV-3", g.stdout)
+            self.assertNotIn("멈춘 티켓: DV-1", g.stdout)
+            self.assertIn("제목 DV-1", g.stdout)  # 목록에는 그대로 나온다
+        for name, kw in (("지난 sweep이 done이 아님", {"prev": tue, "at": wed, "prev_status": "dropped"}),
+                         ("주가 바뀜", {"prev": PREV, "at": mon})):
+            g = self.sweep({"DV-1": old}, **kw)
+            self.assertEqual(g.returncode, 1, (name, g.stdout))
+            self.assertIn("멈춘 티켓: DV-1", g.stdout)
+        for resolved, want in (("2026-11-10T12:00:00+09:00", 1),  # 지난 sweep 뒤 블로커가 풀렸는데 그대로
+                               ("2026-11-09T12:00:00+09:00", 0)):
+            blocker = {"blocker_id": "LEADER-1", "resolved_at": datetime.fromisoformat(resolved).timestamp()}
+            g = self.sweep({"DV-1": (*old, blocker)}, prev=tue, at=wed)
+            self.assertEqual(g.returncode, want, (resolved, g.stdout))
 
     def test_sweep_ignores_waiting_for_outside(self):
         up = {"LEADER-1": ("@up", "todo", PREV)}

@@ -45,7 +45,7 @@ def last_same(t, at, me, created):
             and e.get("ticket") != t["id"] and ts(at) - LOOKBACK <= ts(e["at"]) <= ts(at)]
     if not prev:
         raise RuntimeError(f"지난 {t['kind']} 티켓을 못 찾음({LOOKBACK.days}일 안)")
-    return max(prev, key=lambda e: ts(e["at"]))["at"]
+    return max(prev, key=lambda e: ts(e["at"]))
 
 
 def outside(t):
@@ -54,7 +54,8 @@ def outside(t):
 
 def nothing_to_sweep(t, at, me):
     created, moves = history("ticket.created"), history("ticket.transition")
-    since = last_same(t, at, me, created)
+    prev = last_same(t, at, me, created)
+    since = prev["at"]
     last = {e["ticket"]: e for e in created}
     last.update((e["ticket"], e) for e in moves)  # 티켓마다 마지막으로 상태가 바뀐 사건
     cache = {}
@@ -66,10 +67,10 @@ def nothing_to_sweep(t, at, me):
 
     maybe = [tid for tid, e in last.items() if tid != t["id"] and e.get("to") not in TERMINAL]
     open_ = {tid: show(tid) for tid in maybe if show(tid)["status"] not in TERMINAL}  # 지금 상태는 티켓에서 확인
-    reasons = sweep_reasons(open_, last, moves, show, since, at)
+    reasons = sweep_reasons(open_, last, moves, show, prev, at)
     if not reasons:
         print(f"손볼 티켓 없음 — 안 끝난 티켓 {len(open_)}개 가운데 지난 sweep({since}) 뒤 일정을 막거나 실행이 실패하거나 "
-              f"전제가 바뀐 것, {STUCK.total_seconds() / 3600:g}시간 넘게 멈춘 것 0건. claude 실행 없음")
+              f"전제가 바뀐 것, {STUCK.total_seconds() / 3600:g}시간 넘게 새로 멈춘 것 0건. claude 실행 없음")
         return True
     print(f"안 끝난 티켓 {len(open_)}개(상태가 바뀐 지 오래된 순):")
     for tid, x in sorted(open_.items(), key=lambda kv: ts(last[kv[0]]["at"])):
@@ -79,9 +80,10 @@ def nothing_to_sweep(t, at, me):
     return False
 
 
-def sweep_reasons(open_, last, moves, show, since, at):
+def sweep_reasons(open_, last, moves, show, prev, at):
     """claude를 띄울 근거. 이미 끝난 티켓은 고칠 것이 없으니 어느 조건에서도 세지 않는다."""
-    s, reasons = ts(since), []
+    since, reasons = prev["at"], []
+    s = ts(since)
 
     def after(typ):
         return [e for e in observe(since, typ) if ts(e["at"]) > s]
@@ -114,8 +116,20 @@ def sweep_reasons(open_, last, moves, show, since, at):
         left = [b["blocker_id"] for b in x["blockers"] if b["resolved_at"] is None]
         return bool(left) and x["id"] not in seen and all(waits_outside(show(b), (*seen, x["id"])) for b in left)
 
+    # 지난 sweep이 이미 살펴본 것은 뺀다(issue #561). 그 sweep이 done이 아니거나 그 뒤 주가 바뀌었으면 전부 다시 본다.
+    # 지난 판정은 만든 시각이 아니라 예정 시각으로 쟀으니 여기서도 예정 시각을 쓴다.
+    before = show(prev["ticket"])
+    seen_at = (before.get("data") or {}).get("scheduled_at")
+    recheck = (before["status"] != "done" or not seen_at
+               or ts(seen_at).isocalendar()[:2] != ts(at).isocalendar()[:2])
+
+    def seen(tid, x):
+        """지난 sweep 때 이미 멈춰 있었고 그 뒤 풀린 블로커도 없나(블로커가 풀려도 상태 사건은 안 남는다)."""
+        return ts(seen_at) - ts(last[tid]["at"]) >= STUCK and not any(
+            b["resolved_at"] is not None and b["resolved_at"] > ts(seen_at).timestamp() for b in x["blockers"])
+
     reasons += [f"멈춘 티켓: {tid} — {x['status']}({last[tid]['at']}부터)" for tid, x in open_.items()
-                if ts(at) - ts(last[tid]["at"]) >= STUCK and not waits_outside(x)]
+                if ts(at) - ts(last[tid]["at"]) >= STUCK and not waits_outside(x) and (recheck or not seen(tid, x))]
     return reasons
 
 
@@ -132,7 +146,7 @@ def waited_quota(skip, x, moves, rests):
 
 def quiet_since_last(t, at, me):
     created = observe((ts(at) - LOOKBACK).isoformat(), "ticket.created")
-    since = last_same(t, at, me, created)
+    since = last_same(t, at, me, created)["at"]
     s = ts(since)
     tickets = [e for e in created if ts(e["at"]) > s and e.get("from") not in ("@timer", me)]
     modules = [e for e in observe(since, "module.") if ts(e["at"]) > s and e.get("type") not in NOISE_TYPES]
